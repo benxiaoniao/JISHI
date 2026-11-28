@@ -32,6 +32,16 @@ FUNC_SCOPE = "function"
 # 作用域
 # ---------------------------------------------------------------------------
 
+#: M240 / W8：内建类型名 —— `是实例(值, 字典)` 的第二参可以写这些名字（不带引号）。
+#: ⚠️ **与 `frontend/src/compiler.rs::内建类型名们` 必须逐字一致**
+#: （`test_m240_w8_isinstance.py` 钉着）。不 import `runtime` 是为了避开循环依赖。
+_内建类型名 = frozenset({
+    "空", "布尔", "整数", "小数", "文本", "字节", "精确小数", "datetime",
+    "表格", "切片", "原样片段", "列表", "字典", "集合", "文件", "函数",
+    "方法", "内建函数", "模块", "异常类型", "异常", "内建方法", "其他",
+})
+
+
 class _Scope:
     __slots__ = ("kind", "name", "bound", "globals", "used", "cellvars",
                  "freevars", "children", "parent", "块绑定")
@@ -1301,6 +1311,20 @@ class _Emitter:
             self.patch(end_jump, end)
 
     def _c_call(self, e: A.Call):
+        # 🔴 M240 / W8：`是实例(值, 字典)` —— 第二参如果是**内建类型名**且这个名字
+        # 当前**没有绑定**（用户没定义同名变量），就编成字符串常量，等价
+        # `是实例(值, "字典")`。`营造框架`（W8）里大家就是这么写的。
+        # ⚠️ 已绑定的照旧（用户真写了 `令 字典 = …` 就以变量为准）。
+        if (isinstance(e.func, A.Name) and e.func.id == "是实例"
+                and len(e.args) == 2 and not e.keywords
+                and isinstance(e.args[1], A.Name)
+                and e.args[1].id in _内建类型名
+                and e.args[1].id not in self.scope.bound):
+            self.compile_expr(e.func)
+            self.compile_expr(e.args[0])
+            self.emit(O.Op.LOAD_CONST, e.args[1], self.const_idx(e.args[1].id))
+            self.emit(O.Op.CALL, e, 2, -1)
+            return
         # M11 优化：X.追加(单参数) → LIST_APPEND 指令，省一次 getattr 回调
         if (not e.keywords and len(e.args) == 1
                 and isinstance(e.func, A.Attr)

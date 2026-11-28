@@ -170,12 +170,19 @@ def test_isinstance_non_instance_is_false():
                       ) == "假 假 假\n"
 
 
-def test_isinstance_rejects_non_class_with_type_hint():
-    """第二参数写成内建转换函数时，提示改用 类型()。"""
-    with pytest.raises(JishiError) as ei:
-        _tree("打印(是实例(1, 整数))\n")
-    assert "整数" in ei.value.hint
-    assert "类型(值)" in ei.value.hint
+def test_isinstance_accepts_builtin_type_name_without_quotes():
+    """🔴 **M240 / W8 改变了这条的行为**（原来是「报错 + 提示改用 类型()」）。
+
+    `营造框架`（W8）里大家写 `是实例(x, 字典)`（不带引号）。M240 起，
+    **内建类型名**可以不带引号 —— 与 `是实例(x, "字典")` 等价。
+    `整数` / `文本` 同样（它们虽然也有同名转换函数，但在「是实例的第二参」
+    这个位置上没有歧义：转换函数放这儿本来就没意义）。
+
+    完整判据（四个执行器 + 反向守卫）在 `test_m240_w8_isinstance.py`。
+    """
+    assert _all_agree(
+        '打印(是实例(1, 整数), 是实例("a", 文本), 是实例({}, 字典))\n'
+    ) == "真 真 真\n"
 
 
 def test_isinstance_rejects_non_class_generically():

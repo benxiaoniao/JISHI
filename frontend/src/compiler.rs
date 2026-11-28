@@ -223,6 +223,20 @@ fn as_bool(v: &J) -> bool {
     matches!(v, J::Bool(true))
 }
 
+/// M240 / W8：内建类型名（`是实例(值, 字典)` 的第二参可以写这些名字，不带引号）。
+///
+/// ⚠️ **与 `oracle/jishi/compiler.py::_内建类型名` 必须逐字一致**
+/// （`test_m240_w8_isinstance.py` 有判据钉着 —— 两边漂了就是「同一个程序两个前端不同结果」）。
+const 内建类型名们: &[&str] = &[
+    "空", "布尔", "整数", "小数", "文本", "字节", "精确小数", "datetime",
+    "表格", "切片", "原样片段", "列表", "字典", "集合", "文件", "函数",
+    "方法", "内建函数", "模块", "异常类型", "异常", "内建方法", "其他",
+];
+
+fn 是内建类型名(nm: &str) -> bool {
+    内建类型名们.contains(&nm)
+}
+
 fn as_list(v: &J) -> &[J] {
     match v {
         J::List(l) => l.as_slice(),
@@ -1941,6 +1955,23 @@ impl<'a> Emitter<'a> {
         let func = nf(n, "func");
         let args = as_list(nf(n, "args"));
         let keywords = as_list(nf(n, "keywords"));
+        // 🔴 **M240 / W8**：`是实例(值, 字典)` —— 第二参写**内建类型名**（不带引号）
+        // 且这个名字当前**没绑定**时，编成字符串常量（等价 `是实例(值, "字典")`）。
+        // 三处实现（本处 + `oracle/jishi/compiler.py::_c_call` + 树遍历 `_eval_call`），
+        // 缺一处就有一个执行器报 E0301。⚠️ 已绑定的照旧（用户真写了 `令 字典 = …` 以变量为准）。
+        if kd(func) == "Name" && as_jstr(nf(node_of(func).unwrap(), "id")) == "是实例"
+            && args.len() == 2 && keywords.is_empty() && kd(&args[1]) == "Name"
+        {
+            let 名 = as_jstr(nf(node_of(&args[1]).unwrap(), "id")).to_string();
+            if 是内建类型名(&名) && !self.scopes[self.scope].bound.contains(&名) {
+                self.compile_expr(func);
+                self.compile_expr(&args[0]);
+                let ci = self.const_idx(Const::Str(名));
+                self.emit(op::LOAD_CONST, node_of(&args[1]), ci, 0, 0);
+                self.emit(op::CALL, Some(n), 2, -1, 0);
+                return;
+            }
+        }
         // M11 优化：X.追加(单参数) → LIST_APPEND 指令
         if keywords.is_empty() && args.len() == 1 && kd(func) == "Attr" {
             let f = node_of(func).unwrap();

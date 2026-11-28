@@ -1163,7 +1163,26 @@ class Interpreter:
 
     def _eval_call(self, expr: A.Call, env: Environment) -> Any:
         fn = self.eval_expr(expr.func, env)
-        args = [self.eval_expr(a, env) for a in expr.args]
+        # 🔴 **M240 / W8**：`是实例(值, 字典)` —— 第二参写**内建类型名**（不带引号）
+        # 且这个名字当前**没被绑定**时，当字符串用（等价 `是实例(值, "字典")`）。
+        # 树遍历**不走编译器**（直接遍历 AST），所以这条规则要在这里再实现一遍。
+        # ⚠️ 已绑定的照旧（用户真写了 `令 字典 = …` 就以变量为准）。
+        from .compiler import _内建类型名 as _类型名表
+        from .runtime import _Builtin as _内建类
+        是实例 = isinstance(expr.func, A.Name) and expr.func.id == "是实例"
+        args = []
+        for i, a in enumerate(expr.args):
+            # ⚠️ 判「用户绑定」不能用 `env.contains` —— 树遍历把内建（`文本`/`整数`…）
+            # **塞进了 globals**，所以 `contains("文本")` 是真。要排除内建值：
+            # 只有「用户自己赋过」才算绑定（与编译器的 `bound` 同口径）。
+            用户绑过 = False
+            if isinstance(a, A.Name) and env.contains(a.id):
+                用户绑过 = not isinstance(env.get(a.id), _内建类)
+            if (是实例 and i == 1 and isinstance(a, A.Name)
+                    and a.id in _类型名表 and not 用户绑过):
+                args.append(a.id)
+            else:
+                args.append(self.eval_expr(a, env))
         kwargs = {name: self.eval_expr(v, env) for name, v in expr.keywords}
         if isinstance(fn, UserFunction):
             # 绑定实参（含 *参数 / **选项）统一走 UserFunction._bind_args，
