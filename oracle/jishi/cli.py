@@ -149,10 +149,53 @@ def dump_ast(program, indent: int = 0) -> str:
     return body
 
 
+def _格式化源码(source: str) -> str:
+    """M241 / H6：源码的**文本层**规范化。
+
+    🔴 **只做文本层**，这是有意的边界：
+
+    | 做 | 不做 |
+    |---|---|
+    | tab → 4 空格（**只在前导缩进里**） | 重排表达式、拆/合行 |
+    | 去行尾空白 | 改 token 布局 |
+    | 连续空行压成 1 行 | 按嵌套深度重算缩进层级 |
+    | 末尾保证**恰好**一个换行 | 加/删注释 |
+
+    「重算缩进层级 / AST 回转源码」要写一个完整的 printer（每种语句、每种表达式
+    都要会），那是后续的事 —— 现在**不假装能做**。
+
+    📌 为什么它对 AI 训练有用：模型输出的方差很大（tab/空格混用、行尾多空格、
+    文件末尾没有换行），而这类差异会让**逐字节对拍**（语料基线、自测）产生噪音。
+    先把这一层收敛掉，剩下的差异才是真差异。
+    """
+    行们 = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    出 = []
+    for 行 in 行们:
+        # 只把**前导**的 tab 换成 4 空格（行内的 tab 可能是字符串里的，不动）
+        前导 = len(行) - len(行.lstrip(" \t"))
+        前导段 = 行[:前导].replace("\t", "    ")
+        正文 = 行[前导:].rstrip()
+        出.append(前导段 + 正文)
+    # 连续空行压成一个
+    压缩 = []
+    for 行 in 出:
+        if not 行 and 压缩 and not 压缩[-1]:
+            continue
+        压缩.append(行)
+    # 去掉开头/末尾的空行，末尾恰好一个换行
+    while 压缩 and not 压缩[0]:
+        压缩.pop(0)
+    while 压缩 and not 压缩[-1]:
+        压缩.pop()
+    return "\n".join(压缩) + "\n" if 压缩 else ""
+
+
 def run_file(path: str, show_ast: bool = False,
              json_errors: bool = False, sandbox: bool = False,
              json_result: bool = False, timeout: float = 5.0,
-             stdin: bool = False, argv: Optional[list[str]] = None) -> int:
+             stdin: bool = False, argv: Optional[list[str]] = None,
+             check: bool = False, fmt: bool = False,
+             fmt_write: bool = False) -> int:
     if argv is not None:
         # M18.2：把命令行参数注入「系统.参数()」
         from .stdlib import 系统 as _sys_mod
@@ -174,6 +217,23 @@ def run_file(path: str, show_ast: bool = False,
         return 0 if result["ok"] else 1
 
     lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+    if fmt or fmt_write:
+        # M241 / H6：`--fmt` 在**解析之前**处理 —— 格式化是文本层的活，
+        # 不该因为文件有语法错就拒绝（那样反而最需要它）。
+        规整 = _格式化源码(source)
+        if fmt_write:
+            if stdin:
+                print("--fmt-写回 只能用于真实文件（stdin 没有「原文件」可写）",
+                      file=sys.stderr)
+                return 2
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(规整)
+        else:
+            sys.stdout.write(规整)
+            sys.stdout.flush()
+        return 0
+
     # M47 ③：先查 AST 缓存（键 = 源码内容哈希 + 版本），命中就省掉分词与语法分析
     # （360 行的真实项目实测省 ~12ms）。**只对真实文件用缓存**——stdin / 片段
     # 没有稳定的路径当键，缓存了反而会串味。模块惰性导入，不拖慢 CLI 启动。
@@ -196,6 +256,30 @@ def run_file(path: str, show_ast: bool = False,
 
     if show_ast:
         print(dump_ast(program))
+        return 0
+
+    if check:
+        # 🔴 **M241 / H4**：`jishi check` —— **只编译，不跑**。
+        #
+        # 为什么这条对 AI 训练重要：模型生成代码之后**必须能先验**。以前只能
+        # 「跑一下看崩不崩」，而有副作用的代码（写文件、发请求、开窗口）根本不敢跑；
+        # 也不敢拿它跑别人的机器。有了 `check`，「生成 → 验 → 改」这条闭环才成立。
+        #
+        # 检查的是**编译期**那一层：分词 / 语法 / 收集 / 作用域解析 / 字节码生成。
+        # 运行期错误（类型不对、找不到文件）**不在这里报** —— 那要真跑才知道，
+        # 这也是「check 通过 ≠ 程序对」的边界，写进 `--help` 里说清。
+        try:
+            from .compiler import compile_source
+            compile_source(source, filename)
+        except JishiError as e:
+            e.with_source(lines)
+            if json_errors:
+                _print_json_error(e)
+            else:
+                print(e.render(), file=sys.stderr)
+            return 1
+        if json_errors:
+            print(json.dumps({"ok": True, "errors": []}, ensure_ascii=False))
         return 0
 
     try:
@@ -2137,6 +2221,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="进入交互式 REPL")
     parser.add_argument("--ast", action="store_true",
                         help="只显示语法树，不运行")
+    parser.add_argument("--check", action="store_true",
+                        help="只做语法/语义检查，**不运行**（M241）。检查的是"
+                             "编译期那一层：分词/语法/收集/作用域/字节码生成；"
+                             "运行期错误（类型、找不到文件）要真跑才知道")
+    parser.add_argument("--fmt", action="store_true",
+                        help="规范化源码并输出到 stdout（M241）。**只做文本层**："
+                             "tab→4 空格、去行尾空白、连续空行压成一行、末尾保证一个换行。"
+                             "**不重排表达式、不改 token 布局、不做缩进层级重算** —— "
+                             "那要 AST 回转源码，是后续的事。配 `--fmt-写回` 原地改")
+    parser.add_argument("--fmt-写回", dest="fmt_write", action="store_true",
+                        help="配 `--fmt` 用：把规范化结果**写回原文件**（默认只输出到 stdout）")
     parser.add_argument("--json-errors", action="store_true",
                         help="错误以 JSON 输出（供 agent 程序化读取，M8.3）")
     parser.add_argument("--ai-card", nargs="?", const="", default=None,
@@ -2216,7 +2311,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return run_file(
             args.file, show_ast=args.ast, json_errors=args.json_errors,
             sandbox=args.sandbox, json_result=args.json_result,
-            timeout=args.timeout, stdin=args.stdin, argv=rest)
+            timeout=args.timeout, stdin=args.stdin, argv=rest,
+            check=args.check, fmt=args.fmt, fmt_write=args.fmt_write)
 
     from .repl import repl
     return repl()

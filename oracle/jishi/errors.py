@@ -109,8 +109,20 @@ class JishiError(Exception):
         self.filename = filename
         self.hint = hint
         self.underline = underline
-        #: 机器可读的修复建议（M8.3）：{"old": str, "new": str}，
-        #: 配合 line/col 定位，agent 可直接做文本替换实现自愈。
+        #: 机器可读的修复建议（M8.3，M241 起**带位置**）：
+        #: `{"old": str, "new": str, "line": int, "col": int, "length": int}`。
+        #:
+        #: 🔴 **为什么必须带位置**：「`old` 出现两次就 apply 错」是自愈闭环的最后一公里。
+        #: 模型拿到 `{"old": "==", "new": "是"}` 只能**猜**改哪一处；带上
+        #: `line/col/length` 就能做**精确**的区间替换，不用文本匹配。
+        #: ⚠️ 位置由**错误自身**的 line/col 补（产生 fix 的地方未必都填），
+        #: `length` 默认等于 `len(old)` —— 两者都可被调用方覆盖。
+        if fix:
+            fix = dict(fix)
+            fix.setdefault("line", line)
+            fix.setdefault("col", col)
+            if "old" in fix and "length" not in fix:
+                fix.setdefault("length", len(str(fix["old"])))
         self.fix = fix
         #: 调用栈回溯（M17.2）：从外到内的调用帧列表；None 表示无回溯。
         self.trace = trace

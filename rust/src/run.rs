@@ -41,6 +41,8 @@ struct Opts {
     file: Option<String>,
     repl: bool,
     ast: bool,
+    /// M241：`--check` 只编译不跑（与 Python 侧 `--check` 同一口径）。
+    check: bool,
     json_errors: bool,
     /// `--ai-card` 的形态（M116）：
     /// `None` = 没给；`Some("")` = 整张卡；`Some("文本")` = 那个模块的分片卡。
@@ -74,6 +76,7 @@ pub fn main_cli(args: &[String]) -> ExitCode {
         match a.as_str() {
             "-i" | "--repl" => o.repl = true,
             "--ast" => o.ast = true,
+            "--check" => o.check = true,
             "--json-errors" => o.json_errors = true,
             "--ai-card" => {
                 o.ai_card = Some(String::new());
@@ -272,6 +275,13 @@ fn run_file(o: &Opts) -> ExitCode {
             cause: None,
         };
         return report(&e, &filename, &lines, o.json_errors);
+    }
+    if o.check {
+        // 🔴 **M241 / H4**：`jishi-rs --check` —— 只编译，不跑。
+        // 到这儿说明：分词 / 语法 / 本地包展开 / 编译 / 作用域解析 全过了。
+        // 运行期错误（类型、找不到文件）**不在这里报** —— 那要真跑才知道。
+        // 与 Python 侧 `oracle/jishi/cli.py` 的 `--check` 同一口径。
+        return ExitCode::SUCCESS;
     }
     let bytecode = jishi_frontend::serialize::dump_json(&module);
     crate::set_args(o.rest.clone());
