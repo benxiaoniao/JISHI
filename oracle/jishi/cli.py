@@ -2307,6 +2307,36 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.load_bytecode:
         return _run_bytecode(args.file, stdin=args.stdin)
 
+    if args.file == "解释":
+        # 🔴 **M242 / I3**：`jishi 解释 E2002` —— 错误码的完整说明。
+        #
+        # 报错现场的 `message` 只说「这一次错在哪」；人和模型常常还要问
+        # 「这个码**一般**意味着什么、什么写法会撞上、怎么绕」。这里就是那份说明。
+        from .errors import 解释错误码
+
+        码 = rest[0] if rest else None
+        if not 码:
+            print("用法：jishi 解释 <错误码>    例：jishi 解释 E2002", file=sys.stderr)
+            print("全部错误码：jishi --lang-spec（看 error_codes）", file=sys.stderr)
+            return 2
+        条 = 解释错误码(码)
+        if not 条["known"]:
+            print(f"没有错误码「{条['code']}」。", file=sys.stderr)
+            print("全部错误码见 `jishi --lang-spec` 的 error_codes。", file=sys.stderr)
+            return 1
+        print(f"{条['code']}  {条['title']}")
+        段 = [("why", "为什么"), ("正例", "正例"), ("反例", "反例"), ("修法", "修法")]
+        印了 = False
+        for 键, 标签 in 段:
+            if 条.get(键):
+                print(f"\n【{标签}】")
+                print(条[键].rstrip())
+                印了 = True
+        if not 印了:
+            print(f"\n（「{条['code']}」还没有写详细说明 —— `title` 是它的准确含义；"
+                  f"报错现场的 message/hint 会给出这一次的具体信息）")
+        return 0
+
     if args.file or args.stdin:
         return run_file(
             args.file, show_ast=args.ast, json_errors=args.json_errors,

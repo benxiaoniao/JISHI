@@ -528,7 +528,12 @@ class Interpreter:
     # -- 内建函数 -----------------------------------------------------------
 
     def _register_builtins(self):
-        for name, value in new_builtins().items():
+        # M242 / I2-③：记一份「内建名集合」—— `_可见名字` 要用它把内建排除掉。
+        # 内建（`打印`/`长度`/异常类/`空`…）都塞在 globals 里，只按「是不是
+        # `_Builtin` 实例」排不干净：异常类不是 `_Builtin`，`空` 也不是。
+        建 = new_builtins()
+        self._内建名 = frozenset(建)
+        for name, value in 建.items():
             self.globals.set(name, value)
 
     @staticmethod
@@ -1115,9 +1120,38 @@ class Interpreter:
         hint = None
         if candidates:
             hint = "你是不是想写「" + "」或「".join(candidates) + "」？"
+        # 📌 **M242 / I2-③「作用域清单」暂缓**（2026-11-29）：树遍历侧已经能列出
+        # 「当前可见的名字」（`_可见名字`），但**编译期那条路拿不到** ——
+        # Rust 的 `module.errors` 只有 `(名字, 行, 列)` 三元组，要加「可见名字」
+        # 得动前端结构 + `run.rs`/`sandbox.rs` 两处读取。四个执行器**不一致比没有更糟**，
+        # 所以先不做，等能一次改齐再上。功能本身是对的（第一版噪音已修：内建名要排掉）。
         raise SemanticNameError(
             f"找不到名字「{name}」",
             line=node.line, col=node.col, hint=hint, filename=self.filename)
+
+    def _可见名字(self, env: Environment) -> list[str]:
+        """沿环境链收集「**用户**能看见的名字」（M242 / I2-③，**暂未接线**）。
+
+        留着它是为了接上时不用重写 —— 已在树遍历上验过：排掉内建后
+        `令 甲/乙/名字很长` 的场景给出「乙、名字很长、甲」，干净。
+
+        ⚠️ 排除：① 下划线开头；② **所有内建名**（第一版没排异常类和 `空`，
+        14 个里 9 个是内建，把用户要找的挤没了）；③ 还没绑定的槽。
+        """
+        内建名 = getattr(self, "_内建名", frozenset())
+        出: list[str] = []
+        见过: set[str] = set()
+        e: Optional[Environment] = env
+        while e is not None:
+            for 名, 值 in e.vars.items():
+                if 名 in 见过 or 名.startswith("_") or 名 in 内建名:
+                    continue
+                见过.add(名)
+                if isinstance(值, _Unbound):
+                    continue
+                出.append(名)
+            e = e.parent
+        return sorted(出)
 
     def _shadow_hint(self, name: str, env: Environment) -> str:
         """外层也有同名变量时，给一句说得更具体的提示（M40）。
