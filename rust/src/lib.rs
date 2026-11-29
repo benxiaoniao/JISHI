@@ -7421,23 +7421,26 @@ pub(crate) fn missing_key_msg(k: &Val) -> String {
 /// 📌 这是**认得出的**那一种；认不出的另一半 Python 会保留英文原文，
 /// 宿主这边给不出原文，只能也走这条 —— 探针里只钉可复现的那几个形状。
 pub(crate) fn add_type_msg(a: &Val, b: &Val) -> String {
-    let ta = type_label(a);
-    let tb = type_label(b);
-    // ⚠️ **两种形态都要认**（Python 侧由 `_type_error_zh` 认两套模式）：
-    // * 左边是文本/列表 ⇒ Python 走的是 `can only concatenate X (not "Y") to X`
-    //   → 「「列表」只能和「列表」相加，不能和「文本」相加」；
-    // * 其它 ⇒ Python 走的是 `unsupported operand type(s) for +: 'int' and 'str'`
-    //   → 「「整数」和「文本」不能做「+」运算」。
-    // 第一版只写了前者，于是 `1 + "a"` 的文案两边不一样（R6.3 抓到）。
-    match a {
-        Val::Str(_) | Val::List(_) =>
-            format!("「{ta}」只能和「{ta}」相加，不能和「{tb}」相加"),
-        _ => format!("「{ta}」和「{tb}」不能做「+」运算"),
-    }
+    // 🔴 **M242 / I2-①「值快照」**：只说类型名（「文本」和「整数」不能相加）
+    // 不如带上**这一次**是哪两个值。与 Python 侧 `apply_binop` 对齐。
+    //
+    // ⚠️ `format_value_with` 是**自由函数**（不依赖宿主），所以这里能直接用；
+    //    `format_value` 是 `BuiltinHost` 的方法，拿不到。实例走 `display` 兜底
+    //    （`Ok(None)` 就是这个意思）。
+    //
+    // ⚠️ **只有 `+` 走这条**：Rust 里每个运算符是独立分支（`numeric_sub` /
+    //    `numeric_mul` …），全改要动七八处；而 `+` 恰恰是最常撞的那条。
+    //    其余运算符保持旧文案，**两边都旧**（仍然一致）。
+    let mut 无实例 = |_: &Val| -> Result<Option<String>, JishiError> { Ok(None) };
+    let 左 = format_value_with(a, false, &mut 无实例).unwrap_or_else(|_| type_label(a));
+    let mut 无实例2 = |_: &Val| -> Result<Option<String>, JishiError> { Ok(None) };
+    let 右 = format_value_with(b, false, &mut 无实例2).unwrap_or_else(|_| type_label(b));
+    format!("{左} 和 {右} 不能做「+」运算")
 }
 
 /// 「找不到这个名字」（Python 侧 `SemanticNameError.title`，E0301）。
 pub(crate) const T_NAME: &str = "找不到这个名字";
+
 /// 「找不到这个函数」（Python 侧 `SemanticFuncError.title`，E0302）。
 pub(crate) const T_FUNC: &str = "找不到这个函数";
 /// 「这个东西不能调用」（Python 侧 `RunNotCallableError.title`，E2006）。

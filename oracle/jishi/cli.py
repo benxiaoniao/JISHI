@@ -190,12 +190,63 @@ def _格式化源码(source: str) -> str:
     return "\n".join(压缩) + "\n" if 压缩 else ""
 
 
+def _最小复现源码(source: str, 行号: Optional[int]) -> str:
+    """M242 / I4：从源码里裁出「**只保留导致错误的那几条语句**」的片段。
+
+    📌 **为什么对 AI 极有用**：模型拿到一整段 300 行的程序很难定位；拿到
+    10 行能独立跑的片段，下一轮提示词直接贴进去就能修。对人也有用（提 issue、
+    贴给同事）。
+
+    ⚠️ **实现方式是有意的**：按**行号裁剪**，不做 AST 回转源码 ——
+    那需要给每种语句/表达式写 printer，而现在一行源码都不改，裁出来的东西
+    **与原文逐字相同**（不会引入格式差异，也不会因为「重排」改坏语义）。
+
+    🔴 **它裁什么**：
+      · 报错那一行（必留）；
+      · 它所在的**块头**（往上找缩进更小的 `如果`/`遍历`/`函数`/`类`…，逐层）；
+      · **顶层定义**（`令` / `函数` / `类` / `导入` / `从`，缩进 0）—— 这些是
+        报错语句可能依赖的东西。
+    ⚠️ **它不保证「一定跑得起来」**：依赖可能是间接的（`令 甲 = 算()` 里 `算`
+    来自别处）、也可能有副作用。所以输出时明确标注「可能要手动补依赖」——
+    不谎称「这就是最小复现」。
+    """
+    if not 行号 or 行号 < 1:
+        return ""
+    行们 = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if 行号 > len(行们):
+        return ""
+
+    def 缩进(s: str) -> int:
+        return len(s) - len(s.lstrip(" \t"))
+
+    保留: set[int] = {行号}
+    # ① 逐层往上找块头：缩进更小、且以块语句开头
+    块头们 = ("如果", "否则", "遍历", "当", "函数", "类", "尝试", "捕获",
+              "否则如果", "每个")
+    当前缩进 = 缩进(行们[行号 - 1])
+    for i in range(行号 - 2, -1, -1):
+        行 = 行们[i]
+        if not 行.strip():
+            continue
+        该缩进 = 缩进(行)
+        if 该缩进 < 当前缩进:
+            保留.add(i + 1)
+            当前缩进 = 该缩进
+            if 该缩进 == 0:
+                break
+    顶层前缀 = ("令 ", "令\t", "函数 ", "类 ", "导入 ", "从 ", "全局 ")
+    for i, 行 in enumerate(行们[: 行号 - 1]):
+        if 行 and 缩进(行) == 0 and 行.strip().startswith(顶层前缀):
+            保留.add(i + 1)
+    return "\n".join(行们[i - 1] for i in sorted(保留)) + "\n"
+
+
 def run_file(path: str, show_ast: bool = False,
              json_errors: bool = False, sandbox: bool = False,
              json_result: bool = False, timeout: float = 5.0,
              stdin: bool = False, argv: Optional[list[str]] = None,
              check: bool = False, fmt: bool = False,
-             fmt_write: bool = False) -> int:
+             fmt_write: bool = False, 最小复现: bool = False) -> int:
     if argv is not None:
         # M18.2：把命令行参数注入「系统.参数()」
         from .stdlib import 系统 as _sys_mod
@@ -290,6 +341,12 @@ def run_file(path: str, show_ast: bool = False,
             _print_json_error(e)
         else:
             print(e.render(), file=sys.stderr)
+        if 最小复现:
+            片 = _最小复现源码(source, e.line)
+            if 片:
+                print("\n--- 最小复现（只保留可能相关的那几行）---", file=sys.stderr)
+                print(片, file=sys.stderr)
+                print("--- ⚠️ 依赖可能是间接的，跑不起来就手动补 ---", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("\n程序被中断", file=sys.stderr)
@@ -2230,6 +2287,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                              "tab→4 空格、去行尾空白、连续空行压成一行、末尾保证一个换行。"
                              "**不重排表达式、不改 token 布局、不做缩进层级重算** —— "
                              "那要 AST 回转源码，是后续的事。配 `--fmt-写回` 原地改")
+    parser.add_argument("--最小复现", dest="minimal", action="store_true",
+                        help="报错时额外输出一段「只保留可能相关的那几行」的片段（M242）。"
+                             "对 AI 训练极有用：贴进下一轮提示词就能修。"
+                             "⚠️ 按行号裁剪（不改源码），依赖可能是间接的")
     parser.add_argument("--fmt-写回", dest="fmt_write", action="store_true",
                         help="配 `--fmt` 用：把规范化结果**写回原文件**（默认只输出到 stdout）")
     parser.add_argument("--json-errors", action="store_true",
@@ -2342,7 +2403,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             args.file, show_ast=args.ast, json_errors=args.json_errors,
             sandbox=args.sandbox, json_result=args.json_result,
             timeout=args.timeout, stdin=args.stdin, argv=rest,
-            check=args.check, fmt=args.fmt, fmt_write=args.fmt_write)
+            check=args.check, fmt=args.fmt, fmt_write=args.fmt_write,
+           最小复现=args.minimal)
 
     from .repl import repl
     return repl()

@@ -1737,6 +1737,24 @@ def apply_binop(op: str, left, right, *, line=None, col=None,
     except JishiError:
         raise
     except Exception as e:
+        # 🔴 **M242 / I2-①「值快照」**：类型错误的报错只说类型名（「文本」和「整数」
+        # 不能相加），但人和模型更需要知道**这一次**是哪两个值。这里带上值。
+        #
+        # ⚠️ 为什么必须在这个位置：`_type_error_zh` 只收到 Python 的**异常消息字符串**
+        # （里面只有类型名、没有值），拿不到 `left`/`right` —— 要带值只能在这里，
+        # 我们手里正好有两个操作数。
+        # ⚠️ **只对 `+` 做**：Rust 侧每个运算符是独立分支（`numeric_sub` /
+        # `numeric_mul` …），只有 `+` 的兜底走 `add_type_msg`。全改要动七八个
+        # 分支，而 `+` 恰恰是最常撞的那条 —— 先把这一条做齐，其余保持旧文案
+        # （两边都旧，仍然一致）。
+        if isinstance(e, TypeError) and op == "+":
+            raise RunTypeError(
+                f"{jishi_repr(left, top=False)} 和 {jishi_repr(right, top=False)} "
+                f"不能做「{op}」运算",
+                line=line, col=col, filename=filename,
+                hint=f"左边是 {type_name(left)}、右边是 {type_name(right)}；"
+                     f"基石不做隐式类型转换，要显式转成同一类型"
+                     f"（`jishi 解释 E2002` 有完整说明）")
         raise translate_python_exception(e, line=line, col=col,
                                          filename=filename)
     raise RunError(f"不支持的运算符「{op}」", line=line, col=col,

@@ -92,3 +92,74 @@ def test_解释里的反例真会撞那个码(tmp_path):
     # ⚠️ E0102（tab/空格混用）不在里面：它的「反例」很难写得确定会撞
     #    （tab 恰好 4 宽时与 4 空格同级，不报错）—— 宁可少验，不留假红。
     assert 试过 >= 4, f"只验了 {试过} 条反例"
+
+
+# ---------------------------------------------------------------------------
+# I2-① 值快照 · I4 最小复现
+# ---------------------------------------------------------------------------
+
+def _跑(源: str, tmp: Path, 名: str, *参数: str) -> subprocess.CompletedProcess:
+    文件 = tmp / f"{名}-{os.getpid()}.jsh"
+    文件.write_text(源, encoding="utf-8", newline="\n")
+    return subprocess.run([sys.executable, "-m", "oracle.jishi.cli", str(文件), *参数],
+                          capture_output=True, text=True, encoding="utf-8",
+                          timeout=180, cwd=str(tmp))
+
+
+def test_值快照_类型错误带上实际值(tmp_path):
+    """🔴 M242 / I2-①：`E2002` 不只说类型名，要带**这一次**的值。
+
+    「「文本」和「整数」不能相加」是**类型层面**的话；
+    「'abc' 和 1 不能做「+」运算」才让人（和模型）一眼看出该改哪边。
+    """
+    r = _跑('令 甲 = "abc"\n打印(甲 + 1)\n', tmp_path, "snap1")
+    全 = r.stdout + r.stderr
+    assert "abc" in 全 and "1" in 全, f"没有带值：\n{全}"
+    assert "文本" not in 全.split("\n")[0] or "abc" in 全.split("\n")[0], 全
+
+
+def test_值快照_Rust侧同一句(tmp_path):
+    """两宿主的文案必须**逐字相同**（Rust 侧 `add_type_msg` 也改了）。"""
+    from tests.conftest import rust_exe_path  # noqa: PLC0415
+
+    源 = '令 甲 = "abc"\n打印(甲 + 1)\n'
+    文件 = tmp_path / f"snap2-{os.getpid()}.jsh"
+    文件.write_text(源, encoding="utf-8", newline="\n")
+    等 = _跑(源, tmp_path, "snap2")
+    实 = subprocess.run([str(rust_exe_path()), str(文件)], capture_output=True,
+                        text=True, encoding="utf-8", timeout=180, cwd=str(tmp_path))
+    首 = lambda p: (p.stdout + p.stderr).strip().splitlines()[0]  # noqa: E731
+    assert 首(等) == 首(实), (首(等), 首(实))
+
+
+def test_最小复现_只留相关的行(tmp_path):
+    """M242 / I4：300 行的程序报错，只吐出「可能相关的那几行」。"""
+    源 = ('导入 文件\n'
+          '令 配置 = 文件.读文本("cnf.txt")\n'
+          '令 甲 = 1\n'
+          '令 乙 = 2\n'
+          '打印("开始")\n'
+          '打印(甲 + 乙)\n'
+          '打印("后面还有一堆无关的")\n')
+    出 = _跑(源, tmp_path, "min1", "--最小复现")
+    文 = 出.stdout + 出.stderr
+    assert "最小复现" in 文, 文
+    # 报错那一行和它依赖的 `导入 文件` 要在；无关的 `打印(甲 + 乙)` 不要
+    段 = 文.split("最小复现", 1)[1]
+    assert "文件.读文本" in 段, 段
+    assert "导入 文件" in 段, 段
+    assert "甲 + 乙" not in 段, f"把无关行也裁进来了：\n{段}"
+
+
+def test_最小复现_保留块头(tmp_path):
+    """报错在 `如果` 块里时，块头那几行要一起留着（不然裁出来是孤立的缩进行）。"""
+    源 = ('令 数 = 5\n'
+          '如果 数 > 0：\n'
+          '    打印("正数")\n'
+          '    打印(数 + "文本")\n'
+          '打印("完")\n')
+    出 = _跑(源, tmp_path, "min2", "--最小复现")
+    段 = (出.stdout + 出.stderr).split("最小复现", 1)[1]
+    assert "如果 数 > 0：" in 段, 段
+    assert '数 + "文本"' in 段, 段
+    assert '打印("正数")' not in 段, f"把无关行也裁进来了：\n{段}"
