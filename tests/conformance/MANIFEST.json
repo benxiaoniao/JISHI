@@ -54,7 +54,7 @@
   ],
   "格式版本": 4,
   "生成环境": {
-    "jishi": "0.3.6",
+    "jishi": "0.3.7",
     "python": "3.13.14"
   },
   "类别计数": {
@@ -1011,28 +1011,28 @@
     },
     {
       "id": "tests__error_cases__30_英文关键字def",
-      "产物哈希": "sha256:ee6f5cd03075c48e",
+      "产物哈希": "sha256:6e76ce1166d81685",
       "内容哈希": "sha256:72d3d5b08c2cf9d2",
       "类别": "lang",
       "路径": "tests/error_cases/30_英文关键字def.jsh"
     },
     {
       "id": "tests__error_cases__31_英文内建print",
-      "产物哈希": "sha256:a39f1b24dbe0d8da",
+      "产物哈希": "sha256:2caf8f6ebe0da8b6",
       "内容哈希": "sha256:cc42155088fca573",
       "类别": "lang",
       "路径": "tests/error_cases/31_英文内建print.jsh"
     },
     {
       "id": "tests__error_cases__32_英文布尔True",
-      "产物哈希": "sha256:84a6a76a29e119ae",
+      "产物哈希": "sha256:c3b15275fc48c36a",
       "内容哈希": "sha256:709cf0ca015ceef7",
       "类别": "lang",
       "路径": "tests/error_cases/32_英文布尔True.jsh"
     },
     {
       "id": "tests__error_cases__33_英文运算符and",
-      "产物哈希": "sha256:d2300a56d5bab226",
+      "产物哈希": "sha256:81809ebbcc42e7ab",
       "内容哈希": "sha256:35c7319c93d33724",
       "类别": "lang",
       "路径": "tests/error_cases/33_英文运算符and.jsh"

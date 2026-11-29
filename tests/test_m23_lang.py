@@ -347,7 +347,10 @@ def test_english_not_in_hint_suggests_bu_zai():
     with pytest.raises(JishiError) as ei:
         _tree("打印(1 not in [1])\n")
     assert "不在" in ei.value.message
-    assert ei.value.fix == {"old": "not in", "new": "不在"}
+    # M241：`fix` 起还带 `line`/`col`/`length`（自愈闭环要能精确替换）
+    修 = ei.value.fix
+    assert (修["old"], 修["new"]) == ("not in", "不在"), 修
+    assert 修["line"] and 修["col"] is not None and 修["length"] == len("not in"), 修
 
 
 def test_english_is_not_hint_suggests_bu_shi():

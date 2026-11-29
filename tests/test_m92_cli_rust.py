@@ -232,7 +232,8 @@ def test_独立_json报错_含fix(workdir):
             '"message": "「print」是 Python 的内建函数，基石里叫「打印」", '
             '"line": 1, "col": 1, '
             '"hint": "把 print(…) 改成 打印(…)", '
-            '"fix": {"old": "print", "new": "打印", "line": 1, "col": 1}}]}')
+            '"fix": {"old": "print", "new": "打印", "line": 1, "col": 1, '
+            '"length": 5}}]}')
     assert out == b""
     assert (err.decode("utf-8").strip(), rc) == (want, 1)
 

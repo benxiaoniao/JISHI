@@ -225,6 +225,10 @@ pub fn error_json(e: &JishiError) -> Jv {
             ("new".to_string(), Jv::Str(new.clone())),
             ("line".to_string(), e.line.map(Jv::Int).unwrap_or(Jv::Null)),
             ("col".to_string(), e.col.map(Jv::Int).unwrap_or(Jv::Null)),
+            // M241：`length` 让修法**能精确 apply**（`old` 出现两次也不会改错地方）。
+            // ⚠️ 用 `chars().count()` 不是 `len()` —— 后者是**字节数**，
+            // 中文（`不在` = 6 字节 / 2 字符）会算错，而 Python 侧是字符数。
+            ("length".to_string(), Jv::Int(old.chars().count() as i64)),
         ])));
     }
     Jv::Obj(kv)

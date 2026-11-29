@@ -54,19 +54,26 @@ def test_error_to_json_with_fix():
     out = ai.error_to_json(err)
     assert out["code"] == "E0000"
     assert out["line"] == 3 and out["col"] == 5
-    assert out["fix"] == {"old": "def", "new": "函数", "line": 3, "col": 5}
+    # M241：`fix` 还带 `length`（= len(old)），允许调用方覆盖
+    _修 = out["fix"]
+    assert (_修["old"], _修["new"], _修["line"], _修["col"]) == ("def", "函数", 3, 5), _修
+    assert _修["length"] == 3, _修
 
 
 def test_error_fix_on_en_keyword():
     with pytest.raises(JishiError) as ei:
         run_source("def f():", "<t>")
-    assert ei.value.fix == {"old": "def", "new": "函数"}
+    _修 = ei.value.fix
+    assert (_修["old"], _修["new"]) == ("def", "函数"), _修
+    assert _修["length"] == 3 and _修["line"] and _修["col"], _修
 
 
 def test_error_fix_on_en_builtin():
     with pytest.raises(JishiError) as ei:
         run_source("print(1)", "<t>")
-    assert ei.value.fix == {"old": "print", "new": "打印"}
+    _修 = ei.value.fix
+    assert (_修["old"], _修["new"]) == ("print", "打印"), _修
+    assert _修["length"] == 5 and _修["line"] and _修["col"], _修
 
 
 def _run_cli(argv):
@@ -136,7 +143,9 @@ def test_eval_run_code_result_extracts_fix():
     ok, _out, err = jeval.run_code_result("def 计算(x):\n    返回 x * 2")
     assert ok is False
     assert err["code"] == "E0201"
-    assert err["fix"] == {"old": "def", "new": "函数"}
+    _修 = err["fix"]
+    assert (_修["old"], _修["new"]) == ("def", "函数"), _修
+    assert _修["length"] == 3 and _修["line"] and _修["col"], _修
 
 
 def test_eval_apply_fix_replaces_keyword():
