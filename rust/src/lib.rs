@@ -5057,7 +5057,16 @@ fn numeric_add(a: Val, b: Val) -> Result<Val, JishiError> {
             out.extend(y.borrow().iter().cloned());
             Ok(list_new(out))
         }
-        _ => Err(err("类型错误", add_type_msg(&la, &lb))),
+        _ => Err(err_with_hint(
+            "类型错误",
+            add_type_msg(&la, &lb),
+            // M242 / I2-①：与 Python 侧 `apply_binop` 的 hint **逐字一致**
+            // （`check_engines` 拿 `08_类型错误.jsh` 逐字比，差一个字就红）
+            format!(
+                "左边是 {}、右边是 {}；基石不做隐式类型转换，要显式转成同一类型\
+                 （`jishi 解释 E2002` 有完整说明）",
+                type_label(&la), type_label(&lb)),
+        )),
     }
 }
 
