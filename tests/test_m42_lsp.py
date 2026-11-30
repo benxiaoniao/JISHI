@@ -611,3 +611,65 @@ def test_查找引用_能力声明():
     srv = _server()
     caps = srv.on_initialize({})
     assert caps["capabilities"].get("referencesProvider") is True, caps["capabilities"]
+
+
+# ---------------------------------------------------------------------------
+# M244：跨文件引用（工作区索引）
+# ---------------------------------------------------------------------------
+
+def test_跨文件引用(tmp_path):
+    """M244：`references` 不只查当前文件，工作区里其它 `.jsh` 也一起给。
+
+    真实项目分多文件，「这个函数在哪儿被调用」几乎总是跨文件的。
+    ⚠️ 已知局限：`工具.加倍(3)` 里那个 `加倍` 是 `Attr` 的**字符串**（AST 里
+    没有它的行列位置），`_name_refs` 抓不到 —— 这条判据用的是普通 `Name` 引用
+    （`打印(加倍(1))`）。`X.方法` 的引用是既有限制，不在这一站的范围里。
+    """
+    (tmp_path / "工具.jsh").write_text(
+        '函数 加倍(x)：\n    返回 x * 2\n打印(加倍(1))\n', encoding="utf-8")
+    (tmp_path / "主.jsh").write_text(
+        '令 值 = 加倍(2)\n打印(值)\n', encoding="utf-8")
+
+    srv = _server(root=tmp_path)
+    主uri = "file:///" + str(tmp_path / "主.jsh").replace("\\", "/")
+    srv.docs[主uri] = {"text": (tmp_path / "主.jsh").read_text(encoding="utf-8"),
+                       "version": 1}
+    from oracle.jishi.lsp import _collect_symbols  # noqa: PLC0415
+    from oracle.jishi.parser import parse_source  # noqa: PLC0415
+    srv.programs[主uri] = parse_source(srv.docs[主uri]["text"], "主.jsh")
+    srv.symbols[主uri] = _collect_symbols(srv.programs[主uri])
+
+    出 = srv.on_references({
+        "textDocument": {"uri": 主uri},
+        "position": {"line": 0, "character": 6},     # 第 1 行的 `加倍`
+        "context": {"includeDeclaration": True},
+    })
+    from urllib.parse import unquote as _uq  # noqa: PLC0415
+    # ⚠️ 工作区索引给的 uri 是 URL 编码的，编辑器发来的往往没有 —— 解码再比
+    uris = {_uq(r["uri"]).split("/")[-1] for r in 出}
+    assert "工具.jsh" in uris, f"没找到跨文件引用：{uris}"
+    # 工具.jsh 第 3 行的 `加倍`
+    工具处 = [r["range"]["start"] for r in 出 if "工具" in _uq(r["uri"])]
+    assert any(p["line"] == 2 and p["character"] == 3 for p in 工具处), 工具处
+
+
+def test_跨文件引用_同文件仍在(tmp_path):
+    """加了跨文件**不能**把当前文件的引用弄丢（第一版改键时差点丢）。"""
+    (tmp_path / "主.jsh").write_text(
+        '令 值 = 1\n令 和 = 值 + 值\n打印(值)\n', encoding="utf-8")
+    srv = _server(root=tmp_path)
+    uri = "file:///" + str(tmp_path / "主.jsh").replace("\\", "/")
+    srv.docs[uri] = {"text": (tmp_path / "主.jsh").read_text(encoding="utf-8"),
+                     "version": 1}
+    from oracle.jishi.lsp import _collect_symbols  # noqa: PLC0415
+    from oracle.jishi.parser import parse_source  # noqa: PLC0415
+    srv.programs[uri] = parse_source(srv.docs[uri]["text"], "主.jsh")
+    srv.symbols[uri] = _collect_symbols(srv.programs[uri])
+
+    出 = srv.on_references({
+        "textDocument": {"uri": uri},
+        "position": {"line": 1, "character": 6},     # 第 2 行的 `值`
+        "context": {"includeDeclaration": True},
+    })
+    同文件 = [r for r in 出 if r["uri"] == uri]
+    assert len(同文件) >= 3, f"同文件的引用少了：{[(r['range']['start']) for r in 出]}"

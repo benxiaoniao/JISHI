@@ -1117,13 +1117,18 @@ class LspServer:
         if program is None:
             return []
 
-        出: dict[tuple[int, int], dict] = {}
+        出: dict[tuple[str, int, int], dict] = {}
 
-        def 加(行: int, 列: int) -> None:
+        def 加(行: int, 列: int, 哪个: str = uri) -> None:
             # ⚠️ 用 dict 按键去重：`令 总分 = 0` 里的 `总分` 既是「定义」
             # 又会被 `_name_refs` 当「引用」抓到一次 —— 不去重会重复报两遍。
-            出.setdefault((行, 列), {
-                "uri": uri,
+            # 键里带**规范化后的** uri（M244）：工作区索引给的 uri 是 URL 编码的
+            # （`%E5%B7%A5%E5%85%B7.jsh`），而编辑器发来的往往是没编码的 ——
+            # 不统一就会把**同一个文件**报两遍。
+            from urllib.parse import unquote as _uq
+
+            出.setdefault((_uq(哪个), 行, 列), {
+                "uri": 哪个,
                 "range": {
                     "start": _pos(行 - 1, 列 - 1),
                     "end": _pos(行 - 1, 列 - 1 + len(word)),
@@ -1144,6 +1149,34 @@ class LspServer:
             if not 含定义 and (n.line, n.col) in 定义处:
                 continue
             加(n.line, n.col)
+        # ③ **跨文件**（M244）：工作区里其它 `.jsh` 也引用了这个名字的话，一并给出。
+        #
+        # 📌 为什么要它：M243 的版本只查当前文件，可真实项目是分多文件的 ——
+        # 「这个函数在哪儿被调用」几乎总是跨文件的。
+        #
+        # ⚠️ 做法是**按需解析**，不是给索引再加一层「所有名字的所有出现」：
+        # 后者等于给 400 个文件各存一份完整引用表，内存和失效维护都不划算。
+        # 这里先用**文本**粗筛（`word in text`），命中了才真解析 —— 绝大多数
+        # 文件一次子串查找就排除了。
+        for path, info in self._workspace_index().items():
+            if _path_to_uri(path) == uri:
+                continue
+            它uri = _path_to_uri(path)
+            其它 = self.programs.get(它uri)
+            if 其它 is None:
+                # 先拿文本粗筛（一次子串查找就能排掉绝大多数文件），命中才真解析。
+                try:
+                    它文本 = Path(path).read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    continue
+                if word not in 它文本:
+                    continue
+                try:
+                    其它 = parse_source(它文本, str(path))
+                except JishiError:
+                    continue                # 那个文件自己有语法错 ⇒ 跳过，不拖累本次
+            for 它n in _name_refs(其它, word):
+                加(它n.line, 它n.col, 它uri)
         return list(出.values())
 
     def on_definition(self, params: dict) -> "Optional[dict]":

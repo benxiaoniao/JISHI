@@ -1585,6 +1585,54 @@ impl LspServer {
             }
             加(l, c - 1, &mut out);
         }
+        // ③ **跨文件**（M244）：工作区里其它 `.jsh` 也引用了这个名字的话，一并给出。
+        //    与 Python 侧 `lsp.py::on_references` 同口径：先**文本粗筛**
+        //    （一次子串查找就排掉绝大多数文件），命中才真解析 —— 索引里只存符号、
+        //    不存 AST（400 个文件的 AST 全留着太费内存）。
+        let mut 跨文件seen: HashSet<(String, i64, i64)> = HashSet::new();
+        let mut 要查: Vec<String> = Vec::new();
+        for (path, _info) in self.workspace_index() {
+            let u = path_to_uri(Path::new(&path));
+            if u == uri {
+                continue;
+            }
+            要查.push(path);
+        }
+        for path in 要查 {
+            let Ok(text2) = std::fs::read_to_string(&path) else { continue };
+            if !text2.contains(&word) {
+                continue;
+            }
+            let u = path_to_uri(Path::new(&path));
+            // 已打开的文件用内存里那份（可能还没存盘）
+            let p2 = match self.programs.get(&u) {
+                Some(Some(p)) => p.clone(),
+                _ => match parser::parse(&text2, &path) {
+                    Ok(p) => p,
+                    Err(_) => continue,       // 那个文件自己有语法错 ⇒ 跳过
+                },
+            };
+            let lines2: Vec<String> = text2.split('\n').map(|x| x.to_string()).collect();
+            for (l, c) in name_refs(&p2, &word) {
+                // 跨文件去重键要带 uri（不同文件的行列会撞）
+                if !跨文件seen.insert((u.clone(), l, c - 1)) {
+                    continue;
+                }
+                let lt = if l >= 1 && l <= lines2.len() as i64 {
+                    lines2[(l - 1) as usize].clone()
+                } else {
+                    String::new()
+                };
+                let st = utf16_col(&lt, c - 1);
+                out.push(obj(vec![
+                    ("uri", s(&u)),
+                    ("range", Rng {
+                        start: pos(l - 1, st),
+                        end: pos(l - 1, st + utf16_len(&word)),
+                    }.jv()),
+                ]));
+            }
+        }
         arr(out)
     }
 
