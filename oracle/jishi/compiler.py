@@ -399,9 +399,13 @@ class _CodeCtx:
 
 class _Emitter:
     def __init__(self, cmod: O.CompiledModule, func_scopes: dict[int, _Scope],
-                 root: _Scope, fuse_method_call: bool = False):
+                 root: _Scope, fuse_method_call: bool = False,
+                 program: "A.Program | None" = None):
         self.cmod = cmod
         self.func_scopes = func_scopes
+        #: M242 / I2-③：报「找不到名字」时要用它扫**文件顶层定义过的名字**。
+        #: ⚠️ 扫 AST 而不是用 `scope.bound` —— 后者两个前端不一致（硬约束）。
+        self.program = program
         self.code: O.Code = cmod.codes[cmod.main]
         self.scope: _Scope = root
         #: 是否把 `X.方法(实参)` 编译成融合指令 `METHOD_CALL`（M48 阶段三②）。
@@ -494,13 +498,19 @@ class _Emitter:
                 # 编译期就报（Rust 侧同样在 `Module.errors` 里记一条）——
                 # 运行期报不了：模块级的变量在全局里有个格子，`LOAD_GLOBAL`
                 # 照样读得到，报不出「找不到这个名字」。
+                # 🔴 **M242 / I2-③**：带上「文件里定义过的名字」（扫 AST 顶层，
+                # 与树遍历 / Rust 侧同口径 —— 见 `_顶层名字们` 的说明）。
+                提示 = (f"「{name}」是在**块里**（循环体 / 如果分支 / 尝试体…）"
+                        f"`令` 的 —— 它只在那个块里有效（M231 块级作用域）。"
+                        f"要在块外用它，就在块**之前**先 `令 {name} = …` 声明一下")
+                名们 = self._顶层名字们()
+                if 名们:
+                    提示 += "\n文件里定义过的名字：" + "、".join(名们)
                 raise SemanticNameError(
                     f"找不到名字「{name}」",
                     line=getattr(node, "line", 1), col=getattr(node, "col", 1),
                     filename=self.cmod.filename,
-                    hint=(f"「{name}」是在**块里**（循环体 / 如果分支 / 尝试体…）"
-                          f"`令` 的 —— 它只在那个块里有效（M231 块级作用域）。"
-                          f"要在块外用它，就在块**之前**先 `令 {name} = …` 声明一下")
+                    hint=提示
                 ).with_source(self.source_lines)
         if name in scope.cellvars or name in scope.freevars:
             return self.emit(O.Op.LOAD_DEREF, node, scope.cell_index(name))
@@ -1310,6 +1320,29 @@ class _Emitter:
                 self.patch(j, short_at)
             self.patch(end_jump, end)
 
+    def _顶层名字们(self) -> list[str]:
+        """M242 / I2-③：**文件顶层定义过的名字**（`令` / `函数` / `类`）。
+
+        🔴 与 `interpreter.py::顶层名字们` 和 `rust/src/run.rs::顶层名字们`
+        **同一口径**（扫 AST 的 `body`、只取 `Assign`/`FuncDef`/`ClassDef`、
+        排 `_` 开头、排序、最多 12 个）—— 三处不一致会让 `check_engines` 红。
+        """
+        if self.program is None:
+            return []
+        出 = []
+        for st in self.program.body:
+            if isinstance(st, A.Assign):
+                目标 = getattr(st, "target", None)
+                if isinstance(目标, A.Name):
+                    出.append(目标.id)
+                elif isinstance(目标, A.TargetList):
+                    出.extend(n.id for n in getattr(目标, "names", []) or [])
+            elif isinstance(st, (A.FuncDef, A.ClassDef)):
+                名 = getattr(st, "name", None)
+                if 名:
+                    出.append(名)
+        return sorted({x for x in 出 if not x.startswith("_")})[:12]
+
     def _c_call(self, e: A.Call):
         # 🔴 M240 / W8：`是实例(值, 字典)` —— 第二参如果是**内建类型名**且这个名字
         # 当前**没有绑定**（用户没定义同名变量），就编成字符串常量，等价
@@ -1456,7 +1489,8 @@ def compile_program(program: A.Program, filename: str = "<输入>",
     main.cellvars = sorted(root.cellvars)
     main.freevars = sorted(root.freevars)
 
-    emit = _Emitter(cmod, func_scopes, root, fuse_method_call=fuse_method_call)
+    emit = _Emitter(cmod, func_scopes, root, fuse_method_call=fuse_method_call,
+                    program=program)
     emit.source_lines = source_lines or []
     emit.code = main
     emit.compile_body(program.body)

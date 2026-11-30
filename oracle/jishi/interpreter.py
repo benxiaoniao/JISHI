@@ -362,19 +362,48 @@ def _检查块作用域(program, filename: str, lines) -> None:
     活跃: list = []           # 当前活跃的循环体块（每层一组名字）
     已退出: set = set()       # 已经走完的循环体**引入**过的名字
 
+    def 顶层名字们() -> list[str]:
+        """M242 / I2-③：**文件顶层定义过的名字**（`令` / `函数` / `类`）。
+
+        🔴 **为什么不用编译器的 `bound`**：那个在两个前端上不一致（`遍历 f 在 …`
+        的 `f` 一边有一边没有），而「四执行器文案逐字一致」是硬约束 ⇒ 会红。
+        **改成扫 AST 的顶层**：AST 是两端逐字一致的（conformance 的 `ast` 阶段
+        已对拍 188/188），所以扫出来的必然相同。
+
+        目的也对得上 —— 用户困惑的是「我明明定义过啊」，他想看的就是
+        「**这个文件里定义过哪些名字**」，不是「编译器内部认为哪些可见」。
+        """
+        出 = []
+        for st in program.body:
+            if isinstance(st, A.Assign):
+                目标 = getattr(st, "target", None)
+                if isinstance(目标, A.Name):
+                    出.append(目标.id)
+                elif isinstance(目标, A.TargetList):
+                    出.extend(n.id for n in getattr(目标, "names", []) or [])
+            elif isinstance(st, (A.FuncDef, A.ClassDef)):
+                名 = getattr(st, "name", None)
+                if 名:
+                    出.append(名)
+        return sorted({x for x in 出 if not x.startswith("_")})[:12]
+
+
     def 查名字(n) -> None:
         # 🔴 **M240**：`全局 X` 声明过的名字**不是**「块内引入的」。
         # 树遍历有**自己的一套**块检查（不走编译器那套 `已退出块`），所以修编译器
         # 那边不管用 —— 真实项目（桌面营造）撞的就是这里。
         是全局名 = any(n.id in sc.globals for sc in scopes.values())
         if n.id in 已退出 and not 是全局名 and not any(n.id in s for s in 活跃):
+            提示 = (f"「{n.id}」是在**块里**（循环体 / 如果分支 / 尝试体…）"
+                    f"`令` 的 —— 它只在那个块里有效（M231 块级作用域）。"
+                    f"要在块外用它，就在块**之前**先 `令 {n.id} = …` 声明一下")
+            名们 = 顶层名字们()
+            if 名们:
+                提示 += "\n文件里定义过的名字：" + "、".join(名们)
             raise SemanticNameError(
                 f"找不到名字「{n.id}」",
                 line=getattr(n, "line", 1), col=getattr(n, "col", 1),
-                filename=filename,
-                hint=(f"「{n.id}」是在**块里**（循环体 / 如果分支 / 尝试体…）"
-                      f"`令` 的 —— 它只在那个块里有效（M231 块级作用域）。"
-                      f"要在块外用它，就在块**之前**先 `令 {n.id} = …` 声明一下"),
+                filename=filename, hint=提示,
             ).with_source(lines or [])
 
     def 查表达式(e) -> None:

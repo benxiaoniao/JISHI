@@ -926,6 +926,7 @@ impl LspServer {
             "textDocument/completion" => self.on_completion(params),
             "textDocument/hover" => self.on_hover(params),
             "textDocument/definition" => self.on_definition(params),
+            "textDocument/references" => self.on_references(params),
             "textDocument/documentSymbol" => self.on_document_symbol(params),
             "textDocument/formatting" => self.on_formatting(params),
             "textDocument/prepareRename" => self.on_prepare_rename(params),
@@ -952,6 +953,7 @@ impl LspServer {
                 ("triggerCharacters", arr(vec![s(".")])),
             ])),
             ("hoverProvider", Jv::Bool(true)),
+            ("referencesProvider", Jv::Bool(true)),
             ("definitionProvider", Jv::Bool(true)),
             ("documentSymbolProvider", Jv::Bool(true)),
             ("documentFormattingProvider", Jv::Bool(true)),
@@ -1512,6 +1514,80 @@ impl LspServer {
 
     // -- 快速修复 -----------------------------------------------------------
 
+    /// M243：`textDocument/references` —— 找出这个名字的所有引用。
+    ///
+    /// 📌 补的是 LSP 11 项里最后一块。数据现成：`self.programs` 缓着 AST、
+    /// `name_refs` 能给所有 `Name` 节点（`on_rename` 一直靠它改名）。
+    /// 与 Python 侧 `lsp.py::on_references` **逐字同口径**（`test_m91` 对拍）。
+    fn on_references(&mut self, params: &crate::json::Json) -> Jv {
+        let uri = uri_of(params);
+        let pos_p = pget(params, "position");
+        let Some(doc) = self.docs.get(&uri) else { return Jv::Null };
+        let text = doc.text.clone();
+        let (word, _, _) = word_at(
+            &text, pint(pos_p.and_then(|p| pget(p, "line"))),
+            pint(pos_p.and_then(|p| pget(p, "character"))));
+        if word.is_empty() {
+            return arr(vec![]);
+        }
+        let program = match self.programs.get(&uri) {
+            Some(Some(p)) => p.clone(),
+            _ => return arr(vec![]),
+        };
+        let lines: Vec<String> = text.split('\n').map(|x| x.to_string()).collect();
+        let 含定义 = pget(params, "context")
+            .and_then(|c| pget(c, "includeDeclaration"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let mut seen: HashSet<(i64, i64)> = HashSet::new();
+        let mut out: Vec<Jv> = Vec::new();
+        let mut 加 = |line1: i64, col0: i64, out: &mut Vec<Jv>| {
+            if !seen.insert((line1, col0)) {
+                return;
+            }
+            let lt = if line1 >= 1 && line1 <= lines.len() as i64 {
+                lines[(line1 - 1) as usize].clone()
+            } else {
+                String::new()
+            };
+            let st = utf16_col(&lt, col0);
+            out.push(obj(vec![
+                ("uri", s(&uri)),
+                ("range", Rng {
+                    start: pos(line1 - 1, st),
+                    end: pos(line1 - 1, st + utf16_len(&word)),
+                }.jv()),
+            ]));
+        };
+        // ① 定义处（`includeDeclaration` 为假时不返回，但位置要记下 ——
+        //    `name_refs` 会把 `令 总分 = 0` 里那个 `总分` 也当引用抓到）
+        let mut 定义: HashSet<(i64, i64)> = HashSet::new();
+        let syms = self.symbols.get(&uri).cloned().unwrap_or_default();
+        for sym in &syms {
+            if sym.name != word || sym.container.is_some() || !sym.named_def {
+                continue;
+            }
+            let lt = if sym.line >= 1 && sym.line <= lines.len() as i64 {
+                lines[(sym.line - 1) as usize].clone()
+            } else {
+                String::new()
+            };
+            let c = def_name_col(&lt, &word, sym.col - 1);
+            定义.insert((sym.line, c));
+            if 含定义 {
+                加(sym.line, c, &mut out);
+            }
+        }
+        // ② 所有引用（跳过定义位置）
+        for (l, c) in name_refs(&program, &word) {
+            if !含定义 && 定义.contains(&(l, c - 1)) {
+                continue;
+            }
+            加(l, c - 1, &mut out);
+        }
+        arr(out)
+    }
+
     fn on_code_action(&mut self, params: &crate::json::Json) -> Jv {
         let uri = uri_of(params);
         if !self.docs.contains_key(&uri) {
@@ -1915,7 +1991,7 @@ const HANDLERS: &[&str] = &[
     "initialize", "initialized", "shutdown", "exit",
     "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose",
     "textDocument/didSave", "textDocument/completion", "textDocument/hover",
-    "textDocument/definition", "textDocument/documentSymbol",
+    "textDocument/definition", "textDocument/references", "textDocument/documentSymbol",
     "textDocument/formatting", "textDocument/prepareRename",
     "textDocument/rename", "textDocument/codeAction",
     "textDocument/signatureHelp", "workspace/symbol",

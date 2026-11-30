@@ -397,10 +397,67 @@ fn to_py_module(py: Python<'_>, m: &compiler::Module) -> PyResult<Py<PyAny>> {
 ///
 /// 走**与语法错同一个出口**（`_core.ParseError`，`码` 交给 Python 侧现查类）：
 /// `码 = E0301` 在那边还原成 `SemanticNameError`，与参考实现抛的是同一个类。
-fn 检查编译错误(py: Python<'_>, m: &compiler::Module) -> PyResult<()> {
+/// M242 / I2-③：**文件顶层定义过的名字**（`令` / `函数` / `类`）。
+///
+/// ⚠️ 与 `rust/src/run.rs::顶层名字们` 和 `oracle/jishi/{interpreter,compiler}.py`
+/// **同一口径**（扫 AST 的 `body`、只取 Assign/FuncDef/ClassDef、排 `_`、排序、≤12）。
+/// 为什么不用前端的 `bound`：那个在两个前端不一致（硬约束），而 AST 两端逐字一致。
+fn 顶层名字们(prog: &parser::Node) -> Vec<String> {
+    let mut 出: Vec<String> = Vec::new();
+    let Some((_, parser::J::List(body))) =
+        prog.fields.iter().find(|(k, _)| *k == "body")
+    else {
+        return 出;
+    };
+    for it in body {
+        let parser::J::Node(st) = it else { continue };
+        match st.kind {
+            "Assign" => {
+                let Some((_, t)) = st.fields.iter().find(|(k, _)| *k == "target") else { continue };
+                match t {
+                    parser::J::Node(tn) if tn.kind == "Name" => {
+                        if let Some(parser::J::Str(s2)) = tn.fields.iter().find(|(k, _)| *k == "id").map(|(_, v)| v) {
+                            出.push(s2.clone());
+                        }
+                    }
+                    parser::J::Node(tn) if tn.kind == "TargetList" => {
+                        if let Some(parser::J::List(ns)) = tn.fields.iter().find(|(k, _)| *k == "names").map(|(_, v)| v) {
+                            for one in ns {
+                                if let parser::J::Node(o) = one {
+                                    if let Some(parser::J::Str(s2)) = o.fields.iter().find(|(k, _)| *k == "id").map(|(_, v)| v) {
+                                        出.push(s2.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "FuncDef" | "ClassDef" => {
+                if let Some(parser::J::Str(s2)) = st.fields.iter().find(|(k, _)| *k == "name").map(|(_, v)| v) {
+                    出.push(s2.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    出.retain(|x| !x.starts_with('_'));
+    出.sort();
+    出.dedup();
+    出.truncate(12);
+    出
+}
+
+fn 检查编译错误(py: Python<'_>, m: &compiler::Module, prog: &parser::Node) -> PyResult<()> {
     let Some((名, 行, 列)) = m.errors.first() else { return Ok(()) };
-    let 提 = format!(
+    let mut 提 = format!(
         "「{名}」是在**块里**（循环体 / 如果分支 / 尝试体…）`令` 的 —— 它只在那个块里有效（M231 块级作用域）。要在块外用它，就在块**之前**先 `令 {名} = …` 声明一下");
+    let 名们 = 顶层名字们(prog);
+    if !名们.is_empty() {
+        提.push_str("\n文件里定义过的名字：");
+        提.push_str(&名们.join("、"));
+    }
     let err = ParseError::new_err(format!("找不到名字「{名}」"));
     let v = err.value(py);
     let _ = v.setattr("码", "E0301");
@@ -424,7 +481,7 @@ fn compile(py: Python<'_>, source: &str, filename: &str,
     let prog = localpkg::expand_at(&prog, base.as_deref())
         .map_err(|e| to_pkg_err(py, e))?;
     let m = compiler::compile_program(&prog, filename, lib_dir, fuse_method_call);
-    检查编译错误(py, &m)?;
+    检查编译错误(py, &m, &prog)?;
     Ok(serialize::dump_json(&m))
 }
 
@@ -440,7 +497,7 @@ fn compile_module(py: Python<'_>, source: &str, filename: &str,
     let prog = localpkg::expand_at(&prog, base.as_deref())
         .map_err(|e| to_pkg_err(py, e))?;
     let m = compiler::compile_program(&prog, filename, lib_dir, fuse_method_call);
-    检查编译错误(py, &m)?;
+    检查编译错误(py, &m, &prog)?;
     to_py_module(py, &m)
 }
 

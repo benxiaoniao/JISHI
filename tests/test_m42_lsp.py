@@ -551,3 +551,63 @@ def test_new_handlers_never_raise_on_garbage_params():
         srv.dispatch({"jsonrpc": "2.0", "id": 1, "method": method,
                       "params": params})
         assert sent and "error" not in sent[-1], f"{method} 崩了：{sent[-1:]}"
+
+
+# ---------------------------------------------------------------------------
+# M243：查找引用（LSP 11 项里最后一块）
+# ---------------------------------------------------------------------------
+
+def test_查找引用_定义和所有引用():
+    """`textDocument/references` —— 补上 LSP 11 项里的最后一项。
+
+    原来 16 个 method 都有（诊断/补全/悬停/跳转/符号/格式化/重命名/代码动作/
+    语义高亮/工作区符号…），只差引用查找。数据现成：`self.programs` 缓着 AST，
+    `_name_refs` 就能给所有 `Name` 节点（`on_rename` 一直靠它改名）。
+    """
+    srv = _server()
+    源 = "令 总分 = 0\n函数 累加(x)：\n    返回 x + 1\n总分 = 累加(1)\n打印(总分)\n"
+    _open(srv, 源)
+    出 = srv.on_references({
+        "textDocument": {"uri": URI},
+        "position": {"line": 4, "character": 3},     # 第 5 行的 `总分`
+        "context": {"includeDeclaration": True},
+    })
+    位置 = [(r["range"]["start"]["line"], r["range"]["start"]["character"]) for r in 出]
+    assert 位置 == [(0, 2), (3, 0), (4, 3)], f"引用的位置不对：{位置}"
+    assert all(r["uri"] == URI for r in 出)
+
+
+def test_查找引用_不含定义():
+    """`includeDeclaration: false` 时**不能**返回定义处。
+
+    ⚠️ 这里有个坑：`_name_refs` 会把 `令 总分 = 0` 里那个 `总分` 也当引用抓到
+    （它的 AST 节点就是 `Name`），所以「不含定义」必须**主动跳过定义位置**，
+    否则这个参数等于空话（第一版就是这样，两种取值给一样的结果）。
+    """
+    srv = _server()
+    源 = "令 总分 = 0\n函数 累加(x)：\n    返回 x + 1\n总分 = 累加(1)\n打印(总分)\n"
+    _open(srv, 源)
+    出 = srv.on_references({
+        "textDocument": {"uri": URI},
+        "position": {"line": 4, "character": 3},
+        "context": {"includeDeclaration": False},
+    })
+    位置 = [(r["range"]["start"]["line"], r["range"]["start"]["character"]) for r in 出]
+    assert 位置 == [(3, 0), (4, 3)], f"不该含定义处 (0,2)：{位置}"
+
+
+def test_查找引用_光标不在名字上给空():
+    srv = _server()
+    _open(srv, "令 甲 = 1\n")
+    assert srv.on_references({
+        "textDocument": {"uri": URI},
+        "position": {"line": 0, "character": 0},
+        "context": {"includeDeclaration": True},
+    }) in ([], None)
+
+
+def test_查找引用_能力声明():
+    """`initialize` 的 capabilities 里要声明 `referencesProvider`，否则编辑器不会发请求。"""
+    srv = _server()
+    caps = srv.on_initialize({})
+    assert caps["capabilities"].get("referencesProvider") is True, caps["capabilities"]

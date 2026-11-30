@@ -163,3 +163,42 @@ def test_最小复现_保留块头(tmp_path):
     assert "如果 数 > 0：" in 段, 段
     assert '数 + "文本"' in 段, 段
     assert '打印("正数")' not in 段, f"把无关行也裁进来了：\n{段}"
+
+
+def test_作用域清单_文件里定义过的名字(tmp_path):
+    """🔴 M242 / I2-③：`E0301` 时列「文件里定义过的名字」。
+
+    **换了个实现思路**：原本想用编译器的 `bound`（「当前可见的名字」），但那个
+    在两个前端上不一致（`遍历 f 在 …` 的 `f` 一边有一边没有）⇒ 必然红。
+    改成**两边都扫 AST 的顶层**（`令`/`函数`/`类`）—— AST 两端逐字一致
+    （conformance 已对拍 188/188），所以扫出来必然相同。
+
+    目的也对得上：用户困惑的是「我明明定义过啊」，他想看的就是
+    「**这个文件里定义过哪些名字**」。
+    """
+    源 = ('令 甲 = 1\n令 乙 = 2\n函数 算(x)：\n    返回 x\n'
+          '如果 真：\n    令 内部 = 1\n打印(内部)\n')
+    出 = _跑(源, tmp_path, "scope1")
+    全 = 出.stdout + 出.stderr
+    assert "文件里定义过的名字" in 全, 全
+    段 = 全.split("文件里定义过的名字：", 1)[1].splitlines()[0]
+    assert "甲" in 段 and "乙" in 段 and "算" in 段, 段
+    # 块里的 `内部` **不该出现** —— 扫的是顶层
+    assert "内部" not in 段, f"块里的名字不该算「顶层定义」：{段}"
+
+
+def test_作用域清单_Rust侧同一句(tmp_path):
+    """两宿主的清单必须**逐字相同**（这是这条功能能上来的前提）。"""
+    from tests.conftest import rust_exe_path  # noqa: PLC0415
+
+    源 = ('令 甲 = 1\n令 乙 = 2\n函数 算(x)：\n    返回 x\n'
+          '如果 真：\n    令 内部 = 1\n打印(内部)\n')
+    文件 = tmp_path / f"scope2-{os.getpid()}.jsh"
+    文件.write_text(源, encoding="utf-8", newline="\n")
+    等 = _跑(源, tmp_path, "scope2")
+    实 = subprocess.run([str(rust_exe_path()), str(文件)], capture_output=True,
+                        text=True, encoding="utf-8", timeout=180, cwd=str(tmp_path))
+    取 = lambda p: [l.strip() for l in (p.stdout + p.stderr).splitlines()  # noqa: E731
+                   if "定义过的名字" in l]
+    assert 取(等) == 取(实), (取(等), 取(实))
+    assert 取(等), "两边都没列出来"

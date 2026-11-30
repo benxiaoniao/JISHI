@@ -700,6 +700,7 @@ class LspServer:
                 },
                 "completionProvider": {"triggerCharacters": ["."]},
                 "hoverProvider": True,
+                "referencesProvider": True,
                 "definitionProvider": True,
                 "documentSymbolProvider": True,
                 # --- M42 新增的六项 ---
@@ -1091,6 +1092,59 @@ class LspServer:
         return None
 
     # -- 跳转定义 -----------------------------------------------------------
+
+    def on_references(self, params: dict) -> "Optional[list[dict]]":
+        """M243：`textDocument/references` —— 找出这个名字的所有引用。
+
+        📌 **它补的是 LSP 11 项里最后一块**：原来 16 个 method 都有（诊断/补全/
+        悬停/跳转/符号/格式化/重命名/代码动作/语义高亮/工作区符号…），只差这个。
+        数据现成 —— `self.programs` 里缓着 AST，`_name_refs` 已经能给所有 `Name`
+        节点（`on_rename` 就是靠它改名的）。
+
+        ⚠️ 只查**当前文件**：跨文件引用要维护反向索引（M244 才做）。
+        `includeDeclaration` 按 LSP 规范尊重：为假时**不**返回定义处。
+        """
+        uri = self._uri(params)
+        doc = self.docs.get(uri)
+        if doc is None:
+            return None
+        pos = params.get("position") or {}
+        word, _, _ = _word_at(doc["text"], pos.get("line", 0),
+                              pos.get("character", 0))
+        if not word:
+            return []
+        program = self.programs.get(uri)
+        if program is None:
+            return []
+
+        出: dict[tuple[int, int], dict] = {}
+
+        def 加(行: int, 列: int) -> None:
+            # ⚠️ 用 dict 按键去重：`令 总分 = 0` 里的 `总分` 既是「定义」
+            # 又会被 `_name_refs` 当「引用」抓到一次 —— 不去重会重复报两遍。
+            出.setdefault((行, 列), {
+                "uri": uri,
+                "range": {
+                    "start": _pos(行 - 1, 列 - 1),
+                    "end": _pos(行 - 1, 列 - 1 + len(word)),
+                },
+            })
+
+        # ① 定义位置先算出来（`includeDeclaration` 为假时**要跳过**它们 ——
+        #    `_name_refs` 会把 `令 总分 = 0` 里那个 `总分` 也当引用抓到，
+        #    不排除的话「不含定义」等于空话）
+        定义处 = {(sym["node"].line, sym["node"].col)
+                 for sym in self.symbols.get(uri, []) if sym["name"] == word}
+        含定义 = params.get("context", {}).get("includeDeclaration", True)
+        for 行, 列 in 定义处:
+            if 含定义:
+                加(行, 列)
+        # ② 所有引用处（跳过定义位置）
+        for n in _name_refs(program, word):
+            if not 含定义 and (n.line, n.col) in 定义处:
+                continue
+            加(n.line, n.col)
+        return list(出.values())
 
     def on_definition(self, params: dict) -> "Optional[dict]":
         uri = self._uri(params)
@@ -1644,6 +1698,7 @@ LspServer.HANDLERS = {
     "textDocument/completion": LspServer.on_completion,
     "textDocument/hover": LspServer.on_hover,
     "textDocument/definition": LspServer.on_definition,
+    "textDocument/references": LspServer.on_references,
     "textDocument/documentSymbol": LspServer.on_document_symbol,
     # --- M42 新增的六项 ---
     "textDocument/formatting": LspServer.on_formatting,

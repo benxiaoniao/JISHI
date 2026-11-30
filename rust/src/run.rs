@@ -187,6 +187,66 @@ pub fn main_cli(args: &[String]) -> ExitCode {
     run_file(&o)
 }
 
+/// M242 / I2-③：**文件顶层定义过的名字**（`令` / `函数` / `类`）。
+///
+/// 🔴 **为什么扫 AST 而不是读前端的 `bound`**：那个在两个前端上不一致
+/// （`遍历 f 在 …` 的 `f` 一边有一边没有），而「四执行器文案逐字一致」是硬约束。
+/// AST 是两端**逐字一致**的（conformance 的 `ast` 阶段已对拍 188/188），
+/// 所以扫出来的必然相同。与 Python 侧 `interpreter.py::顶层名字们` 同一口径。
+fn 顶层名字们(prog: &Node) -> Vec<String> {
+    let mut 出: Vec<String> = Vec::new();
+    let Some(J::List(body)) = prog.fields.iter().find(|(k, _)| *k == "body").map(|(_, v)| v)
+    else {
+        return 出;
+    };
+    for it in body {
+        let J::Node(st) = it else { continue };
+        match st.kind {
+            "Assign" => {
+                let Some((_, t)) = st.fields.iter().find(|(k, _)| *k == "target") else { continue };
+                match t {
+                    J::Node(tn) if tn.kind == "Name" => {
+                        if let Some(J::Str(s)) = tn.fields.iter().find(|(k, _)| *k == "id").map(|(_, v)| v) {
+                            出.push(s.clone());
+                        }
+                    }
+                    J::Node(tn) if tn.kind == "TargetList" => {
+                        if let Some(J::List(ns)) = tn.fields.iter().find(|(k, _)| *k == "names").map(|(_, v)| v) {
+                            for one in ns {
+                                if let J::Node(o) = one {
+                                    if let Some(J::Str(s)) = o.fields.iter().find(|(k, _)| *k == "id").map(|(_, v)| v) {
+                                        出.push(s.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "FuncDef" | "ClassDef" => {
+                if let Some(J::Str(s)) = st.fields.iter().find(|(k, _)| *k == "name").map(|(_, v)| v) {
+                    出.push(s.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    出.retain(|x| !x.starts_with('_'));
+    出.sort();
+    出.dedup();
+    出.truncate(12);
+    出
+}
+
+/// M242 / I2-③：把「文件里定义过的名字」拼进 hint（与 Python 侧**逐字一致**）。
+fn 名字清单hint(名们: &[String]) -> String {
+    if 名们.is_empty() {
+        return String::new();
+    }
+    format!("\n文件里定义过的名字：{}", 名们.join("、"))
+}
+
 fn run_file(o: &Opts) -> ExitCode {
     // M177：告诉 `窗口` 脚本在哪儿 —— 装好的程序工作目录是安装目录，
     // 而页面文件跟脚本放一起（`app/`）。见 `window::绝对路径` 的说明。
@@ -260,12 +320,14 @@ fn run_file(o: &Opts) -> ExitCode {
     // 🔴 **M231**：编译期错误（目前只有一种：「循环外读循环体里才引入的名字」）。
     // 运行期报不了这个 —— 模块级变量在全局里有个格子，`LOAD_GLOBAL` 照样读得到。
     if let Some((名, 行, 列)) = module.errors.first() {
+        let 名们 = 顶层名字们(&prog);
         let e = crate::JishiError {
             type_name: "找不到这个名字".to_string(),
             code: Some("E0301".to_string()),
             message: format!("找不到名字「{名}」"),
             hint: Some(format!(
-                "「{名}」是在**块里**（循环体 / 如果分支 / 尝试体…）`令` 的 —— 它只在那个块里有效（M231 块级作用域）。要在块外用它，就在块**之前**先 `令 {名} = …` 声明一下")),
+                "「{名}」是在**块里**（循环体 / 如果分支 / 尝试体…）`令` 的 —— 它只在那个块里有效（M231 块级作用域）。要在块外用它，就在块**之前**先 `令 {名} = …` 声明一下{后续}",
+                后续 = 名字清单hint(&名们))),
             line: Some(*行),
             col: Some(*列),
             underline: None,
