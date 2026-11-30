@@ -2287,6 +2287,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                              "tab→4 空格、去行尾空白、连续空行压成一行、末尾保证一个换行。"
                              "**不重排表达式、不改 token 布局、不做缩进层级重算** —— "
                              "那要 AST 回转源码，是后续的事。配 `--fmt-写回` 原地改")
+    parser.add_argument("--doc-格式", dest="doc_format", choices=("md", "json"),
+                        default="md",
+                        help="配  用：输出 Markdown（默认）或 JSON（给机器）")
+    parser.add_argument("--输出", dest="output", default=None, metavar="路径",
+                        help="配  用：写入文件（默认打到 stdout）")
     parser.add_argument("--最小复现", dest="minimal", action="store_true",
                         help="报错时额外输出一段「只保留可能相关的那几行」的片段（M242）。"
                              "对 AI 训练极有用：贴进下一轮提示词就能修。"
@@ -2367,6 +2372,47 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _dump_bytecode(args.file, stdin=args.stdin)
     if args.load_bytecode:
         return _run_bytecode(args.file, stdin=args.stdin)
+
+    if args.file == "doc":
+        # 🔴 **M245 / F**：`jishi doc 文件.jsh` —— 从 `.jsh` 生成 API 文档。
+        #
+        # 📌 **不另造一套事实**：doc 的原料和语言卡是**同一份** ——
+        # 「函数体第一条字符串就是它的文档」（约定见 `stdlib-jishi/统计.jsh` 头）。
+        # 这里只是把它**完整**（多行，不只首行）印出来，再补上类与方法。
+        # 这就是 J2「改代码 → 卡/补全/文档同时变」的落点：谁都别自己维护函数清单。
+        from .doc import 生成 as _生成文档
+
+        目标 = rest[0] if rest else None
+        if not 目标:
+            print("用法：jishi doc <文件.jsh> [--格式 md|json] [--输出 <路径>]",
+                  file=sys.stderr)
+            return 2
+        try:
+            with open(目标, encoding="utf-8") as f:
+                源 = f.read()
+        except OSError as e:
+            print(f"打不开文件「{目标}」：{e.strerror or e}", file=sys.stderr)
+            return 1
+        try:
+            文 = _生成文档(源, 目标, args.doc_format)
+        except JishiError as e:
+            if args.json_errors:
+                _print_json_error(e)
+            else:
+                print(e.render(), file=sys.stderr)
+            return 1
+        if args.output:
+            try:
+                with open(args.output, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(文)
+            except OSError as e:
+                print(f"写不了「{args.output}」：{e.strerror or e}", file=sys.stderr)
+                return 1
+            print(f"已写入 {args.output}（{len(文.splitlines())} 行）", file=sys.stderr)
+        else:
+            sys.stdout.write(文)
+            sys.stdout.flush()
+        return 0
 
     if args.file == "解释":
         # 🔴 **M242 / I3**：`jishi 解释 E2002` —— 错误码的完整说明。
