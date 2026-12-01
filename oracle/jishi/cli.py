@@ -2287,6 +2287,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                              "tab→4 空格、去行尾空白、连续空行压成一行、末尾保证一个换行。"
                              "**不重排表达式、不改 token 布局、不做缩进层级重算** —— "
                              "那要 AST 回转源码，是后续的事。配 `--fmt-写回` 原地改")
+    parser.add_argument("--全部执行器", dest="all_engines", action="store_true",
+                        help="四个执行器（树遍历 / Python VM / C VM / Rust VM）各跑一遍，"
+                             "报告输出是否逐字一致（不可用的执行器如实标出，不算分叉）")
     parser.add_argument("--doc-格式", dest="doc_format", choices=("md", "json"),
                         default="md",
                         help="配  用：输出 Markdown（默认）或 JSON（给机器）")
@@ -2373,9 +2376,57 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.load_bytecode:
         return _run_bytecode(args.file, stdin=args.stdin)
 
+    if args.all_engines:
+        # 🔴 **M246 / J1**：`jishi 程序.jsh --全部执行器` —— 一条命令看见
+        # 「一份代码四处跑」。
+        #
+        # 📌 为什么值得单独做一个开关：基石最硬的优势是「四个执行器逐字一致」，
+        # 但以前这条能力只活在 `tools/check_engines.py`（内部判据）里，
+        # **用户完全看不见**。别的语言给不了这个（它们只有一个官方实现）。
+        #
+        # ⚠️ **不可用 ≠ 不一致**：没编出 `jishi-rs`、没有 C 动态库，就如实说
+        # 「不可用」并排除在对比之外 —— 不把它算成「分叉」。
+        from .engines import 对比, 引擎顺序, 全跑
+
+        try:
+            with open(args.file, encoding="utf-8") as f:
+                源 = f.read()
+        except OSError as e:
+            print(f"打不开文件「{args.file}」：{e.strerror or e}", file=sys.stderr)
+            return 1
+        结果 = 全跑(源, args.file)
+        一致, 不同 = 对比(结果)
+        可用 = [n for n in 引擎顺序 if 结果[n]["ok"]]
+        print(f"文件：{args.file}")
+        if len(可用) < len(引擎顺序):
+            print(f"执行器：{len(可用)}/{len(引擎顺序)} 个可用")
+        else:
+            print(f"执行器：{len(可用)} 个（全部可用）")
+        for 名 in 引擎顺序:
+            条 = 结果[名]
+            if not 条["ok"]:
+                print(f"  · {名}：不可用 —— {条['备注']}")
+            elif 名 in 不同:
+                print(f"  ✗ {名}：输出与基准不同")
+            else:
+                print(f"  ✓ {名}")
+        if len(可用) < 2:
+            print("\n（可用执行器不足两个，无法对比）")
+            return 0 if 可用 else 1
+        if 一致:
+            print(f"\n✅ {len(可用)} 个执行器输出**逐字一致**")
+            return 0
+        print("\n❌ 有执行器输出不同：")
+        基 = 可用[0]
+        for 名 in 不同:
+            print(f"\n--- {基}（基准）---")
+            print(((结果[基]["out"] + 结果[基]["err"]).rstrip() or "（空）")[:800])
+            print(f"--- {名} ---")
+            print(((结果[名]["out"] + 结果[名]["err"]).rstrip() or "（空）")[:800])
+        return 1
+
     if args.file == "doc":
         # 🔴 **M245 / F**：`jishi doc 文件.jsh` —— 从 `.jsh` 生成 API 文档。
-        #
         # 📌 **不另造一套事实**：doc 的原料和语言卡是**同一份** ——
         # 「函数体第一条字符串就是它的文档」（约定见 `stdlib-jishi/统计.jsh` 头）。
         # 这里只是把它**完整**（多行，不只首行）印出来，再补上类与方法。
