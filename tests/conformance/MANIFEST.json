@@ -61,7 +61,7 @@
     "examples": 43,
     "frontend": 1,
     "lang": 139,
-    "stdlib": 5
+    "stdlib": 6
   },
   "语料": [
     {
@@ -364,6 +364,13 @@
       "内容哈希": "sha256:12a659ad50e2a080",
       "类别": "examples",
       "路径": "examples/绕道探针/记账本/迁移.jsh"
+    },
+    {
+      "id": "oracle__jishi__stdlib-jishi__中文",
+      "产物哈希": "sha256:53e69726cae07ee5",
+      "内容哈希": "sha256:e19f2c958bad78db",
+      "类别": "stdlib",
+      "路径": "oracle/jishi/stdlib-jishi/中文.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__参数",
@@ -1381,5 +1388,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 188
+  "语料数": 189
 }
