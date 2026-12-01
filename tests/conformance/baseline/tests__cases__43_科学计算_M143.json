@@ -74,6 +74,8 @@
                   "col": 19,
                   "func": {
                     "attr": "点积",
+                    "attr_col": 17,
+                    "attr_line": 19,
                     "col": 16,
                     "line": 19,
                     "obj": {
@@ -92,6 +94,8 @@
               "col": 13,
               "func": {
                 "attr": "开方",
+                "attr_col": 11,
+                "attr_line": 19,
                 "col": 10,
                 "line": 19,
                 "obj": {
@@ -160,6 +164,8 @@
                 "col": 18,
                 "func": {
                   "attr": "点积",
+                  "attr_col": 16,
+                  "attr_line": 22,
                   "col": 15,
                   "line": 22,
                   "obj": {
@@ -361,6 +367,8 @@
                   "col": 14,
                   "func": {
                     "attr": "反余弦",
+                    "attr_col": 11,
+                    "attr_line": 28,
                     "col": 10,
                     "line": 28,
                     "obj": {
@@ -389,6 +397,8 @@
               "op": "/",
               "right": {
                 "attr": "圆周率",
+                "attr_col": 31,
+                "attr_line": 28,
                 "col": 30,
                 "line": 28,
                 "obj": {
@@ -512,6 +522,8 @@
           "col": 11,
           "func": {
             "attr": "减",
+            "attr_col": 10,
+            "attr_line": 33,
             "col": 9,
             "line": 33,
             "obj": {
@@ -570,6 +582,8 @@
                                 "col": 34,
                                 "func": {
                                   "attr": "点积",
+                                  "attr_col": 32,
+                                  "attr_line": 34,
                                   "col": 31,
                                   "line": 34,
                                   "obj": {
@@ -588,6 +602,8 @@
                             "col": 28,
                             "func": {
                               "attr": "开方",
+                              "attr_col": 26,
+                              "attr_line": 34,
                               "col": 25,
                               "line": 34,
                               "obj": {
@@ -620,6 +636,8 @@
                 "col": 20,
                 "func": {
                   "attr": "对齐表",
+                  "attr_col": 17,
+                  "attr_line": 34,
                   "col": 16,
                   "line": 34,
                   "obj": {
@@ -743,6 +761,8 @@
                 "col": 20,
                 "func": {
                   "attr": "对齐表",
+                  "attr_col": 17,
+                  "attr_line": 37,
                   "col": 16,
                   "line": 37,
                   "obj": {
@@ -866,6 +886,8 @@
                 "col": 20,
                 "func": {
                   "attr": "对齐表",
+                  "attr_col": 17,
+                  "attr_line": 38,
                   "col": 16,
                   "line": 38,
                   "obj": {
@@ -982,6 +1004,8 @@
                           "col": 17,
                           "func": {
                             "attr": "平均",
+                            "attr_col": 15,
+                            "attr_line": 43,
                             "col": 14,
                             "line": 43,
                             "obj": {
@@ -1021,6 +1045,8 @@
                           "col": 19,
                           "func": {
                             "attr": "标准差",
+                            "attr_col": 16,
+                            "attr_line": 44,
                             "col": 15,
                             "line": 44,
                             "obj": {
@@ -1060,6 +1086,8 @@
                           "col": 19,
                           "func": {
                             "attr": "中位数",
+                            "attr_col": 16,
+                            "attr_line": 45,
                             "col": 15,
                             "line": 45,
                             "obj": {
@@ -1092,6 +1120,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 42,
                 "col": 8,
                 "line": 42,
                 "obj": {
@@ -1298,6 +1328,8 @@
           "col": 13,
           "func": {
             "attr": "解方程",
+            "attr_col": 10,
+            "attr_line": 50,
             "col": 9,
             "line": 50,
             "obj": {
@@ -1347,6 +1379,8 @@
                 "col": 19,
                 "func": {
                   "attr": "对齐表",
+                  "attr_col": 16,
+                  "attr_line": 51,
                   "col": 15,
                   "line": 51,
                   "obj": {
@@ -1406,6 +1440,8 @@
                     "col": 22,
                     "func": {
                       "attr": "行列式",
+                      "attr_col": 19,
+                      "attr_line": 52,
                       "col": 18,
                       "line": 52,
                       "obj": {
@@ -1549,6 +1585,8 @@
           "col": 12,
           "func": {
             "attr": "乘",
+            "attr_col": 11,
+            "attr_line": 55,
             "col": 10,
             "line": 55,
             "obj": {
@@ -1606,6 +1644,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 57,
                 "col": 8,
                 "line": 57,
                 "obj": {

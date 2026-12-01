@@ -214,6 +214,8 @@
           "col": 13,
           "func": {
             "attr": "解方程",
+            "attr_col": 10,
+            "attr_line": 19,
             "col": 9,
             "line": 19,
             "obj": {
@@ -260,6 +262,8 @@
                       "col": 29,
                       "func": {
                         "attr": "行列式",
+                        "attr_col": 26,
+                        "attr_line": 21,
                         "col": 25,
                         "line": 21,
                         "obj": {
@@ -329,6 +333,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 22,
                 "col": 8,
                 "line": 22,
                 "obj": {
@@ -497,6 +503,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 25,
                 "col": 8,
                 "line": 25,
                 "obj": {
@@ -658,6 +666,8 @@
                     "col": 25,
                     "func": {
                       "attr": "乘",
+                      "attr_col": 24,
+                      "attr_line": 27,
                       "col": 23,
                       "line": 27,
                       "obj": {

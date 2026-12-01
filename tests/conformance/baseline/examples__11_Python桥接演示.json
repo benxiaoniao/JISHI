@@ -50,6 +50,8 @@
               "col": 31,
               "func": {
                 "attr": "sqrt",
+                "attr_col": 27,
+                "attr_line": 7,
                 "col": 26,
                 "line": 7,
                 "obj": {
@@ -122,6 +124,8 @@
               "col": 14,
               "func": {
                 "attr": "dumps",
+                "attr_col": 9,
+                "attr_line": 10,
                 "col": 8,
                 "line": 10,
                 "obj": {
@@ -185,10 +189,14 @@
           "col": 29,
           "func": {
             "attr": "now",
+            "attr_col": 26,
+            "attr_line": 14,
             "col": 25,
             "line": 14,
             "obj": {
               "attr": "datetime",
+              "attr_col": 17,
+              "attr_line": 14,
               "col": 16,
               "line": 14,
               "obj": {
@@ -219,6 +227,8 @@
             },
             {
               "attr": "year",
+              "attr_col": 14,
+              "attr_line": 15,
               "col": 13,
               "line": 15,
               "obj": {
@@ -344,6 +354,8 @@
                   "col": 38,
                   "func": {
                     "attr": "map",
+                    "attr_col": 35,
+                    "attr_line": 20,
                     "col": 34,
                     "line": 20,
                     "obj": {
@@ -362,6 +374,8 @@
               "col": 25,
               "func": {
                 "attr": "list",
+                "attr_col": 21,
+                "attr_line": 20,
                 "col": 20,
                 "line": 20,
                 "obj": {
@@ -478,6 +492,8 @@
               "col": 29,
               "func": {
                 "attr": "sorted",
+                "attr_col": 23,
+                "attr_line": 24,
                 "col": 22,
                 "line": 24,
                 "obj": {
@@ -539,6 +555,8 @@
           "col": 18,
           "func": {
             "attr": "loads",
+            "attr_col": 13,
+            "attr_line": 27,
             "col": 12,
             "line": 27,
             "obj": {

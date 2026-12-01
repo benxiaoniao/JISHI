@@ -28,6 +28,8 @@
                   "col": 21,
                   "func": {
                     "attr": "文本GBK",
+                    "attr_col": 16,
+                    "attr_line": 9,
                     "col": 15,
                     "line": 9,
                     "obj": {
@@ -46,6 +48,8 @@
               "col": 12,
               "func": {
                 "attr": "GBK文本",
+                "attr_col": 7,
+                "attr_line": 9,
                 "col": 6,
                 "line": 9,
                 "obj": {
@@ -93,6 +97,8 @@
                   "col": 22,
                   "func": {
                     "attr": "文本GBK",
+                    "attr_col": 17,
+                    "attr_line": 11,
                     "col": 16,
                     "line": 11,
                     "obj": {
@@ -111,6 +117,8 @@
               "col": 13,
               "func": {
                 "attr": "十六进制编码",
+                "attr_col": 7,
+                "attr_line": 11,
                 "col": 6,
                 "line": 11,
                 "obj": {
@@ -158,6 +166,8 @@
                   "col": 22,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 16,
+                    "attr_line": 13,
                     "col": 15,
                     "line": 13,
                     "obj": {
@@ -176,6 +186,8 @@
               "col": 12,
               "func": {
                 "attr": "GBK文本",
+                "attr_col": 7,
+                "attr_line": 13,
                 "col": 6,
                 "line": 13,
                 "obj": {
@@ -223,6 +235,8 @@
                   "col": 22,
                   "func": {
                     "attr": "文本GBK",
+                    "attr_col": 17,
+                    "attr_line": 15,
                     "col": 16,
                     "line": 15,
                     "obj": {
@@ -241,6 +255,8 @@
               "col": 13,
               "func": {
                 "attr": "十六进制编码",
+                "attr_col": 7,
+                "attr_line": 15,
                 "col": 6,
                 "line": 15,
                 "obj": {
@@ -288,6 +304,8 @@
                   "col": 22,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 16,
+                    "attr_line": 16,
                     "col": 15,
                     "line": 16,
                     "obj": {
@@ -306,6 +324,8 @@
               "col": 12,
               "func": {
                 "attr": "GBK文本",
+                "attr_col": 7,
+                "attr_line": 16,
                 "col": 6,
                 "line": 16,
                 "obj": {
@@ -353,6 +373,8 @@
                   "col": 22,
                   "func": {
                     "attr": "文本GBK",
+                    "attr_col": 17,
+                    "attr_line": 18,
                     "col": 16,
                     "line": 18,
                     "obj": {
@@ -371,6 +393,8 @@
               "col": 13,
               "func": {
                 "attr": "十六进制编码",
+                "attr_col": 7,
+                "attr_line": 18,
                 "col": 6,
                 "line": 18,
                 "obj": {
@@ -418,6 +442,8 @@
                   "col": 22,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 16,
+                    "attr_line": 19,
                     "col": 15,
                     "line": 19,
                     "obj": {
@@ -436,6 +462,8 @@
               "col": 12,
               "func": {
                 "attr": "GBK文本",
+                "attr_col": 7,
+                "attr_line": 19,
                 "col": 6,
                 "line": 19,
                 "obj": {
@@ -483,6 +511,8 @@
                   "col": 22,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 16,
+                    "attr_line": 20,
                     "col": 15,
                     "line": 20,
                     "obj": {
@@ -501,6 +531,8 @@
               "col": 12,
               "func": {
                 "attr": "GBK文本",
+                "attr_col": 7,
+                "attr_line": 20,
                 "col": 6,
                 "line": 20,
                 "obj": {

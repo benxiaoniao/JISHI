@@ -260,6 +260,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 17,
+                      "attr_line": 15,
                       "col": 16,
                       "line": 15,
                       "obj": {
@@ -278,6 +280,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 28,
+                      "attr_line": 15,
                       "col": 27,
                       "line": 15,
                       "obj": {
@@ -364,6 +368,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 20,
+                      "attr_line": 21,
                       "col": 19,
                       "line": 21,
                       "obj": {
@@ -524,6 +530,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 18,
+                      "attr_line": 28,
                       "col": 17,
                       "line": 28,
                       "obj": {
@@ -596,6 +604,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 17,
+                      "attr_line": 36,
                       "col": 16,
                       "line": 36,
                       "obj": {
@@ -614,6 +624,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 28,
+                      "attr_line": 36,
                       "col": 27,
                       "line": 36,
                       "obj": {

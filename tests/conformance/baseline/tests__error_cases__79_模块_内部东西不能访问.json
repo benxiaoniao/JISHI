@@ -16,6 +16,8 @@
           "args": [
             {
               "attr": "annotations",
+              "attr_col": 7,
+              "attr_line": 5,
               "col": 6,
               "line": 5,
               "obj": {

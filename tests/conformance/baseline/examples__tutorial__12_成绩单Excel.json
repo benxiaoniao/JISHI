@@ -73,6 +73,8 @@
               "col": 16,
               "func": {
                 "attr": "表头",
+                "attr_col": 14,
+                "attr_line": 19,
                 "col": 13,
                 "line": 19,
                 "obj": {
@@ -302,6 +304,8 @@
                   "col": 15,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 13,
+                    "attr_line": 28,
                     "col": 12,
                     "line": 28,
                     "obj": {
@@ -333,6 +337,8 @@
               "col": 18,
               "func": {
                 "attr": "数据行",
+                "attr_col": 15,
+                "attr_line": 21,
                 "col": 14,
                 "line": 21,
                 "obj": {
@@ -371,6 +377,8 @@
               "col": 14,
               "func": {
                 "attr": "从记录",
+                "attr_col": 11,
+                "attr_line": 29,
                 "col": 10,
                 "line": 29,
                 "obj": {
@@ -615,6 +623,8 @@
               "col": 30,
               "func": {
                 "attr": "从记录",
+                "attr_col": 27,
+                "attr_line": 37,
                 "col": 26,
                 "line": 37,
                 "obj": {
@@ -639,6 +649,8 @@
           "col": 11,
           "func": {
             "attr": "写工作簿",
+            "attr_col": 7,
+            "attr_line": 37,
             "col": 6,
             "line": 37,
             "obj": {
@@ -703,6 +715,8 @@
           "col": 17,
           "func": {
             "attr": "读工作簿",
+            "attr_col": 13,
+            "attr_line": 41,
             "col": 12,
             "line": 41,
             "obj": {
@@ -789,6 +803,8 @@
           "col": 18,
           "func": {
             "attr": "读工作表",
+            "attr_col": 14,
+            "attr_line": 44,
             "col": 13,
             "line": 44,
             "obj": {
@@ -827,6 +843,8 @@
               "col": 16,
               "func": {
                 "attr": "表头",
+                "attr_col": 14,
+                "attr_line": 45,
                 "col": 13,
                 "line": 45,
                 "obj": {
@@ -886,6 +904,8 @@
               "col": 16,
               "func": {
                 "attr": "汇总",
+                "attr_col": 14,
+                "attr_line": 49,
                 "col": 13,
                 "line": 49,
                 "obj": {
@@ -949,6 +969,8 @@
                       "col": 30,
                       "func": {
                         "attr": "小数位",
+                        "attr_col": 27,
+                        "attr_line": 52,
                         "col": 26,
                         "line": 52,
                         "obj": {
@@ -992,6 +1014,8 @@
                       "col": 30,
                       "func": {
                         "attr": "小数位",
+                        "attr_col": 27,
+                        "attr_line": 53,
                         "col": 26,
                         "line": 53,
                         "obj": {
@@ -1035,6 +1059,8 @@
                       "col": 30,
                       "func": {
                         "attr": "小数位",
+                        "attr_col": 27,
+                        "attr_line": 54,
                         "col": 26,
                         "line": 54,
                         "obj": {
@@ -1053,6 +1079,8 @@
                   "col": 15,
                   "func": {
                     "attr": "格式化",
+                    "attr_col": 12,
+                    "attr_line": 50,
                     "col": 11,
                     "line": 50,
                     "obj": {
@@ -1289,6 +1317,8 @@
               "col": 11,
               "func": {
                 "attr": "追加",
+                "attr_col": 9,
+                "attr_line": 60,
                 "col": 8,
                 "line": 60,
                 "obj": {
@@ -1320,6 +1350,8 @@
           "col": 14,
           "func": {
             "attr": "数据行",
+            "attr_col": 11,
+            "attr_line": 58,
             "col": 10,
             "line": 58,
             "obj": {
@@ -1367,6 +1399,8 @@
               "col": 21,
               "func": {
                 "attr": "从记录",
+                "attr_col": 18,
+                "attr_line": 61,
                 "col": 17,
                 "line": 61,
                 "obj": {
@@ -1397,6 +1431,8 @@
           "col": 14,
           "func": {
             "attr": "排序按",
+            "attr_col": 11,
+            "attr_line": 61,
             "col": 10,
             "line": 61,
             "obj": {
@@ -1527,6 +1563,8 @@
               "col": 9,
               "func": {
                 "attr": "追加",
+                "attr_col": 7,
+                "attr_line": 67,
                 "col": 6,
                 "line": 67,
                 "obj": {
@@ -1558,6 +1596,8 @@
           "col": 14,
           "func": {
             "attr": "数据行",
+            "attr_col": 11,
+            "attr_line": 66,
             "col": 10,
             "line": 66,
             "obj": {
@@ -1597,6 +1637,8 @@
               "col": 11,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 8,
+                "attr_line": 68,
                 "col": 7,
                 "line": 68,
                 "obj": {
@@ -1715,6 +1757,8 @@
           "col": 15,
           "func": {
             "attr": "从记录",
+            "attr_col": 12,
+            "attr_line": 71,
             "col": 11,
             "line": 71,
             "obj": {
@@ -1753,6 +1797,8 @@
               "col": 10,
               "func": {
                 "attr": "汇总",
+                "attr_col": 8,
+                "attr_line": 76,
                 "col": 7,
                 "line": 76,
                 "obj": {
@@ -1788,6 +1834,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 20,
+                      "attr_line": 78,
                       "col": 19,
                       "line": 78,
                       "obj": {
@@ -1882,6 +1930,8 @@
                     "col": 19,
                     "func": {
                       "attr": "汇总",
+                      "attr_col": 17,
+                      "attr_line": 80,
                       "col": 16,
                       "line": 80,
                       "obj": {
@@ -1908,6 +1958,8 @@
               "col": 13,
               "func": {
                 "attr": "小数位",
+                "attr_col": 10,
+                "attr_line": 80,
                 "col": 9,
                 "line": 80,
                 "obj": {
@@ -1971,6 +2023,8 @@
               "col": 33,
               "func": {
                 "attr": "加天数",
+                "attr_col": 30,
+                "attr_line": 83,
                 "col": 29,
                 "line": 83,
                 "obj": {
@@ -2014,6 +2068,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 86,
             "col": 3,
             "line": 86,
             "obj": {

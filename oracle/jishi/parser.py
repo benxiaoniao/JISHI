@@ -1902,8 +1902,11 @@ class Parser:
             elif t.type == "OP" and t.value == ".":
                 self._next()
                 attr_tok = self._expect_attr_name()
+                # M246：`attr` 自己也要位置 —— 不然「查找引用」给不出
+                # `工具.加倍(3)` 里 `加倍` 在哪儿（它以前只是 attr 字段里的字符串）。
                 node = A.Attr(obj=node, attr=attr_tok.value,
-                              line=t.line, col=t.col)
+                              line=t.line, col=t.col,
+                              attr_line=attr_tok.line, attr_col=attr_tok.col)
             elif t.type == "OP" and t.value == "[":
                 self._next()
                 # M18.1 切片：看是否含冒号（列表[1:3] / [::-1] / [:] / [::2]）

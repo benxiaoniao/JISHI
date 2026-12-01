@@ -132,6 +132,8 @@
                     "col": 17,
                     "func": {
                       "attr": "文件存在",
+                      "attr_col": 13,
+                      "attr_line": 29,
                       "col": 12,
                       "line": 29,
                       "obj": {
@@ -185,6 +187,8 @@
                   "col": 20,
                   "func": {
                     "attr": "读文件",
+                    "attr_col": 17,
+                    "attr_line": 32,
                     "col": 16,
                     "line": 32,
                     "obj": {
@@ -271,6 +275,8 @@
                   "col": 26,
                   "func": {
                     "attr": "转文本",
+                    "attr_col": 23,
+                    "attr_line": 38,
                     "col": 22,
                     "line": 38,
                     "obj": {
@@ -289,6 +295,8 @@
               "col": 11,
               "func": {
                 "attr": "写文本",
+                "attr_col": 8,
+                "attr_line": 38,
                 "col": 7,
                 "line": 38,
                 "obj": {
@@ -497,6 +505,8 @@
                           "col": 49,
                           "func": {
                             "attr": "格式化",
+                            "attr_col": 46,
+                            "attr_line": 51,
                             "col": 45,
                             "line": 51,
                             "obj": {
@@ -518,6 +528,8 @@
                   "col": 22,
                   "func": {
                     "attr": "标签",
+                    "attr_col": 20,
+                    "attr_line": 51,
                     "col": 19,
                     "line": 51,
                     "obj": {
@@ -591,6 +603,8 @@
                       "col": 22,
                       "func": {
                         "attr": "标签",
+                        "attr_col": 20,
+                        "attr_line": 52,
                         "col": 19,
                         "line": 52,
                         "obj": {
@@ -609,6 +623,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 52,
                     "col": 11,
                     "line": 52,
                     "obj": {
@@ -724,6 +740,8 @@
                     "col": 17,
                     "func": {
                       "attr": "空元素",
+                      "attr_col": 14,
+                      "attr_line": 54,
                       "col": 13,
                       "line": 54,
                       "obj": {
@@ -779,6 +797,8 @@
                     "col": 17,
                     "func": {
                       "attr": "标签",
+                      "attr_col": 15,
+                      "attr_line": 55,
                       "col": 14,
                       "line": 55,
                       "obj": {
@@ -832,6 +852,8 @@
               "col": 19,
               "func": {
                 "attr": "标签",
+                "attr_col": 17,
+                "attr_line": 53,
                 "col": 16,
                 "line": 53,
                 "obj": {
@@ -904,6 +926,8 @@
                           "col": 18,
                           "func": {
                             "attr": "空元素",
+                            "attr_col": 15,
+                            "attr_line": 58,
                             "col": 14,
                             "line": 58,
                             "obj": {
@@ -950,6 +974,8 @@
                       "col": 17,
                       "func": {
                         "attr": "标签",
+                        "attr_col": 15,
+                        "attr_line": 60,
                         "col": 14,
                         "line": 60,
                         "obj": {
@@ -980,6 +1006,8 @@
                     "col": 19,
                     "func": {
                       "attr": "无序列表",
+                      "attr_col": 15,
+                      "attr_line": 61,
                       "col": 14,
                       "line": 61,
                       "obj": {
@@ -1168,6 +1196,8 @@
               "col": 11,
               "func": {
                 "attr": "追加",
+                "attr_col": 9,
+                "attr_line": 73,
                 "col": 8,
                 "line": 73,
                 "obj": {
@@ -1427,6 +1457,8 @@
                           "col": 17,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 15,
+                            "attr_line": 85,
                             "col": 14,
                             "line": 85,
                             "obj": {
@@ -2254,6 +2286,8 @@
               "col": 18,
               "func": {
                 "attr": "参数",
+                "attr_col": 16,
+                "attr_line": 108,
                 "col": 15,
                 "line": 108,
                 "obj": {
@@ -2467,6 +2501,8 @@
                               "col": 24,
                               "func": {
                                 "attr": "空闲端口",
+                                "attr_col": 20,
+                                "attr_line": 117,
                                 "col": 19,
                                 "line": 117,
                                 "obj": {
@@ -2667,6 +2703,8 @@
                   "col": 15,
                   "func": {
                     "attr": "格式化",
+                    "attr_col": 12,
+                    "attr_line": 119,
                     "col": 11,
                     "line": 119,
                     "obj": {
@@ -2755,6 +2793,8 @@
               "col": 22,
               "func": {
                 "attr": "启动",
+                "attr_col": 20,
+                "attr_line": 121,
                 "col": 19,
                 "line": 121,
                 "obj": {
@@ -2804,6 +2844,8 @@
                   "col": 15,
                   "func": {
                     "attr": "格式化",
+                    "attr_col": 12,
+                    "attr_line": 122,
                     "col": 11,
                     "line": 122,
                     "obj": {

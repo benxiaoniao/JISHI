@@ -96,6 +96,8 @@
                       "col": 22,
                       "func": {
                         "attr": "文件摘要",
+                        "attr_col": 18,
+                        "attr_line": 22,
                         "col": 17,
                         "line": 22,
                         "obj": {
@@ -114,6 +116,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 22,
                     "col": 11,
                     "line": 22,
                     "obj": {
@@ -195,6 +199,8 @@
               "col": 15,
               "func": {
                 "attr": "批量摘要",
+                "attr_col": 11,
+                "attr_line": 28,
                 "col": 10,
                 "line": 28,
                 "obj": {
@@ -245,6 +251,8 @@
               "col": 18,
               "func": {
                 "attr": "参数",
+                "attr_col": 16,
+                "attr_line": 32,
                 "col": 15,
                 "line": 32,
                 "obj": {
@@ -356,6 +364,8 @@
                     "col": 18,
                     "func": {
                       "attr": "是目录",
+                      "attr_col": 15,
+                      "attr_line": 35,
                       "col": 14,
                       "line": 35,
                       "obj": {
@@ -406,6 +416,8 @@
                           "col": 19,
                           "func": {
                             "attr": "格式化",
+                            "attr_col": 16,
+                            "attr_line": 36,
                             "col": 15,
                             "line": 36,
                             "obj": {
@@ -611,6 +623,8 @@
                   "col": 24,
                   "func": {
                     "attr": "递归列出",
+                    "attr_col": 20,
+                    "attr_line": 40,
                     "col": 19,
                     "line": 40,
                     "obj": {
@@ -658,6 +672,8 @@
                     "col": 23,
                     "func": {
                       "attr": "连接",
+                      "attr_col": 21,
+                      "attr_line": 41,
                       "col": 20,
                       "line": 41,
                       "obj": {
@@ -728,6 +744,8 @@
                       "col": 19,
                       "func": {
                         "attr": "格式化",
+                        "attr_col": 16,
+                        "attr_line": 42,
                         "col": 15,
                         "line": 42,
                         "obj": {
@@ -772,6 +790,8 @@
                   "col": 23,
                   "func": {
                     "attr": "高精度时间",
+                    "attr_col": 18,
+                    "attr_line": 44,
                     "col": 17,
                     "line": 44,
                     "obj": {
@@ -837,6 +857,8 @@
                     "col": 26,
                     "func": {
                       "attr": "高精度时间",
+                      "attr_col": 21,
+                      "attr_line": 46,
                       "col": 20,
                       "line": 46,
                       "obj": {
@@ -878,6 +900,8 @@
                   "col": 23,
                   "func": {
                     "attr": "高精度时间",
+                    "attr_col": 18,
+                    "attr_line": 48,
                     "col": 17,
                     "line": 48,
                     "obj": {
@@ -943,6 +967,8 @@
                     "col": 26,
                     "func": {
                       "attr": "高精度时间",
+                      "attr_col": 21,
+                      "attr_line": 50,
                       "col": 20,
                       "line": 50,
                       "obj": {
@@ -997,6 +1023,8 @@
                       "col": 19,
                       "func": {
                         "attr": "格式化",
+                        "attr_col": 16,
+                        "attr_line": 52,
                         "col": 15,
                         "line": 52,
                         "obj": {
@@ -1130,6 +1158,8 @@
                               "col": 23,
                               "func": {
                                 "attr": "格式化",
+                                "attr_col": 20,
+                                "attr_line": 54,
                                 "col": 19,
                                 "line": 54,
                                 "obj": {
@@ -1205,6 +1235,8 @@
                       "col": 19,
                       "func": {
                         "attr": "格式化",
+                        "attr_col": 16,
+                        "attr_line": 56,
                         "col": 15,
                         "line": 56,
                         "obj": {
@@ -1277,6 +1309,8 @@
                                 "col": 29,
                                 "func": {
                                   "attr": "文件名",
+                                  "attr_col": 26,
+                                  "attr_line": 59,
                                   "col": 25,
                                   "line": 59,
                                   "obj": {

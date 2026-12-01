@@ -92,6 +92,8 @@
               "col": 9,
               "func": {
                 "attr": "包含",
+                "attr_col": 7,
+                "attr_line": 12,
                 "col": 6,
                 "line": 12,
                 "obj": {

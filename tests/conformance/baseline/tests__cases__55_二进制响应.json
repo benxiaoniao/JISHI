@@ -74,6 +74,8 @@
           "col": 19,
           "func": {
             "attr": "构造响应",
+            "attr_col": 15,
+            "attr_line": 13,
             "col": 14,
             "line": 13,
             "obj": {
@@ -202,6 +204,8 @@
           "col": 16,
           "func": {
             "attr": "十六进制解码",
+            "attr_col": 10,
+            "attr_line": 19,
             "col": 9,
             "line": 19,
             "obj": {
@@ -297,6 +301,8 @@
           "col": 19,
           "func": {
             "attr": "构造响应",
+            "attr_col": 15,
+            "attr_line": 20,
             "col": 14,
             "line": 20,
             "obj": {
@@ -492,6 +498,8 @@
           "col": 19,
           "func": {
             "attr": "构造响应",
+            "attr_col": 15,
+            "attr_line": 26,
             "col": 14,
             "line": 26,
             "obj": {
@@ -628,6 +636,8 @@
                   "col": 26,
                   "func": {
                     "attr": "构造响应",
+                    "attr_col": 22,
+                    "attr_line": 31,
                     "col": 21,
                     "line": 31,
                     "obj": {
@@ -676,6 +686,8 @@
                       "col": 66,
                       "func": {
                         "attr": "文本字节",
+                        "attr_col": 62,
+                        "attr_line": 31,
                         "col": 61,
                         "line": 31,
                         "obj": {
@@ -694,6 +706,8 @@
                   "col": 53,
                   "func": {
                     "attr": "构造响应",
+                    "attr_col": 49,
+                    "attr_line": 31,
                     "col": 48,
                     "line": 31,
                     "obj": {
@@ -784,6 +798,8 @@
               "col": 17,
               "func": {
                 "attr": "构造响应",
+                "attr_col": 13,
+                "attr_line": 35,
                 "col": 12,
                 "line": 35,
                 "obj": {
@@ -819,6 +835,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 17,
+                      "attr_line": 37,
                       "col": 16,
                       "line": 37,
                       "obj": {
@@ -909,6 +927,8 @@
               "col": 17,
               "func": {
                 "attr": "构造响应",
+                "attr_col": 13,
+                "attr_line": 42,
                 "col": 12,
                 "line": 42,
                 "obj": {
@@ -944,6 +964,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 18,
+                      "attr_line": 44,
                       "col": 17,
                       "line": 44,
                       "obj": {
@@ -1033,6 +1055,8 @@
               "col": 17,
               "func": {
                 "attr": "构造响应",
+                "attr_col": 13,
+                "attr_line": 47,
                 "col": 12,
                 "line": 47,
                 "obj": {
@@ -1068,6 +1092,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 17,
+                      "attr_line": 49,
                       "col": 16,
                       "line": 49,
                       "obj": {
@@ -1125,6 +1151,8 @@
               "col": 17,
               "func": {
                 "attr": "构造响应",
+                "attr_col": 13,
+                "attr_line": 52,
                 "col": 12,
                 "line": 52,
                 "obj": {
@@ -1160,6 +1188,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 17,
+                      "attr_line": 54,
                       "col": 16,
                       "line": 54,
                       "obj": {

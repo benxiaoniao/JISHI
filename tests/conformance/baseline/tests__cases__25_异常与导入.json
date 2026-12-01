@@ -112,6 +112,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 16,
+                      "attr_line": 18,
                       "col": 15,
                       "line": 18,
                       "obj": {
@@ -155,6 +157,8 @@
                         "args": [
                           {
                             "attr": "消息",
+                            "attr_col": 13,
+                            "attr_line": 19,
                             "col": 12,
                             "line": 19,
                             "obj": {
@@ -285,6 +289,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 17,
+                      "attr_line": 25,
                       "col": 16,
                       "line": 25,
                       "obj": {
@@ -396,6 +402,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 18,
+                      "attr_line": 34,
                       "col": 17,
                       "line": 34,
                       "obj": {
@@ -643,6 +651,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 18,
+                      "attr_line": 51,
                       "col": 17,
                       "line": 51,
                       "obj": {
@@ -1093,6 +1103,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 21,
+                      "attr_line": 86,
                       "col": 20,
                       "line": 86,
                       "obj": {
@@ -1297,6 +1309,8 @@
               "col": 9,
               "func": {
                 "attr": "重复",
+                "attr_col": 7,
+                "attr_line": 103,
                 "col": 6,
                 "line": 103,
                 "obj": {
@@ -1348,6 +1362,8 @@
               "col": 9,
               "func": {
                 "attr": "计数",
+                "attr_col": 7,
+                "attr_line": 104,
                 "col": 6,
                 "line": 104,
                 "obj": {
@@ -1380,6 +1396,8 @@
               "col": 31,
               "func": {
                 "attr": "随机整数",
+                "attr_col": 27,
+                "attr_line": 104,
                 "col": 26,
                 "line": 104,
                 "obj": {
@@ -1733,6 +1751,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 19,
+                      "attr_line": 118,
                       "col": 18,
                       "line": 118,
                       "obj": {

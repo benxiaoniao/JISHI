@@ -155,6 +155,8 @@
           "col": 14,
           "func": {
             "attr": "布局",
+            "attr_col": 12,
+            "attr_line": 17,
             "col": 11,
             "line": 17,
             "obj": {
@@ -476,6 +478,8 @@
                       "col": 32,
                       "func": {
                         "attr": "标签",
+                        "attr_col": 30,
+                        "attr_line": 42,
                         "col": 29,
                         "line": 42,
                         "obj": {
@@ -494,6 +498,8 @@
                   "col": 18,
                   "func": {
                     "attr": "标签",
+                    "attr_col": 16,
+                    "attr_line": 42,
                     "col": 15,
                     "line": 42,
                     "obj": {
@@ -512,6 +518,8 @@
               "col": 10,
               "func": {
                 "attr": "追加",
+                "attr_col": 8,
+                "attr_line": 42,
                 "col": 7,
                 "line": 42,
                 "obj": {
@@ -614,6 +622,8 @@
                 "col": 18,
                 "func": {
                   "attr": "标签",
+                  "attr_col": 16,
+                  "attr_line": 44,
                   "col": 15,
                   "line": 44,
                   "obj": {
@@ -669,6 +679,8 @@
                 "col": 13,
                 "func": {
                   "attr": "标签",
+                  "attr_col": 11,
+                  "attr_line": 45,
                   "col": 10,
                   "line": 45,
                   "obj": {
@@ -705,6 +717,8 @@
               "col": 13,
               "func": {
                 "attr": "标签",
+                "attr_col": 11,
+                "attr_line": 46,
                 "col": 10,
                 "line": 46,
                 "obj": {
@@ -735,6 +749,8 @@
             "col": 15,
             "func": {
               "attr": "无序列表",
+              "attr_col": 11,
+              "attr_line": 47,
               "col": 10,
               "line": 47,
               "obj": {
@@ -781,6 +797,8 @@
           "col": 17,
           "func": {
             "attr": "标签",
+            "attr_col": 15,
+            "attr_line": 49,
             "col": 14,
             "line": 49,
             "obj": {
@@ -850,6 +868,8 @@
                   "col": 26,
                   "func": {
                     "attr": "标签",
+                    "attr_col": 24,
+                    "attr_line": 51,
                     "col": 23,
                     "line": 51,
                     "obj": {
@@ -897,6 +917,8 @@
                 "col": 48,
                 "func": {
                   "attr": "标签",
+                  "attr_col": 46,
+                  "attr_line": 51,
                   "col": 45,
                   "line": 51,
                   "obj": {
@@ -1069,6 +1091,8 @@
           "col": 14,
           "func": {
             "attr": "渲染",
+            "attr_col": 12,
+            "attr_line": 59,
             "col": 11,
             "line": 59,
             "obj": {
@@ -1270,6 +1294,8 @@
           "col": 13,
           "func": {
             "attr": "写站",
+            "attr_col": 11,
+            "attr_line": 65,
             "col": 10,
             "line": 65,
             "obj": {
@@ -1525,6 +1551,8 @@
               "col": 11,
               "func": {
                 "attr": "资源指纹",
+                "attr_col": 7,
+                "attr_line": 72,
                 "col": 6,
                 "line": 72,
                 "obj": {
@@ -1570,6 +1598,8 @@
               "col": 11,
               "func": {
                 "attr": "资源指纹",
+                "attr_col": 7,
+                "attr_line": 73,
                 "col": 6,
                 "line": 73,
                 "obj": {

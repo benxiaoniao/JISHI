@@ -276,16 +276,27 @@ def _utf16_col(line_text: str, char_col0: int) -> int:
 
 
 def _name_refs(program: A.Program, name: str) -> list[A.Name]:
-    """文档里所有**名字等于 `name` 的 Name 节点**（含解包目标里的名字）。
+    """文档里所有**名字等于 `name`** 的位置（含解包目标、含 `X.名字` 的成员名）。
 
     `_flatten` 会把 `TargetList` 摊成里面的 `Name`，所以 `令 甲, 乙 = …`
     的解包目标也能被收集到（M41 修的那条 LSP 缺陷）。
+
+    🔴 **M246**：`工具.加倍(3)` 里那个 `加倍` **也算**。以前它不是 `A.Name`，
+    而是 `A.Attr.attr` 里的**一个字符串**（没有行列位置）⇒ 一条都查不出来。
+    而真实项目里模块函数几乎都是这么调的 —— 「查找引用」等于废了一半。
+    现在 parser 给它记了 `attr_line`/`attr_col`，这里造一个等价的 `Name` 返回，
+    调用方（`on_references` / `on_rename`）不用改。
+
+    ⚠️ 合成的 `自身.字段`（`attr_line is None`）不算 —— 源码里没有那个字。
     """
     out: list[A.Name] = []
 
     def walk(node: Any) -> None:
         if isinstance(node, A.Name) and node.id == name:
             out.append(node)
+        elif (isinstance(node, A.Attr) and node.attr == name
+              and getattr(node, "attr_line", None) is not None):
+            out.append(A.Name(id=name, line=node.attr_line, col=node.attr_col))
         for child in _child_nodes(node):
             walk(child)
 

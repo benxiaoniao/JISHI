@@ -28,6 +28,8 @@
                   "col": 22,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 16,
+                    "attr_line": 4,
                     "col": 15,
                     "line": 4,
                     "obj": {
@@ -46,6 +48,8 @@
               "col": 12,
               "func": {
                 "attr": "GBK文本",
+                "attr_col": 7,
+                "attr_line": 4,
                 "col": 6,
                 "line": 4,
                 "obj": {

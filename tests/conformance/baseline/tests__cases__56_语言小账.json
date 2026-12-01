@@ -147,6 +147,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 16,
+                      "attr_line": 21,
                       "col": 15,
                       "line": 21,
                       "obj": {
@@ -159,6 +161,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 22,
+                      "attr_line": 21,
                       "col": 21,
                       "line": 21,
                       "obj": {
@@ -226,6 +230,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 16,
+                      "attr_line": 27,
                       "col": 15,
                       "line": 27,
                       "obj": {
@@ -423,6 +429,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 16,
+                      "attr_line": 34,
                       "col": 15,
                       "line": 34,
                       "obj": {
@@ -481,6 +489,8 @@
               "col": 20,
               "func": {
                 "attr": "临时目录",
+                "attr_col": 16,
+                "attr_line": 37,
                 "col": 15,
                 "line": 37,
                 "obj": {
@@ -518,6 +528,8 @@
                           "col": 43,
                           "func": {
                             "attr": "时间戳",
+                            "attr_col": 40,
+                            "attr_line": 37,
                             "col": 39,
                             "line": 37,
                             "obj": {
@@ -565,6 +577,8 @@
                       "col": 66,
                       "func": {
                         "attr": "高精度时间",
+                        "attr_col": 61,
+                        "attr_line": 37,
                         "col": 60,
                         "line": 37,
                         "obj": {
@@ -607,6 +621,8 @@
           "col": 12,
           "func": {
             "attr": "连接",
+            "attr_col": 10,
+            "attr_line": 37,
             "col": 9,
             "line": 37,
             "obj": {
@@ -662,6 +678,8 @@
           "col": 7,
           "func": {
             "attr": "写字节",
+            "attr_col": 4,
+            "attr_line": 38,
             "col": 3,
             "line": 38,
             "obj": {
@@ -706,6 +724,8 @@
           "col": 8,
           "func": {
             "attr": "追加字节",
+            "attr_col": 4,
+            "attr_line": 39,
             "col": 3,
             "line": 39,
             "obj": {
@@ -747,6 +767,8 @@
                   "col": 27,
                   "func": {
                     "attr": "读字节",
+                    "attr_col": 24,
+                    "attr_line": 40,
                     "col": 23,
                     "line": 40,
                     "obj": {
@@ -765,6 +787,8 @@
               "col": 20,
               "func": {
                 "attr": "十六进制编码",
+                "attr_col": 14,
+                "attr_line": 40,
                 "col": 13,
                 "line": 40,
                 "obj": {
@@ -829,6 +853,8 @@
               "col": 11,
               "func": {
                 "attr": "写字节",
+                "attr_col": 8,
+                "attr_line": 42,
                 "col": 7,
                 "line": 42,
                 "obj": {
@@ -864,6 +890,8 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 16,
+                      "attr_line": 44,
                       "col": 15,
                       "line": 44,
                       "obj": {
@@ -919,6 +947,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 45,
             "col": 3,
             "line": 45,
             "obj": {

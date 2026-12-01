@@ -2256,8 +2256,12 @@ impl Parser {
                 let attr_tok = self.expect_attr_name()?;
                 let av = match &attr_tok.value {
                     Value::Str(x) => x.clone(), _ => String::new() };
+                // M246：`attr` 自己也要位置 —— 不然「查找引用」给不出
+                // `工具.加倍(3)` 里 `加倍` 在哪儿（与 Python 侧 `parser.py` 同口径）。
                 node = nj("Attr", t.line as i64, t.col as i64,
-                          vec![("obj", node), ("attr", s(&av))]);
+                          vec![("obj", node), ("attr", s(&av)),
+                               ("attr_line", J::Int(attr_tok.line as i64)),
+                               ("attr_col", J::Int(attr_tok.col as i64))]);
             } else if t.kind == "OP" && tok_is_str(&t, "[") {
                 self.advance();
                 if self.looks_like_slice() {

@@ -67,6 +67,8 @@
                   "col": 19,
                   "func": {
                     "attr": "点积",
+                    "attr_col": 17,
+                    "attr_line": 17,
                     "col": 16,
                     "line": 17,
                     "obj": {
@@ -85,6 +87,8 @@
               "col": 13,
               "func": {
                 "attr": "开方",
+                "attr_col": 11,
+                "attr_line": 17,
                 "col": 10,
                 "line": 17,
                 "obj": {
@@ -164,6 +168,8 @@
                 "col": 18,
                 "func": {
                   "attr": "点积",
+                  "attr_col": 16,
+                  "attr_line": 21,
                   "col": 15,
                   "line": 21,
                   "obj": {
@@ -368,6 +374,8 @@
               "col": 18,
               "func": {
                 "attr": "反余弦",
+                "attr_col": 15,
+                "attr_line": 28,
                 "col": 14,
                 "line": 28,
                 "obj": {
@@ -420,6 +428,8 @@
                   "op": "/",
                   "right": {
                     "attr": "圆周率",
+                    "attr_col": 27,
+                    "attr_line": 29,
                     "col": 26,
                     "line": 29,
                     "obj": {
@@ -665,6 +675,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 36,
                 "col": 8,
                 "line": 36,
                 "obj": {

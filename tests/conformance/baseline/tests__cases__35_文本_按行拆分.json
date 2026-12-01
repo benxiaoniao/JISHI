@@ -26,6 +26,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 18,
                 "col": 5,
                 "line": 18,
                 "obj": {
@@ -71,6 +73,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 20,
                 "col": 5,
                 "line": 20,
                 "obj": {
@@ -116,6 +120,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 21,
                 "col": 5,
                 "line": 21,
                 "obj": {
@@ -161,6 +167,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 23,
                 "col": 5,
                 "line": 23,
                 "obj": {
@@ -206,6 +214,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 24,
                 "col": 5,
                 "line": 24,
                 "obj": {
@@ -251,6 +261,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 26,
                 "col": 5,
                 "line": 26,
                 "obj": {
@@ -296,6 +308,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 27,
                 "col": 5,
                 "line": 27,
                 "obj": {
@@ -341,6 +355,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 29,
                 "col": 5,
                 "line": 29,
                 "obj": {
@@ -386,6 +402,8 @@
               "col": 10,
               "func": {
                 "attr": "按行拆分",
+                "attr_col": 6,
+                "attr_line": 31,
                 "col": 5,
                 "line": 31,
                 "obj": {
@@ -433,6 +451,8 @@
                   "col": 13,
                   "func": {
                     "attr": "按行拆分",
+                    "attr_col": 9,
+                    "attr_line": 32,
                     "col": 8,
                     "line": 32,
                     "obj": {

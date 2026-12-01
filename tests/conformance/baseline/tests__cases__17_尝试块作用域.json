@@ -970,6 +970,8 @@
             "line": 93,
             "value": {
               "attr": "值",
+              "attr_col": 11,
+              "attr_line": 93,
               "col": 10,
               "line": 93,
               "obj": {

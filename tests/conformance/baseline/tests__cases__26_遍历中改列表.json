@@ -99,6 +99,8 @@
                       "col": 13,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 11,
+                        "attr_line": 15,
                         "col": 10,
                         "line": 15,
                         "obj": {
@@ -276,6 +278,8 @@
                       "col": 14,
                       "func": {
                         "attr": "移除",
+                        "attr_col": 12,
+                        "attr_line": 22,
                         "col": 11,
                         "line": 22,
                         "obj": {
@@ -446,6 +450,8 @@
                       "col": 14,
                       "func": {
                         "attr": "排序",
+                        "attr_col": 12,
+                        "attr_line": 29,
                         "col": 11,
                         "line": 29,
                         "obj": {
@@ -616,6 +622,8 @@
                       "col": 14,
                       "func": {
                         "attr": "反转",
+                        "attr_col": 12,
+                        "attr_line": 36,
                         "col": 11,
                         "line": 36,
                         "obj": {
@@ -947,6 +955,8 @@
               "col": 10,
               "func": {
                 "attr": "追加",
+                "attr_col": 8,
+                "attr_line": 50,
                 "col": 7,
                 "line": 50,
                 "obj": {

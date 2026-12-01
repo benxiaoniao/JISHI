@@ -35,6 +35,8 @@
                 "col": 13,
                 "func": {
                   "attr": "十六进制解码",
+                  "attr_col": 7,
+                  "attr_line": 4,
                   "col": 6,
                   "line": 4,
                   "obj": {

@@ -171,6 +171,8 @@
           "col": 13,
           "func": {
             "attr": "从记录",
+            "attr_col": 10,
+            "attr_line": 7,
             "col": 9,
             "line": 7,
             "obj": {
@@ -203,6 +205,8 @@
               "col": 9,
               "func": {
                 "attr": "表头",
+                "attr_col": 7,
+                "attr_line": 8,
                 "col": 6,
                 "line": 8,
                 "obj": {
@@ -260,6 +264,8 @@
               "col": 11,
               "func": {
                 "attr": "分组汇总",
+                "attr_col": 7,
+                "attr_line": 9,
                 "col": 6,
                 "line": 9,
                 "obj": {
@@ -305,6 +311,8 @@
               "col": 10,
               "func": {
                 "attr": "转记录",
+                "attr_col": 7,
+                "attr_line": 10,
                 "col": 6,
                 "line": 10,
                 "obj": {
@@ -368,6 +376,8 @@
               "col": 12,
               "func": {
                 "attr": "取文本",
+                "attr_col": 9,
+                "attr_line": 14,
                 "col": 8,
                 "line": 14,
                 "obj": {
@@ -413,6 +423,8 @@
               "col": 12,
               "func": {
                 "attr": "取链接",
+                "attr_col": 9,
+                "attr_line": 15,
                 "col": 8,
                 "line": 15,
                 "obj": {
@@ -458,6 +470,8 @@
               "col": 12,
               "func": {
                 "attr": "取表格",
+                "attr_col": 9,
+                "attr_line": 16,
                 "col": 8,
                 "line": 16,
                 "obj": {

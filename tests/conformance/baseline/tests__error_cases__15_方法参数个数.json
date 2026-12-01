@@ -33,6 +33,8 @@
           "col": 5,
           "func": {
             "attr": "追加",
+            "attr_col": 3,
+            "attr_line": 2,
             "col": 2,
             "line": 2,
             "obj": {

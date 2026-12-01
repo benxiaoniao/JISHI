@@ -62,6 +62,8 @@
           "col": 17,
           "func": {
             "attr": "输入框",
+            "attr_col": 14,
+            "attr_line": 27,
             "col": 13,
             "line": 27,
             "obj": {
@@ -118,6 +120,8 @@
           "col": 18,
           "func": {
             "attr": "多行文本",
+            "attr_col": 14,
+            "attr_line": 28,
             "col": 13,
             "line": 28,
             "obj": {
@@ -199,6 +203,8 @@
           "col": 16,
           "func": {
             "attr": "下拉",
+            "attr_col": 14,
+            "attr_line": 29,
             "col": 13,
             "line": 29,
             "obj": {
@@ -262,6 +268,8 @@
           "col": 16,
           "func": {
             "attr": "多选",
+            "attr_col": 14,
+            "attr_line": 30,
             "col": 13,
             "line": 30,
             "obj": {
@@ -300,6 +308,8 @@
           "col": 16,
           "func": {
             "attr": "按钮",
+            "attr_col": 14,
+            "attr_line": 31,
             "col": 13,
             "line": 31,
             "obj": {
@@ -542,6 +552,8 @@
           "col": 13,
           "func": {
             "attr": "从记录",
+            "attr_col": 10,
+            "attr_line": 44,
             "col": 9,
             "line": 44,
             "obj": {
@@ -605,6 +617,8 @@
               "col": 12,
               "func": {
                 "attr": "由表格",
+                "attr_col": 9,
+                "attr_line": 51,
                 "col": 8,
                 "line": 51,
                 "obj": {
@@ -711,6 +725,8 @@
           "col": 15,
           "func": {
             "attr": "表单",
+            "attr_col": 13,
+            "attr_line": 66,
             "col": 12,
             "line": 66,
             "obj": {
@@ -766,6 +782,8 @@
                   "col": 12,
                   "func": {
                     "attr": "提示",
+                    "attr_col": 10,
+                    "attr_line": 69,
                     "col": 9,
                     "line": 69,
                     "obj": {
@@ -806,6 +824,8 @@
                       "col": 29,
                       "func": {
                         "attr": "由表格",
+                        "attr_col": 26,
+                        "attr_line": 70,
                         "col": 25,
                         "line": 70,
                         "obj": {
@@ -824,6 +844,8 @@
                   "col": 12,
                   "func": {
                     "attr": "卡片",
+                    "attr_col": 10,
+                    "attr_line": 70,
                     "col": 9,
                     "line": 70,
                     "obj": {
@@ -856,6 +878,8 @@
                   "col": 12,
                   "func": {
                     "attr": "卡片",
+                    "attr_col": 10,
+                    "attr_line": 71,
                     "col": 9,
                     "line": 71,
                     "obj": {
@@ -923,6 +947,8 @@
           "col": 14,
           "func": {
             "attr": "页面",
+            "attr_col": 12,
+            "attr_line": 68,
             "col": 11,
             "line": 68,
             "obj": {
@@ -959,6 +985,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 82,
             "col": 3,
             "line": 82,
             "obj": {
@@ -998,6 +1026,8 @@
           "col": 16,
           "func": {
             "attr": "取文本",
+            "attr_col": 13,
+            "attr_line": 86,
             "col": 12,
             "line": 86,
             "obj": {
@@ -1166,6 +1196,8 @@
               "col": 11,
               "func": {
                 "attr": "提示",
+                "attr_col": 9,
+                "attr_line": 101,
                 "col": 8,
                 "line": 101,
                 "obj": {

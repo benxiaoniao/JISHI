@@ -46,6 +46,8 @@
           "col": 5,
           "func": {
             "attr": "移除",
+            "attr_col": 3,
+            "attr_line": 2,
             "col": 2,
             "line": 2,
             "obj": {

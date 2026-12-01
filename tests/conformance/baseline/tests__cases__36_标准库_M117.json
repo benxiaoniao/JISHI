@@ -65,6 +65,8 @@
               "col": 9,
               "func": {
                 "attr": "限制",
+                "attr_col": 7,
+                "attr_line": 13,
                 "col": 6,
                 "line": 13,
                 "obj": {
@@ -128,6 +130,8 @@
               "col": 9,
               "func": {
                 "attr": "限制",
+                "attr_col": 7,
+                "attr_line": 14,
                 "col": 6,
                 "line": 14,
                 "obj": {
@@ -185,6 +189,8 @@
               "col": 9,
               "func": {
                 "attr": "限制",
+                "attr_col": 7,
+                "attr_line": 15,
                 "col": 6,
                 "line": 15,
                 "obj": {
@@ -242,6 +248,8 @@
               "col": 9,
               "func": {
                 "attr": "限制",
+                "attr_col": 7,
+                "attr_line": 16,
                 "col": 6,
                 "line": 16,
                 "obj": {
@@ -299,6 +307,8 @@
               "col": 9,
               "func": {
                 "attr": "限制",
+                "attr_col": 7,
+                "attr_line": 17,
                 "col": 6,
                 "line": 17,
                 "obj": {
@@ -356,6 +366,8 @@
               "col": 9,
               "func": {
                 "attr": "限制",
+                "attr_col": 7,
+                "attr_line": 18,
                 "col": 6,
                 "line": 18,
                 "obj": {
@@ -407,6 +419,8 @@
               "col": 9,
               "func": {
                 "attr": "符号",
+                "attr_col": 7,
+                "attr_line": 21,
                 "col": 6,
                 "line": 21,
                 "obj": {
@@ -433,6 +447,8 @@
               "col": 20,
               "func": {
                 "attr": "符号",
+                "attr_col": 18,
+                "attr_line": 21,
                 "col": 17,
                 "line": 21,
                 "obj": {
@@ -459,6 +475,8 @@
               "col": 30,
               "func": {
                 "attr": "符号",
+                "attr_col": 28,
+                "attr_line": 21,
                 "col": 27,
                 "line": 21,
                 "obj": {
@@ -510,6 +528,8 @@
               "col": 9,
               "func": {
                 "attr": "符号",
+                "attr_col": 7,
+                "attr_line": 22,
                 "col": 6,
                 "line": 22,
                 "obj": {
@@ -536,6 +556,8 @@
               "col": 22,
               "func": {
                 "attr": "符号",
+                "attr_col": 20,
+                "attr_line": 22,
                 "col": 19,
                 "line": 22,
                 "obj": {
@@ -606,6 +628,8 @@
               "col": 10,
               "func": {
                 "attr": "索引表",
+                "attr_col": 7,
+                "attr_line": 25,
                 "col": 6,
                 "line": 25,
                 "obj": {
@@ -651,6 +675,8 @@
               "col": 10,
               "func": {
                 "attr": "索引表",
+                "attr_col": 7,
+                "attr_line": 26,
                 "col": 6,
                 "line": 26,
                 "obj": {
@@ -696,6 +722,8 @@
               "col": 10,
               "func": {
                 "attr": "索引表",
+                "attr_col": 7,
+                "attr_line": 27,
                 "col": 6,
                 "line": 27,
                 "obj": {
@@ -793,6 +821,8 @@
           "col": 13,
           "func": {
             "attr": "深拷贝",
+            "attr_col": 10,
+            "attr_line": 31,
             "col": 9,
             "line": 31,
             "obj": {
@@ -823,6 +853,8 @@
           "col": 10,
           "func": {
             "attr": "追加",
+            "attr_col": 8,
+            "attr_line": 32,
             "col": 7,
             "line": 32,
             "obj": {
@@ -919,6 +951,8 @@
                   "col": 14,
                   "func": {
                     "attr": "随机文本",
+                    "attr_col": 10,
+                    "attr_line": 37,
                     "col": 9,
                     "line": 37,
                     "obj": {
@@ -978,6 +1012,8 @@
                   "col": 14,
                   "func": {
                     "attr": "随机文本",
+                    "attr_col": 10,
+                    "attr_line": 38,
                     "col": 9,
                     "line": 38,
                     "obj": {
@@ -1043,6 +1079,8 @@
                   "col": 14,
                   "func": {
                     "attr": "随机文本",
+                    "attr_col": 10,
+                    "attr_line": 39,
                     "col": 9,
                     "line": 39,
                     "obj": {
@@ -1108,6 +1146,8 @@
                   "col": 17,
                   "func": {
                     "attr": "随机文本",
+                    "attr_col": 13,
+                    "attr_line": 40,
                     "col": 12,
                     "line": 40,
                     "obj": {
@@ -1126,6 +1166,8 @@
               "col": 9,
               "func": {
                 "attr": "是数字",
+                "attr_col": 6,
+                "attr_line": 40,
                 "col": 5,
                 "line": 40,
                 "obj": {
@@ -1179,6 +1221,8 @@
                   "col": 17,
                   "func": {
                     "attr": "随机文本",
+                    "attr_col": 13,
+                    "attr_line": 41,
                     "col": 12,
                     "line": 41,
                     "obj": {
@@ -1197,6 +1241,8 @@
               "col": 9,
               "func": {
                 "attr": "是数字",
+                "attr_col": 6,
+                "attr_line": 41,
                 "col": 5,
                 "line": 41,
                 "obj": {
@@ -1250,6 +1296,8 @@
                   "col": 14,
                   "func": {
                     "attr": "随机文本",
+                    "attr_col": 10,
+                    "attr_line": 42,
                     "col": 9,
                     "line": 42,
                     "obj": {
@@ -1339,6 +1387,8 @@
               "col": 10,
               "func": {
                 "attr": "按权重",
+                "attr_col": 7,
+                "attr_line": 45,
                 "col": 6,
                 "line": 45,
                 "obj": {
@@ -1416,6 +1466,8 @@
               "col": 10,
               "func": {
                 "attr": "按权重",
+                "attr_col": 7,
+                "attr_line": 46,
                 "col": 6,
                 "line": 46,
                 "obj": {
@@ -1481,6 +1533,8 @@
               "col": 10,
               "func": {
                 "attr": "按权重",
+                "attr_col": 7,
+                "attr_line": 47,
                 "col": 6,
                 "line": 47,
                 "obj": {
@@ -1570,6 +1624,8 @@
               "col": 10,
               "func": {
                 "attr": "按权重",
+                "attr_col": 7,
+                "attr_line": 48,
                 "col": 6,
                 "line": 48,
                 "obj": {

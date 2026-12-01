@@ -47,6 +47,8 @@
               "col": 12,
               "func": {
                 "attr": "输入框",
+                "attr_col": 9,
+                "attr_line": 10,
                 "col": 8,
                 "line": 10,
                 "obj": {
@@ -92,6 +94,8 @@
               "col": 12,
               "func": {
                 "attr": "输入框",
+                "attr_col": 9,
+                "attr_line": 11,
                 "col": 8,
                 "line": 11,
                 "obj": {
@@ -155,6 +159,8 @@
               "col": 12,
               "func": {
                 "attr": "输入框",
+                "attr_col": 9,
+                "attr_line": 12,
                 "col": 8,
                 "line": 12,
                 "obj": {
@@ -218,6 +224,8 @@
               "col": 13,
               "func": {
                 "attr": "多行文本",
+                "attr_col": 9,
+                "attr_line": 13,
                 "col": 8,
                 "line": 13,
                 "obj": {
@@ -294,6 +302,8 @@
               "col": 11,
               "func": {
                 "attr": "下拉",
+                "attr_col": 9,
+                "attr_line": 14,
                 "col": 8,
                 "line": 14,
                 "obj": {
@@ -377,6 +387,8 @@
               "col": 11,
               "func": {
                 "attr": "多选",
+                "attr_col": 9,
+                "attr_line": 15,
                 "col": 8,
                 "line": 15,
                 "obj": {
@@ -422,6 +434,8 @@
               "col": 11,
               "func": {
                 "attr": "按钮",
+                "attr_col": 9,
+                "attr_line": 16,
                 "col": 8,
                 "line": 16,
                 "obj": {
@@ -473,6 +487,8 @@
               "col": 11,
               "func": {
                 "attr": "按钮",
+                "attr_col": 9,
+                "attr_line": 17,
                 "col": 8,
                 "line": 17,
                 "obj": {
@@ -529,6 +545,8 @@
                       "col": 21,
                       "func": {
                         "attr": "输入框",
+                        "attr_col": 18,
+                        "attr_line": 18,
                         "col": 17,
                         "line": 18,
                         "obj": {
@@ -555,6 +573,8 @@
                       "col": 42,
                       "func": {
                         "attr": "按钮",
+                        "attr_col": 40,
+                        "attr_line": 18,
                         "col": 39,
                         "line": 18,
                         "obj": {
@@ -583,6 +603,8 @@
               "col": 11,
               "func": {
                 "attr": "表单",
+                "attr_col": 9,
+                "attr_line": 18,
                 "col": 8,
                 "line": 18,
                 "obj": {
@@ -725,6 +747,8 @@
           "col": 13,
           "func": {
             "attr": "从记录",
+            "attr_col": 10,
+            "attr_line": 21,
             "col": 9,
             "line": 21,
             "obj": {
@@ -757,6 +781,8 @@
               "col": 12,
               "func": {
                 "attr": "由表格",
+                "attr_col": 9,
+                "attr_line": 25,
                 "col": 8,
                 "line": 25,
                 "obj": {
@@ -808,6 +834,8 @@
               "col": 12,
               "func": {
                 "attr": "由表格",
+                "attr_col": 9,
+                "attr_line": 26,
                 "col": 8,
                 "line": 26,
                 "obj": {
@@ -861,6 +889,8 @@
                   "col": 28,
                   "func": {
                     "attr": "由表格",
+                    "attr_col": 25,
+                    "attr_line": 29,
                     "col": 24,
                     "line": 29,
                     "obj": {
@@ -879,6 +909,8 @@
               "col": 11,
               "func": {
                 "attr": "卡片",
+                "attr_col": 9,
+                "attr_line": 29,
                 "col": 8,
                 "line": 29,
                 "obj": {
@@ -930,6 +962,8 @@
               "col": 11,
               "func": {
                 "attr": "提示",
+                "attr_col": 9,
+                "attr_line": 30,
                 "col": 8,
                 "line": 30,
                 "obj": {
@@ -981,6 +1015,8 @@
               "col": 11,
               "func": {
                 "attr": "提示",
+                "attr_col": 9,
+                "attr_line": 31,
                 "col": 8,
                 "line": 31,
                 "obj": {
@@ -1032,6 +1068,8 @@
               "col": 11,
               "func": {
                 "attr": "提示",
+                "attr_col": 9,
+                "attr_line": 32,
                 "col": 8,
                 "line": 32,
                 "obj": {
@@ -1100,6 +1138,8 @@
                   "col": 29,
                   "func": {
                     "attr": "卡片",
+                    "attr_col": 27,
+                    "attr_line": 35,
                     "col": 26,
                     "line": 35,
                     "obj": {
@@ -1167,6 +1207,8 @@
           "col": 14,
           "func": {
             "attr": "页面",
+            "attr_col": 12,
+            "attr_line": 35,
             "col": 11,
             "line": 35,
             "obj": {
@@ -1199,6 +1241,8 @@
               "col": 12,
               "func": {
                 "attr": "取文本",
+                "attr_col": 9,
+                "attr_line": 36,
                 "col": 8,
                 "line": 36,
                 "obj": {
@@ -1250,6 +1294,8 @@
               "col": 12,
               "func": {
                 "attr": "输入框",
+                "attr_col": 9,
+                "attr_line": 39,
                 "col": 8,
                 "line": 39,
                 "obj": {
@@ -1301,6 +1347,8 @@
               "col": 11,
               "func": {
                 "attr": "提示",
+                "attr_col": 9,
+                "attr_line": 40,
                 "col": 8,
                 "line": 40,
                 "obj": {

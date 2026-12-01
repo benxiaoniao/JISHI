@@ -26,6 +26,8 @@
               "col": 11,
               "func": {
                 "attr": "去空白",
+                "attr_col": 8,
+                "attr_line": 4,
                 "col": 7,
                 "line": 4,
                 "obj": {

@@ -54,6 +54,8 @@
           "col": 13,
           "func": {
             "attr": "从记录",
+            "attr_col": 10,
+            "attr_line": 4,
             "col": 9,
             "line": 4,
             "obj": {
@@ -86,6 +88,8 @@
               "col": 11,
               "func": {
                 "attr": "转TSV",
+                "attr_col": 7,
+                "attr_line": 5,
                 "col": 6,
                 "line": 5,
                 "obj": {

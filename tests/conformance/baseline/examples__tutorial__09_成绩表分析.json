@@ -135,6 +135,8 @@
           "col": 7,
           "func": {
             "attr": "写表格",
+            "attr_col": 4,
+            "attr_line": 6,
             "col": 3,
             "line": 6,
             "obj": {
@@ -174,6 +176,8 @@
           "col": 13,
           "func": {
             "attr": "读表格",
+            "attr_col": 10,
+            "attr_line": 14,
             "col": 9,
             "line": 14,
             "obj": {
@@ -212,6 +216,8 @@
               "col": 16,
               "func": {
                 "attr": "表头",
+                "attr_col": 14,
+                "attr_line": 15,
                 "col": 13,
                 "line": 15,
                 "obj": {
@@ -269,6 +275,8 @@
               "col": 17,
               "func": {
                 "attr": "挑选",
+                "attr_col": 15,
+                "attr_line": 16,
                 "col": 14,
                 "line": 16,
                 "obj": {
@@ -326,6 +334,8 @@
           "col": 12,
           "func": {
             "attr": "汇总",
+            "attr_col": 10,
+            "attr_line": 19,
             "col": 9,
             "line": 19,
             "obj": {
@@ -483,6 +493,8 @@
           "col": 16,
           "func": {
             "attr": "排序按",
+            "attr_col": 13,
+            "attr_line": 24,
             "col": 12,
             "line": 24,
             "obj": {
@@ -536,6 +548,8 @@
                 "col": 17,
                 "func": {
                   "attr": "挑选",
+                  "attr_col": 15,
+                  "attr_line": 25,
                   "col": 14,
                   "line": 25,
                   "obj": {
@@ -581,6 +595,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 28,
             "col": 3,
             "line": 28,
             "obj": {

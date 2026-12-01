@@ -61,6 +61,8 @@
           "col": 14,
           "func": {
             "attr": "参数",
+            "attr_col": 12,
+            "attr_line": 17,
             "col": 11,
             "line": 17,
             "obj": {
@@ -340,6 +342,8 @@
                 "col": 13,
                 "func": {
                   "attr": "文件存在",
+                  "attr_col": 9,
+                  "attr_line": 22,
                   "col": 8,
                   "line": 22,
                   "obj": {
@@ -379,6 +383,8 @@
                       "col": 15,
                       "func": {
                         "attr": "格式化",
+                        "attr_col": 12,
+                        "attr_line": 23,
                         "col": 11,
                         "line": 23,
                         "obj": {
@@ -436,6 +442,8 @@
               "col": 21,
               "func": {
                 "attr": "读文件",
+                "attr_col": 18,
+                "attr_line": 25,
                 "col": 17,
                 "line": 25,
                 "obj": {
@@ -474,6 +482,8 @@
               "col": 17,
               "func": {
                 "attr": "打开",
+                "attr_col": 15,
+                "attr_line": 26,
                 "col": 14,
                 "line": 26,
                 "obj": {
@@ -541,6 +551,8 @@
               "col": 11,
               "func": {
                 "attr": "建表",
+                "attr_col": 9,
+                "attr_line": 27,
                 "col": 8,
                 "line": 27,
                 "obj": {
@@ -586,6 +598,8 @@
               "col": 18,
               "func": {
                 "attr": "条数",
+                "attr_col": 16,
+                "attr_line": 28,
                 "col": 15,
                 "line": 28,
                 "obj": {
@@ -628,6 +642,8 @@
               "col": 13,
               "func": {
                 "attr": "批量插入",
+                "attr_col": 9,
+                "attr_line": 29,
                 "col": 8,
                 "line": 29,
                 "obj": {
@@ -659,6 +675,8 @@
               "col": 11,
               "func": {
                 "attr": "关闭",
+                "attr_col": 9,
+                "attr_line": 30,
                 "col": 8,
                 "line": 30,
                 "obj": {
@@ -724,6 +742,8 @@
                   "col": 15,
                   "func": {
                     "attr": "格式化",
+                    "attr_col": 12,
+                    "attr_line": 31,
                     "col": 11,
                     "line": 31,
                     "obj": {

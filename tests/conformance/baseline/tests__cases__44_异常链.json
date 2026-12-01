@@ -30,6 +30,8 @@
               "col": 14,
               "func": {
                 "attr": "读文本",
+                "attr_col": 11,
+                "attr_line": 14,
                 "col": 10,
                 "line": 14,
                 "obj": {
@@ -323,6 +325,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 15,
+                      "attr_line": 32,
                       "col": 14,
                       "line": 32,
                       "obj": {
@@ -360,10 +364,14 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 22,
+                      "attr_line": 33,
                       "col": 21,
                       "line": 33,
                       "obj": {
                         "attr": "原因",
+                        "attr_col": 19,
+                        "attr_line": 33,
                         "col": 18,
                         "line": 33,
                         "obj": {
@@ -403,10 +411,14 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 21,
+                      "attr_line": 34,
                       "col": 20,
                       "line": 34,
                       "obj": {
                         "attr": "根因",
+                        "attr_col": 18,
+                        "attr_line": 34,
                         "col": 17,
                         "line": 34,
                         "obj": {
@@ -427,10 +439,14 @@
                     },
                     {
                       "attr": "类型",
+                      "attr_col": 35,
+                      "attr_line": 34,
                       "col": 34,
                       "line": 34,
                       "obj": {
                         "attr": "根因",
+                        "attr_col": 32,
+                        "attr_line": 34,
                         "col": 31,
                         "line": 34,
                         "obj": {
@@ -470,10 +486,14 @@
                     },
                     {
                       "attr": "原因",
+                      "attr_col": 28,
+                      "attr_line": 35,
                       "col": 27,
                       "line": 35,
                       "obj": {
                         "attr": "根因",
+                        "attr_col": 25,
+                        "attr_line": 35,
                         "col": 24,
                         "line": 35,
                         "obj": {
@@ -597,6 +617,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 15,
+                      "attr_line": 44,
                       "col": 14,
                       "line": 44,
                       "obj": {
@@ -615,6 +637,8 @@
                     },
                     {
                       "attr": "原因",
+                      "attr_col": 31,
+                      "attr_line": 44,
                       "col": 30,
                       "line": 44,
                       "obj": {
@@ -793,6 +817,8 @@
                     },
                     {
                       "attr": "消息",
+                      "attr_col": 15,
+                      "attr_line": 54,
                       "col": 14,
                       "line": 54,
                       "obj": {
@@ -811,6 +837,8 @@
                     },
                     {
                       "attr": "原因",
+                      "attr_col": 31,
+                      "attr_line": 54,
                       "col": 30,
                       "line": 54,
                       "obj": {

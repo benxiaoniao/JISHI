@@ -38,6 +38,8 @@
           "col": 15,
           "func": {
             "attr": "随机整数",
+            "attr_col": 11,
+            "attr_line": 6,
             "col": 10,
             "line": 6,
             "obj": {

@@ -30,6 +30,8 @@
               "col": 14,
               "func": {
                 "attr": "读文本",
+                "attr_col": 11,
+                "attr_line": 9,
                 "col": 10,
                 "line": 9,
                 "obj": {

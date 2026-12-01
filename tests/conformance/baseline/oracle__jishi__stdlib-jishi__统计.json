@@ -160,6 +160,8 @@
                       "col": 18,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 16,
+                        "attr_line": 34,
                         "col": 15,
                         "line": 34,
                         "obj": {
@@ -435,6 +437,8 @@
                           "col": 17,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 15,
+                            "attr_line": 43,
                             "col": 14,
                             "line": 43,
                             "obj": {
@@ -825,6 +829,8 @@
               "col": 9,
               "func": {
                 "attr": "排序",
+                "attr_col": 7,
+                "attr_line": 57,
                 "col": 6,
                 "line": 57,
                 "obj": {
@@ -1724,6 +1730,8 @@
                           "col": 18,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 16,
+                            "attr_line": 99,
                             "col": 15,
                             "line": 99,
                             "obj": {
@@ -2557,6 +2565,8 @@
               "col": 14,
               "func": {
                 "attr": "开方",
+                "attr_col": 12,
+                "attr_line": 130,
                 "col": 11,
                 "line": 130,
                 "obj": {
@@ -3177,6 +3187,8 @@
               "col": 19,
               "func": {
                 "attr": "向下取整",
+                "attr_col": 15,
+                "attr_line": 150,
                 "col": 14,
                 "line": 150,
                 "obj": {
@@ -3215,6 +3227,8 @@
               "col": 19,
               "func": {
                 "attr": "向上取整",
+                "attr_col": 15,
+                "attr_line": 151,
                 "col": 14,
                 "line": 151,
                 "obj": {
@@ -5949,6 +5963,8 @@
                           "col": 18,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 16,
+                            "attr_line": 253,
                             "col": 15,
                             "line": 253,
                             "obj": {
@@ -5988,6 +6004,8 @@
                   "col": 17,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 15,
+                    "attr_line": 254,
                     "col": 14,
                     "line": 254,
                     "obj": {
@@ -6094,6 +6112,8 @@
               "col": 10,
               "func": {
                 "attr": "排序",
+                "attr_col": 8,
+                "attr_line": 256,
                 "col": 7,
                 "line": 256,
                 "obj": {
@@ -6163,6 +6183,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 260,
                     "col": 10,
                     "line": 260,
                     "obj": {
@@ -7440,6 +7462,8 @@
                 "col": 20,
                 "func": {
                   "attr": "开方",
+                  "attr_col": 18,
+                  "attr_line": 300,
                   "col": 17,
                   "line": 300,
                   "obj": {
@@ -8202,6 +8226,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 326,
                     "col": 11,
                     "line": 326,
                     "obj": {
@@ -8992,6 +9018,8 @@
               "col": 18,
               "func": {
                 "attr": "开方",
+                "attr_col": 16,
+                "attr_line": 351,
                 "col": 15,
                 "line": 351,
                 "obj": {
@@ -9125,6 +9153,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 356,
                     "col": 10,
                     "line": 356,
                     "obj": {
@@ -9804,6 +9834,8 @@
                           "col": 17,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 15,
+                            "attr_line": 378,
                             "col": 14,
                             "line": 378,
                             "obj": {
@@ -10547,6 +10579,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 403,
                     "col": 11,
                     "line": 403,
                     "obj": {
@@ -10635,6 +10669,8 @@
               "col": 10,
               "func": {
                 "attr": "追加",
+                "attr_col": 8,
+                "attr_line": 405,
                 "col": 7,
                 "line": 405,
                 "obj": {
@@ -10704,6 +10740,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 409,
                     "col": 11,
                     "line": 409,
                     "obj": {

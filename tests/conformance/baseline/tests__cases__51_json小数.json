@@ -104,6 +104,8 @@
           "col": 15,
           "func": {
             "attr": "转文本",
+            "attr_col": 12,
+            "attr_line": 9,
             "col": 11,
             "line": 9,
             "obj": {
@@ -167,6 +169,8 @@
           "col": 14,
           "func": {
             "attr": "解析",
+            "attr_col": 12,
+            "attr_line": 12,
             "col": 11,
             "line": 12,
             "obj": {
@@ -476,6 +480,8 @@
               "col": 12,
               "func": {
                 "attr": "转文本",
+                "attr_col": 9,
+                "attr_line": 19,
                 "col": 8,
                 "line": 19,
                 "obj": {
@@ -550,6 +556,8 @@
                         "col": 20,
                         "func": {
                           "attr": "转文本",
+                          "attr_col": 17,
+                          "attr_line": 20,
                           "col": 16,
                           "line": 20,
                           "obj": {
@@ -568,6 +576,8 @@
                     "col": 11,
                     "func": {
                       "attr": "解析",
+                      "attr_col": 9,
+                      "attr_line": 20,
                       "col": 8,
                       "line": 20,
                       "obj": {
@@ -653,6 +663,8 @@
               "col": 12,
               "func": {
                 "attr": "转文本",
+                "attr_col": 9,
+                "attr_line": 23,
                 "col": 8,
                 "line": 23,
                 "obj": {

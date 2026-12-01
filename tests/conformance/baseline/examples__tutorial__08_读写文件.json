@@ -30,6 +30,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 5,
             "col": 3,
             "line": 5,
             "obj": {
@@ -63,6 +65,8 @@
               "col": 10,
               "func": {
                 "attr": "读文本",
+                "attr_col": 7,
+                "attr_line": 6,
                 "col": 6,
                 "line": 6,
                 "obj": {
@@ -125,6 +129,8 @@
           "col": 6,
           "func": {
             "attr": "写行",
+            "attr_col": 4,
+            "attr_line": 9,
             "col": 3,
             "line": 9,
             "obj": {
@@ -162,6 +168,8 @@
           "col": 8,
           "func": {
             "attr": "追加文本",
+            "attr_col": 4,
+            "attr_line": 10,
             "col": 3,
             "line": 10,
             "obj": {
@@ -226,6 +234,8 @@
           "col": 14,
           "func": {
             "attr": "按行读",
+            "attr_col": 11,
+            "attr_line": 11,
             "col": 10,
             "line": 11,
             "obj": {
@@ -263,6 +273,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 15,
             "col": 3,
             "line": 15,
             "obj": {
@@ -294,6 +306,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 16,
             "col": 3,
             "line": 16,
             "obj": {

@@ -90,6 +90,8 @@
               "col": 9,
               "func": {
                 "attr": "绑定",
+                "attr_col": 7,
+                "attr_line": 20,
                 "col": 6,
                 "line": 20,
                 "obj": {
@@ -154,6 +156,8 @@
               "col": 9,
               "func": {
                 "attr": "绑定",
+                "attr_col": 7,
+                "attr_line": 21,
                 "col": 6,
                 "line": 21,
                 "obj": {
@@ -192,6 +196,8 @@
               "col": 10,
               "func": {
                 "attr": "绑定表",
+                "attr_col": 7,
+                "attr_line": 22,
                 "col": 6,
                 "line": 22,
                 "obj": {
@@ -237,6 +243,8 @@
               "col": 9,
               "func": {
                 "attr": "解绑",
+                "attr_col": 7,
+                "attr_line": 23,
                 "col": 6,
                 "line": 23,
                 "obj": {
@@ -282,6 +290,8 @@
               "col": 9,
               "func": {
                 "attr": "解绑",
+                "attr_col": 7,
+                "attr_line": 24,
                 "col": 6,
                 "line": 24,
                 "obj": {
@@ -410,6 +420,8 @@
           "col": 13,
           "func": {
             "attr": "新建",
+            "attr_col": 10,
+            "attr_line": 27,
             "col": 9,
             "line": 27,
             "obj": {
@@ -458,6 +470,8 @@
           "col": 6,
           "func": {
             "attr": "发射",
+            "attr_col": 4,
+            "attr_line": 28,
             "col": 3,
             "line": 28,
             "obj": {
@@ -491,6 +505,8 @@
               "col": 9,
               "func": {
                 "attr": "数量",
+                "attr_col": 7,
+                "attr_line": 29,
                 "col": 6,
                 "line": 29,
                 "obj": {
@@ -540,6 +556,8 @@
           "col": 6,
           "func": {
             "attr": "更新",
+            "attr_col": 4,
+            "attr_line": 30,
             "col": 3,
             "line": 30,
             "obj": {
@@ -592,6 +610,8 @@
                   "col": 13,
                   "func": {
                     "attr": "小数位",
+                    "attr_col": 10,
+                    "attr_line": 32,
                     "col": 9,
                     "line": 32,
                     "obj": {
@@ -635,6 +655,8 @@
                   "col": 32,
                   "func": {
                     "attr": "小数位",
+                    "attr_col": 29,
+                    "attr_line": 32,
                     "col": 28,
                     "line": 32,
                     "obj": {
@@ -797,6 +819,8 @@
           "col": 12,
           "func": {
             "attr": "载入",
+            "attr_col": 10,
+            "attr_line": 35,
             "col": 9,
             "line": 35,
             "obj": {
@@ -864,6 +888,8 @@
           "col": 7,
           "func": {
             "attr": "加动画",
+            "attr_col": 4,
+            "attr_line": 36,
             "col": 3,
             "line": 36,
             "obj": {
@@ -901,6 +927,8 @@
           "col": 8,
           "func": {
             "attr": "更新动画",
+            "attr_col": 4,
+            "attr_line": 37,
             "col": 3,
             "line": 37,
             "obj": {
@@ -940,6 +968,8 @@
               "col": 10,
               "func": {
                 "attr": "动画帧",
+                "attr_col": 7,
+                "attr_line": 38,
                 "col": 6,
                 "line": 38,
                 "obj": {
@@ -989,6 +1019,8 @@
           "col": 8,
           "func": {
             "attr": "更新动画",
+            "attr_col": 4,
+            "attr_line": 39,
             "col": 3,
             "line": 39,
             "obj": {
@@ -1028,6 +1060,8 @@
               "col": 10,
               "func": {
                 "attr": "动画帧",
+                "attr_col": 7,
+                "attr_line": 40,
                 "col": 6,
                 "line": 40,
                 "obj": {
@@ -1079,6 +1113,8 @@
               "col": 10,
               "func": {
                 "attr": "动画帧",
+                "attr_col": 7,
+                "attr_line": 41,
                 "col": 6,
                 "line": 41,
                 "obj": {
@@ -1371,6 +1407,8 @@
           "col": 12,
           "func": {
             "attr": "载入",
+            "attr_col": 10,
+            "attr_line": 44,
             "col": 9,
             "line": 44,
             "obj": {
@@ -1475,6 +1513,8 @@
           "col": 12,
           "func": {
             "attr": "寻路",
+            "attr_col": 10,
+            "attr_line": 46,
             "col": 9,
             "line": 46,
             "obj": {
@@ -1714,6 +1754,8 @@
           "col": 12,
           "func": {
             "attr": "载入",
+            "attr_col": 10,
+            "attr_line": 48,
             "col": 9,
             "line": 48,
             "obj": {
@@ -1814,6 +1856,8 @@
                   "col": 12,
                   "func": {
                     "attr": "寻路",
+                    "attr_col": 10,
+                    "attr_line": 49,
                     "col": 9,
                     "line": 49,
                     "obj": {
@@ -2010,6 +2054,8 @@
           "col": 12,
           "func": {
             "attr": "载入",
+            "attr_col": 10,
+            "attr_line": 52,
             "col": 9,
             "line": 52,
             "obj": {
@@ -2111,6 +2157,8 @@
           "col": 13,
           "func": {
             "attr": "新建",
+            "attr_col": 10,
+            "attr_line": 54,
             "col": 9,
             "line": 54,
             "obj": {
@@ -2183,6 +2231,8 @@
               "col": 9,
               "func": {
                 "attr": "步",
+                "attr_col": 8,
+                "attr_line": 56,
                 "col": 7,
                 "line": 56,
                 "obj": {
@@ -2264,6 +2314,8 @@
               "col": 9,
               "func": {
                 "attr": "小数位",
+                "attr_col": 6,
+                "attr_line": 57,
                 "col": 5,
                 "line": 57,
                 "obj": {
@@ -2326,6 +2378,8 @@
               "col": 8,
               "func": {
                 "attr": "跳",
+                "attr_col": 7,
+                "attr_line": 58,
                 "col": 6,
                 "line": 58,
                 "obj": {

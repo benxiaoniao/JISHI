@@ -285,6 +285,8 @@
                   "col": 25,
                   "func": {
                     "attr": "获取JSON",
+                    "attr_col": 19,
+                    "attr_line": 35,
                     "col": 18,
                     "line": 35,
                     "obj": {
@@ -509,6 +511,8 @@
               "col": 18,
               "func": {
                 "attr": "获取详情",
+                "attr_col": 14,
+                "attr_line": 43,
                 "col": 13,
                 "line": 43,
                 "obj": {
@@ -1000,6 +1004,8 @@
               "col": 17,
               "func": {
                 "attr": "从记录",
+                "attr_col": 14,
+                "attr_line": 59,
                 "col": 13,
                 "line": 59,
                 "obj": {
@@ -1050,6 +1056,8 @@
               "col": 19,
               "func": {
                 "attr": "分组汇总",
+                "attr_col": 15,
+                "attr_line": 60,
                 "col": 14,
                 "line": 60,
                 "obj": {
@@ -1428,6 +1436,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 68,
                     "col": 11,
                     "line": 68,
                     "obj": {
@@ -1482,6 +1492,8 @@
               "col": 13,
               "func": {
                 "attr": "写字典表格",
+                "attr_col": 8,
+                "attr_line": 69,
                 "col": 7,
                 "line": 69,
                 "obj": {
@@ -1525,6 +1537,8 @@
               "col": 13,
               "func": {
                 "attr": "写文件",
+                "attr_col": 10,
+                "attr_line": 70,
                 "col": 9,
                 "line": 70,
                 "obj": {
@@ -1644,6 +1658,8 @@
               "col": 17,
               "func": {
                 "attr": "获取",
+                "attr_col": 15,
+                "attr_line": 75,
                 "col": 14,
                 "line": 75,
                 "obj": {
@@ -1836,6 +1852,8 @@
               "col": 20,
               "func": {
                 "attr": "取表格",
+                "attr_col": 17,
+                "attr_line": 76,
                 "col": 16,
                 "line": 76,
                 "obj": {
@@ -1954,6 +1972,8 @@
               "col": 21,
               "func": {
                 "attr": "提交JSON",
+                "attr_col": 15,
+                "attr_line": 81,
                 "col": 14,
                 "line": 81,
                 "obj": {
@@ -2114,6 +2134,8 @@
               "col": 10,
               "func": {
                 "attr": "参数",
+                "attr_col": 8,
+                "attr_line": 88,
                 "col": 7,
                 "line": 88,
                 "obj": {

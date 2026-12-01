@@ -59,6 +59,8 @@
               "col": 9,
               "func": {
                 "attr": "加月",
+                "attr_col": 7,
+                "attr_line": 13,
                 "col": 6,
                 "line": 13,
                 "obj": {
@@ -110,6 +112,8 @@
               "col": 9,
               "func": {
                 "attr": "加月",
+                "attr_col": 7,
+                "attr_line": 14,
                 "col": 6,
                 "line": 14,
                 "obj": {
@@ -167,6 +171,8 @@
               "col": 9,
               "func": {
                 "attr": "加月",
+                "attr_col": 7,
+                "attr_line": 15,
                 "col": 6,
                 "line": 15,
                 "obj": {
@@ -218,6 +224,8 @@
               "col": 9,
               "func": {
                 "attr": "加月",
+                "attr_col": 7,
+                "attr_line": 16,
                 "col": 6,
                 "line": 16,
                 "obj": {
@@ -269,6 +277,8 @@
               "col": 9,
               "func": {
                 "attr": "加月",
+                "attr_col": 7,
+                "attr_line": 17,
                 "col": 6,
                 "line": 17,
                 "obj": {
@@ -320,6 +330,8 @@
               "col": 9,
               "func": {
                 "attr": "加年",
+                "attr_col": 7,
+                "attr_line": 18,
                 "col": 6,
                 "line": 18,
                 "obj": {
@@ -371,6 +383,8 @@
               "col": 9,
               "func": {
                 "attr": "加年",
+                "attr_col": 7,
+                "attr_line": 19,
                 "col": 6,
                 "line": 19,
                 "obj": {
@@ -428,6 +442,8 @@
               "col": 9,
               "func": {
                 "attr": "加年",
+                "attr_col": 7,
+                "attr_line": 20,
                 "col": 6,
                 "line": 20,
                 "obj": {
@@ -473,6 +489,8 @@
               "col": 12,
               "func": {
                 "attr": "解析ISO",
+                "attr_col": 7,
+                "attr_line": 23,
                 "col": 6,
                 "line": 23,
                 "obj": {
@@ -518,6 +536,8 @@
               "col": 12,
               "func": {
                 "attr": "解析ISO",
+                "attr_col": 7,
+                "attr_line": 24,
                 "col": 6,
                 "line": 24,
                 "obj": {
@@ -563,6 +583,8 @@
               "col": 12,
               "func": {
                 "attr": "解析ISO",
+                "attr_col": 7,
+                "attr_line": 25,
                 "col": 6,
                 "line": 25,
                 "obj": {
@@ -608,6 +630,8 @@
               "col": 12,
               "func": {
                 "attr": "解析ISO",
+                "attr_col": 7,
+                "attr_line": 26,
                 "col": 6,
                 "line": 26,
                 "obj": {
@@ -653,6 +677,8 @@
               "col": 12,
               "func": {
                 "attr": "解析ISO",
+                "attr_col": 7,
+                "attr_line": 27,
                 "col": 6,
                 "line": 27,
                 "obj": {
@@ -698,6 +724,8 @@
               "col": 12,
               "func": {
                 "attr": "解析ISO",
+                "attr_col": 7,
+                "attr_line": 28,
                 "col": 6,
                 "line": 28,
                 "obj": {
@@ -755,6 +783,8 @@
           "col": 14,
           "func": {
             "attr": "HMAC",
+            "attr_col": 10,
+            "attr_line": 31,
             "col": 9,
             "line": 31,
             "obj": {
@@ -799,6 +829,8 @@
           "col": 14,
           "func": {
             "attr": "HMAC",
+            "attr_col": 10,
+            "attr_line": 32,
             "col": 9,
             "line": 32,
             "obj": {
@@ -923,6 +955,8 @@
               "col": 11,
               "func": {
                 "attr": "HMAC",
+                "attr_col": 7,
+                "attr_line": 35,
                 "col": 6,
                 "line": 35,
                 "obj": {
@@ -982,6 +1016,8 @@
                   "col": 14,
                   "func": {
                     "attr": "HMAC",
+                    "attr_col": 10,
+                    "attr_line": 36,
                     "col": 9,
                     "line": 36,
                     "obj": {
@@ -1053,6 +1089,8 @@
                   "col": 14,
                   "func": {
                     "attr": "HMAC",
+                    "attr_col": 10,
+                    "attr_line": 37,
                     "col": 9,
                     "line": 37,
                     "obj": {
@@ -1119,6 +1157,8 @@
                   "col": 43,
                   "func": {
                     "attr": "HMAC",
+                    "attr_col": 39,
+                    "attr_line": 38,
                     "col": 38,
                     "line": 38,
                     "obj": {
@@ -1158,6 +1198,8 @@
                 "col": 11,
                 "func": {
                   "attr": "HMAC",
+                  "attr_col": 7,
+                  "attr_line": 38,
                   "col": 6,
                   "line": 38,
                   "obj": {
@@ -1224,6 +1266,8 @@
                   "col": 42,
                   "func": {
                     "attr": "口令摘要",
+                    "attr_col": 38,
+                    "attr_line": 41,
                     "col": 37,
                     "line": 41,
                     "obj": {
@@ -1263,6 +1307,8 @@
                 "col": 11,
                 "func": {
                   "attr": "口令摘要",
+                  "attr_col": 7,
+                  "attr_line": 41,
                   "col": 6,
                   "line": 41,
                   "obj": {
@@ -1329,6 +1375,8 @@
                   "col": 43,
                   "func": {
                     "attr": "口令摘要",
+                    "attr_col": 39,
+                    "attr_line": 42,
                     "col": 38,
                     "line": 42,
                     "obj": {
@@ -1368,6 +1416,8 @@
                 "col": 11,
                 "func": {
                   "attr": "口令摘要",
+                  "attr_col": 7,
+                  "attr_line": 42,
                   "col": 6,
                   "line": 42,
                   "obj": {
@@ -1434,6 +1484,8 @@
                   "col": 42,
                   "func": {
                     "attr": "口令摘要",
+                    "attr_col": 38,
+                    "attr_line": 43,
                     "col": 37,
                     "line": 43,
                     "obj": {
@@ -1473,6 +1525,8 @@
                 "col": 11,
                 "func": {
                   "attr": "口令摘要",
+                  "attr_col": 7,
+                  "attr_line": 43,
                   "col": 6,
                   "line": 43,
                   "obj": {
@@ -1544,6 +1598,8 @@
                   "col": 14,
                   "func": {
                     "attr": "口令摘要",
+                    "attr_col": 10,
+                    "attr_line": 44,
                     "col": 9,
                     "line": 44,
                     "obj": {
@@ -1607,6 +1663,8 @@
           "col": 17,
           "func": {
             "attr": "安全随机字节",
+            "attr_col": 11,
+            "attr_line": 47,
             "col": 10,
             "line": 47,
             "obj": {
@@ -1645,6 +1703,8 @@
           "col": 17,
           "func": {
             "attr": "安全随机字节",
+            "attr_col": 11,
+            "attr_line": 48,
             "col": 10,
             "line": 48,
             "obj": {
@@ -1763,6 +1823,8 @@
           "col": 15,
           "func": {
             "attr": "临时目录",
+            "attr_col": 11,
+            "attr_line": 54,
             "col": 10,
             "line": 54,
             "obj": {
@@ -1807,6 +1869,8 @@
           "col": 13,
           "func": {
             "attr": "连接",
+            "attr_col": 11,
+            "attr_line": 55,
             "col": 10,
             "line": 55,
             "obj": {
@@ -1855,6 +1919,8 @@
           "col": 8,
           "func": {
             "attr": "压缩文件",
+            "attr_col": 4,
+            "attr_line": 56,
             "col": 3,
             "line": 56,
             "obj": {
@@ -1888,6 +1954,8 @@
               "col": 10,
               "func": {
                 "attr": "是文件",
+                "attr_col": 7,
+                "attr_line": 57,
                 "col": 6,
                 "line": 57,
                 "obj": {
@@ -1955,6 +2023,8 @@
                 "col": 11,
                 "func": {
                   "attr": "解压文件",
+                  "attr_col": 7,
+                  "attr_line": 58,
                   "col": 6,
                   "line": 58,
                   "obj": {
@@ -2008,6 +2078,8 @@
                   "col": 14,
                   "func": {
                     "attr": "解压文件",
+                    "attr_col": 10,
+                    "attr_line": 59,
                     "col": 9,
                     "line": 59,
                     "obj": {
@@ -2075,6 +2147,8 @@
                 "col": 9,
                 "func": {
                   "attr": "大小",
+                  "attr_col": 7,
+                  "attr_line": 60,
                   "col": 6,
                   "line": 60,
                   "obj": {
@@ -2124,6 +2198,8 @@
           "col": 8,
           "func": {
             "attr": "递归删除",
+            "attr_col": 4,
+            "attr_line": 61,
             "col": 3,
             "line": 61,
             "obj": {
@@ -2157,6 +2233,8 @@
               "col": 9,
               "func": {
                 "attr": "存在",
+                "attr_col": 7,
+                "attr_line": 62,
                 "col": 6,
                 "line": 62,
                 "obj": {

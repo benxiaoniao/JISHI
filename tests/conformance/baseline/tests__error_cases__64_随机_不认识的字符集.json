@@ -32,6 +32,8 @@
               "col": 11,
               "func": {
                 "attr": "随机文本",
+                "attr_col": 7,
+                "attr_line": 4,
                 "col": 6,
                 "line": 4,
                 "obj": {

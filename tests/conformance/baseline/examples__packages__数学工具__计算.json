@@ -23,6 +23,8 @@
                 "col": 14,
                 "func": {
                   "attr": "平方",
+                  "attr_col": 12,
+                  "attr_line": 3,
                   "col": 11,
                   "line": 3,
                   "obj": {
@@ -122,6 +124,8 @@
                     "col": 23,
                     "func": {
                       "attr": "平方",
+                      "attr_col": 21,
+                      "attr_line": 8,
                       "col": 20,
                       "line": 8,
                       "obj": {

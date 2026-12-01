@@ -473,6 +473,8 @@
                       "col": 17,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 15,
+                        "attr_line": 48,
                         "col": 14,
                         "line": 48,
                         "obj": {
@@ -1391,6 +1393,8 @@
                               "col": 22,
                               "func": {
                                 "attr": "追加",
+                                "attr_col": 20,
+                                "attr_line": 91,
                                 "col": 19,
                                 "line": 91,
                                 "obj": {
@@ -1507,6 +1511,8 @@
                       "col": 17,
                       "func": {
                         "attr": "开头是",
+                        "attr_col": 14,
+                        "attr_line": 94,
                         "col": 13,
                         "line": 94,
                         "obj": {
@@ -2532,6 +2538,8 @@
                       "col": 18,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 16,
+                        "attr_line": 124,
                         "col": 15,
                         "line": 124,
                         "obj": {
@@ -2809,6 +2817,8 @@
               "col": 13,
               "func": {
                 "attr": "追加",
+                "attr_col": 11,
+                "attr_line": 133,
                 "col": 10,
                 "line": 133,
                 "obj": {
@@ -3019,6 +3029,8 @@
               "col": 16,
               "func": {
                 "attr": "追加",
+                "attr_col": 14,
+                "attr_line": 140,
                 "col": 13,
                 "line": 140,
                 "obj": {
@@ -3236,6 +3248,8 @@
               "col": 16,
               "func": {
                 "attr": "追加",
+                "attr_col": 14,
+                "attr_line": 148,
                 "col": 13,
                 "line": 148,
                 "obj": {
@@ -3818,6 +3832,8 @@
                       "col": 13,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 11,
+                        "attr_line": 181,
                         "col": 10,
                         "line": 181,
                         "obj": {
@@ -3908,6 +3924,8 @@
                       "col": 13,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 11,
+                        "attr_line": 183,
                         "col": 10,
                         "line": 183,
                         "obj": {
@@ -4040,6 +4058,8 @@
                                   "col": 21,
                                   "func": {
                                     "attr": "追加",
+                                    "attr_col": 19,
+                                    "attr_line": 186,
                                     "col": 18,
                                     "line": 186,
                                     "obj": {
@@ -4196,6 +4216,8 @@
                               "col": 21,
                               "func": {
                                 "attr": "追加",
+                                "attr_col": 19,
+                                "attr_line": 188,
                                 "col": 18,
                                 "line": 188,
                                 "obj": {
@@ -4695,6 +4717,8 @@
                           "col": 17,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 15,
+                            "attr_line": 208,
                             "col": 14,
                             "line": 208,
                             "obj": {
@@ -4797,6 +4821,8 @@
                       "col": 17,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 15,
+                        "attr_line": 210,
                         "col": 14,
                         "line": 210,
                         "obj": {
@@ -4960,6 +4986,8 @@
                       "col": 21,
                       "func": {
                         "attr": "参数",
+                        "attr_col": 19,
+                        "attr_line": 232,
                         "col": 18,
                         "line": 232,
                         "obj": {

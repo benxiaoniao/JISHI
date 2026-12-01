@@ -68,6 +68,8 @@
           "col": 15,
           "func": {
             "attr": "临时目录",
+            "attr_col": 11,
+            "attr_line": 15,
             "col": 10,
             "line": 15,
             "obj": {
@@ -110,6 +112,8 @@
           "col": 8,
           "func": {
             "attr": "创建目录",
+            "attr_col": 4,
+            "attr_line": 16,
             "col": 3,
             "line": 16,
             "obj": {
@@ -153,6 +157,8 @@
           "col": 8,
           "func": {
             "attr": "创建目录",
+            "attr_col": 4,
+            "attr_line": 17,
             "col": 3,
             "line": 17,
             "obj": {
@@ -358,6 +364,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 28,
             "col": 3,
             "line": 28,
             "obj": {
@@ -407,6 +415,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 29,
             "col": 3,
             "line": 29,
             "obj": {
@@ -486,6 +496,8 @@
           "col": 6,
           "func": {
             "attr": "打包",
+            "attr_col": 4,
+            "attr_line": 31,
             "col": 3,
             "line": 31,
             "obj": {
@@ -525,6 +537,8 @@
           "col": 17,
           "func": {
             "attr": "读工作簿",
+            "attr_col": 13,
+            "attr_line": 34,
             "col": 12,
             "line": 34,
             "obj": {
@@ -605,6 +619,8 @@
           "col": 17,
           "func": {
             "attr": "读工作表",
+            "attr_col": 13,
+            "attr_line": 38,
             "col": 12,
             "line": 38,
             "obj": {
@@ -637,6 +653,8 @@
               "col": 9,
               "func": {
                 "attr": "表头",
+                "attr_col": 7,
+                "attr_line": 39,
                 "col": 6,
                 "line": 39,
                 "obj": {
@@ -682,6 +700,8 @@
               "col": 10,
               "func": {
                 "attr": "数据行",
+                "attr_col": 7,
+                "attr_line": 40,
                 "col": 6,
                 "line": 40,
                 "obj": {
@@ -742,6 +762,8 @@
             "col": 15,
             "func": {
               "attr": "数据行",
+              "attr_col": 12,
+              "attr_line": 43,
               "col": 11,
               "line": 43,
               "obj": {
@@ -925,6 +947,8 @@
             "col": 15,
             "func": {
               "attr": "数据行",
+              "attr_col": 12,
+              "attr_line": 46,
               "col": 11,
               "line": 46,
               "obj": {
@@ -1059,6 +1083,8 @@
           "col": 13,
           "func": {
             "attr": "汇总",
+            "attr_col": 11,
+            "attr_line": 53,
             "col": 10,
             "line": 53,
             "obj": {

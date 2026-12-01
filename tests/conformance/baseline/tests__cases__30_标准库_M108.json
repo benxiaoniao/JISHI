@@ -50,6 +50,8 @@
           "col": 15,
           "func": {
             "attr": "临时目录",
+            "attr_col": 11,
+            "attr_line": 14,
             "col": 10,
             "line": 14,
             "obj": {
@@ -103,6 +105,8 @@
             "col": 15,
             "func": {
               "attr": "连接",
+              "attr_col": 13,
+              "attr_line": 17,
               "col": 12,
               "line": 17,
               "obj": {
@@ -168,6 +172,8 @@
                       "col": 18,
                       "func": {
                         "attr": "替换",
+                        "attr_col": 16,
+                        "attr_line": 25,
                         "col": 15,
                         "line": 25,
                         "obj": {
@@ -186,6 +192,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 25,
                     "col": 10,
                     "line": 25,
                     "obj": {
@@ -269,6 +277,8 @@
               "col": 14,
               "func": {
                 "attr": "连接",
+                "attr_col": 12,
+                "attr_line": 28,
                 "col": 11,
                 "line": 28,
                 "obj": {
@@ -287,6 +297,8 @@
           "col": 8,
           "func": {
             "attr": "创建目录",
+            "attr_col": 4,
+            "attr_line": 28,
             "col": 3,
             "line": 28,
             "obj": {
@@ -326,6 +338,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 29,
                 "col": 10,
                 "line": 29,
                 "obj": {
@@ -350,6 +364,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 29,
             "col": 3,
             "line": 29,
             "obj": {
@@ -389,6 +405,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 30,
                 "col": 10,
                 "line": 30,
                 "obj": {
@@ -413,6 +431,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 30,
             "col": 3,
             "line": 30,
             "obj": {
@@ -452,6 +472,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 31,
                 "col": 10,
                 "line": 31,
                 "obj": {
@@ -476,6 +498,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 31,
             "col": 3,
             "line": 31,
             "obj": {
@@ -521,6 +545,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 32,
                 "col": 10,
                 "line": 32,
                 "obj": {
@@ -545,6 +571,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 32,
             "col": 3,
             "line": 32,
             "obj": {
@@ -584,6 +612,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 33,
                 "col": 10,
                 "line": 33,
                 "obj": {
@@ -608,6 +638,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 33,
             "col": 3,
             "line": 33,
             "obj": {
@@ -647,6 +679,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 34,
                 "col": 10,
                 "line": 34,
                 "obj": {
@@ -671,6 +705,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 34,
             "col": 3,
             "line": 34,
             "obj": {
@@ -710,6 +746,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 35,
                 "col": 10,
                 "line": 35,
                 "obj": {
@@ -734,6 +772,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 35,
             "col": 3,
             "line": 35,
             "obj": {
@@ -775,6 +815,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 38,
                     "col": 9,
                     "line": 38,
                     "obj": {
@@ -846,6 +888,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 39,
                     "col": 9,
                     "line": 39,
                     "obj": {
@@ -911,6 +955,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 42,
                     "col": 9,
                     "line": 42,
                     "obj": {
@@ -976,6 +1022,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 43,
                     "col": 9,
                     "line": 43,
                     "obj": {
@@ -1041,6 +1089,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 44,
                     "col": 9,
                     "line": 44,
                     "obj": {
@@ -1106,6 +1156,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 47,
                     "col": 9,
                     "line": 47,
                     "obj": {
@@ -1171,6 +1223,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 48,
                     "col": 9,
                     "line": 48,
                     "obj": {
@@ -1234,6 +1288,8 @@
               "col": 13,
               "func": {
                 "attr": "连接",
+                "attr_col": 11,
+                "attr_line": 51,
                 "col": 10,
                 "line": 51,
                 "obj": {
@@ -1258,6 +1314,8 @@
           "col": 7,
           "func": {
             "attr": "原子写",
+            "attr_col": 4,
+            "attr_line": 51,
             "col": 3,
             "line": 51,
             "obj": {
@@ -1299,6 +1357,8 @@
                   "col": 16,
                   "func": {
                     "attr": "连接",
+                    "attr_col": 14,
+                    "attr_line": 52,
                     "col": 13,
                     "line": 52,
                     "obj": {
@@ -1317,6 +1377,8 @@
               "col": 10,
               "func": {
                 "attr": "读文本",
+                "attr_col": 7,
+                "attr_line": 52,
                 "col": 6,
                 "line": 52,
                 "obj": {
@@ -1370,6 +1432,8 @@
                   "col": 14,
                   "func": {
                     "attr": "按模式找",
+                    "attr_col": 10,
+                    "attr_line": 53,
                     "col": 9,
                     "line": 53,
                     "obj": {
@@ -1435,6 +1499,8 @@
                   "col": 15,
                   "func": {
                     "attr": "连接",
+                    "attr_col": 13,
+                    "attr_line": 56,
                     "col": 12,
                     "line": 56,
                     "obj": {
@@ -1453,6 +1519,8 @@
               "col": 9,
               "func": {
                 "attr": "打开",
+                "attr_col": 7,
+                "attr_line": 56,
                 "col": 6,
                 "line": 56,
                 "obj": {
@@ -1493,6 +1561,8 @@
                   "col": 20,
                   "func": {
                     "attr": "系统临时目录",
+                    "attr_col": 14,
+                    "attr_line": 59,
                     "col": 13,
                     "line": 59,
                     "obj": {
@@ -1511,6 +1581,8 @@
               "col": 10,
               "func": {
                 "attr": "是目录",
+                "attr_col": 7,
+                "attr_line": 59,
                 "col": 6,
                 "line": 59,
                 "obj": {
@@ -1556,6 +1628,8 @@
               "col": 11,
               "func": {
                 "attr": "递归删除",
+                "attr_col": 7,
+                "attr_line": 62,
                 "col": 6,
                 "line": 62,
                 "obj": {
@@ -1601,6 +1675,8 @@
               "col": 9,
               "func": {
                 "attr": "存在",
+                "attr_col": 7,
+                "attr_line": 63,
                 "col": 6,
                 "line": 63,
                 "obj": {

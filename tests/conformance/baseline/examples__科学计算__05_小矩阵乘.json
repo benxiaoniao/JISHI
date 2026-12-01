@@ -155,6 +155,8 @@
           "col": 12,
           "func": {
             "attr": "乘",
+            "attr_col": 11,
+            "attr_line": 16,
             "col": 10,
             "line": 16,
             "obj": {
@@ -212,6 +214,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 19,
                 "col": 8,
                 "line": 19,
                 "obj": {
@@ -307,6 +311,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 22,
                 "col": 8,
                 "line": 22,
                 "obj": {
@@ -402,6 +408,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 25,
                 "col": 8,
                 "line": 25,
                 "obj": {
@@ -484,6 +492,8 @@
                     "col": 22,
                     "func": {
                       "attr": "转置",
+                      "attr_col": 20,
+                      "attr_line": 27,
                       "col": 19,
                       "line": 27,
                       "obj": {

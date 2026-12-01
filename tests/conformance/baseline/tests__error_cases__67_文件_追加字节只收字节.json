@@ -34,6 +34,8 @@
           "col": 14,
           "func": {
             "attr": "临时目录",
+            "attr_col": 10,
+            "attr_line": 5,
             "col": 9,
             "line": 5,
             "obj": {
@@ -72,6 +74,8 @@
               "col": 14,
               "func": {
                 "attr": "连接",
+                "attr_col": 12,
+                "attr_line": 6,
                 "col": 11,
                 "line": 6,
                 "obj": {
@@ -96,6 +100,8 @@
           "col": 8,
           "func": {
             "attr": "追加字节",
+            "attr_col": 4,
+            "attr_line": 6,
             "col": 3,
             "line": 6,
             "obj": {

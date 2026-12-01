@@ -141,6 +141,8 @@
                     "col": 25,
                     "func": {
                       "attr": "映射",
+                      "attr_col": 23,
+                      "attr_line": 15,
                       "col": 22,
                       "line": 15,
                       "obj": {
@@ -165,6 +167,8 @@
                 "col": 19,
                 "func": {
                   "attr": "拼接",
+                  "attr_col": 17,
+                  "attr_line": 15,
                   "col": 16,
                   "line": 15,
                   "obj": {
@@ -251,6 +255,8 @@
                           "col": 18,
                           "func": {
                             "attr": "平均",
+                            "attr_col": 16,
+                            "attr_line": 18,
                             "col": 15,
                             "line": 18,
                             "obj": {
@@ -290,6 +296,8 @@
                           "col": 19,
                           "func": {
                             "attr": "中位数",
+                            "attr_col": 16,
+                            "attr_line": 19,
                             "col": 15,
                             "line": 19,
                             "obj": {
@@ -329,6 +337,8 @@
                           "col": 19,
                           "func": {
                             "attr": "标准差",
+                            "attr_col": 16,
+                            "attr_line": 20,
                             "col": 15,
                             "line": 20,
                             "obj": {
@@ -368,6 +378,8 @@
                           "col": 17,
                           "func": {
                             "attr": "极差",
+                            "attr_col": 15,
+                            "attr_line": 21,
                             "col": 14,
                             "line": 21,
                             "obj": {
@@ -400,6 +412,8 @@
               "col": 12,
               "func": {
                 "attr": "对齐表",
+                "attr_col": 9,
+                "attr_line": 17,
                 "col": 8,
                 "line": 17,
                 "obj": {

@@ -232,6 +232,8 @@
                       "op": "+",
                       "right": {
                         "attr": "类型",
+                        "attr_col": 19,
+                        "attr_line": 21,
                         "col": 18,
                         "line": 21,
                         "obj": {
@@ -608,6 +610,8 @@
                       "op": "+",
                       "right": {
                         "attr": "类型",
+                        "attr_col": 19,
+                        "attr_line": 40,
                         "col": 18,
                         "line": 40,
                         "obj": {

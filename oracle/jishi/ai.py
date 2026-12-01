@@ -366,14 +366,24 @@ def _stdlib_api_现算() -> list[dict]:
         mods.append({"module": name, "functions": funcs})
 
     # M202a：**基石库层**也要进卡。
-    # 两边都有 ⇒ 以 .py 为准（它是契约；两边一致由 `test_m202a_langcard_jishilib.py`
-    # 盯着）；**只有 .jsh** ⇒ 从 .jsh 抽（否则卡里根本没有这个模块）。
-    有py = {m["module"] for m in mods}
-    for 名, funcs in _基石库_api().items():
-        if 名 not in 有py:
-            mods.append({"module": 名, "functions": funcs})
-    mods.sort(key=lambda m: m["module"])
-    return mods
+    #
+    # 🔴 **M246 改了优先级**：以前是「两边都有 ⇒ 以 `.py` 为准（它是契约）」，
+    # 于是卡里那 4 个模块（`参数`/`容器`/`统计`/`迭代`）的签名一直是
+    # **兜底那份**的，不是真跑的那份。这正是 `test_m202a` 文档里点出的隐患：
+    # 「看到的是兜底那份，不是真跑的那份」。
+    #
+    # 症状（M245 判据抓到的）：默认值的**引号写法**两边不同 ——
+    #   · `.py` 那份（Python `inspect` + repr）：`方法='皮尔逊'`
+    #   · `.jsh` 那份（`_基石默认文本`）：      `方法=`皮尔逊``
+    # 同一批函数、同一个签名，在「语言卡 / 补全」和「`jishi doc`」上长得不一样。
+    #
+    # ⇒ 现在 **`.jsh` 优先**（它才是真跑的实现），`.py` 只补 `.jsh` **没有**的模块。
+    # 两边函数集合仍由 `test_m202a_langcard_jishilib.py` 盯着必须一致。
+    有jsh = {名: funcs for 名, funcs in _基石库_api().items()}
+    保留 = [m for m in mods if m["module"] not in 有jsh]
+    出 = 保留 + [{"module": 名, "functions": funcs} for 名, funcs in 有jsh.items()]
+    出.sort(key=lambda m: m["module"])
+    return 出
 
 
 # ---------------------------------------------------------------------------

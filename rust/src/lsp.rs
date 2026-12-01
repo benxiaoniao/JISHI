@@ -569,6 +569,23 @@ fn name_refs(prog: &Node, name: &str) -> Vec<(i64, i64)> {
     scope::preorder_pub(prog, &mut |node| {
         if node.kind == "Name" && scope::name_id(node).as_deref() == Some(name) {
             out.push(scope::node_line_col(node));
+        } else if node.kind == "Attr" {
+            // 🔴 **M246**：`工具.加倍(3)` 里那个 `加倍` 也算引用。以前它只是
+            // `attr` 字段里的**字符串**（没有行列位置）⇒ 一条都查不出来，
+            // 而真实项目里模块函数几乎都是这么调的。
+            // 与 Python 侧 `lsp.py::_name_refs` 同口径（合成的 `自身.字段`
+            // 没有 `attr_line`，跳过 —— 源码里没那个字）。
+            let attr = node.fields.iter().find(|(k, _)| *k == "attr")
+                .and_then(|(_, v)| match v { J::Str(x) => Some(x.as_str()), _ => None });
+            if attr == Some(name) {
+                let l = node.fields.iter().find(|(k, _)| *k == "attr_line")
+                    .map(|(_, v)| v);
+                let c = node.fields.iter().find(|(k, _)| *k == "attr_col")
+                    .map(|(_, v)| v);
+                if let (Some(J::Int(l)), Some(J::Int(c))) = (l, c) {
+                    out.push((*l, *c));
+                }
+            }
         }
     });
     out

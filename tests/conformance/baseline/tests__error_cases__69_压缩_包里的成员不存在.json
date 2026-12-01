@@ -43,6 +43,8 @@
           "col": 14,
           "func": {
             "attr": "临时目录",
+            "attr_col": 10,
+            "attr_line": 14,
             "col": 9,
             "line": 14,
             "obj": {
@@ -87,6 +89,8 @@
           "col": 12,
           "func": {
             "attr": "连接",
+            "attr_col": 10,
+            "attr_line": 15,
             "col": 9,
             "line": 15,
             "obj": {
@@ -123,6 +127,8 @@
           "col": 7,
           "func": {
             "attr": "写文本",
+            "attr_col": 4,
+            "attr_line": 16,
             "col": 3,
             "line": 16,
             "obj": {
@@ -168,6 +174,8 @@
           "col": 12,
           "func": {
             "attr": "连接",
+            "attr_col": 10,
+            "attr_line": 17,
             "col": 9,
             "line": 17,
             "obj": {
@@ -204,6 +212,8 @@
           "col": 6,
           "func": {
             "attr": "打包",
+            "attr_col": 4,
+            "attr_line": 18,
             "col": 3,
             "line": 18,
             "obj": {
@@ -243,6 +253,8 @@
               "col": 11,
               "func": {
                 "attr": "解压成员",
+                "attr_col": 7,
+                "attr_line": 19,
                 "col": 6,
                 "line": 19,
                 "obj": {

@@ -108,6 +108,8 @@
               "col": 15,
               "func": {
                 "attr": "按模式找",
+                "attr_col": 11,
+                "attr_line": 33,
                 "col": 10,
                 "line": 33,
                 "obj": {
@@ -160,6 +162,8 @@
               "col": 12,
               "func": {
                 "attr": "创建目录",
+                "attr_col": 8,
+                "attr_line": 37,
                 "col": 7,
                 "line": 37,
                 "obj": {
@@ -225,6 +229,8 @@
                   "col": 20,
                   "func": {
                     "attr": "连接",
+                    "attr_col": 18,
+                    "attr_line": 40,
                     "col": 17,
                     "line": 40,
                     "obj": {
@@ -281,6 +287,8 @@
                   "col": 20,
                   "func": {
                     "attr": "连接",
+                    "attr_col": 18,
+                    "attr_line": 41,
                     "col": 17,
                     "line": 41,
                     "obj": {
@@ -317,6 +325,8 @@
                   "col": 15,
                   "func": {
                     "attr": "重命名",
+                    "attr_col": 12,
+                    "attr_line": 42,
                     "col": 11,
                     "line": 42,
                     "obj": {
@@ -348,6 +358,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 43,
                     "col": 11,
                     "line": 43,
                     "obj": {
@@ -548,6 +560,8 @@
                                   "col": 7,
                                   "func": {
                                     "attr": "文件名",
+                                    "attr_col": 4,
+                                    "attr_line": 1,
                                     "col": 3,
                                     "line": 1,
                                     "obj": {
@@ -602,6 +616,8 @@
                               "col": 6,
                               "func": {
                                 "attr": "大小",
+                                "attr_col": 4,
+                                "attr_line": 1,
                                 "col": 3,
                                 "line": 1,
                                 "obj": {
@@ -644,6 +660,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 50,
                     "col": 10,
                     "line": 50,
                     "obj": {
@@ -701,6 +719,8 @@
                 "col": 14,
                 "func": {
                   "attr": "拼接",
+                  "attr_col": 12,
+                  "attr_line": 51,
                   "col": 11,
                   "line": 51,
                   "obj": {
@@ -776,6 +796,8 @@
               "col": 17,
               "func": {
                 "attr": "连接",
+                "attr_col": 15,
+                "attr_line": 55,
                 "col": 14,
                 "line": 55,
                 "obj": {
@@ -826,6 +848,8 @@
               "col": 11,
               "func": {
                 "attr": "原子写",
+                "attr_col": 8,
+                "attr_line": 58,
                 "col": 7,
                 "line": 58,
                 "obj": {
@@ -897,6 +921,8 @@
               "col": 19,
               "func": {
                 "attr": "临时目录",
+                "attr_col": 15,
+                "attr_line": 65,
                 "col": 14,
                 "line": 65,
                 "obj": {
@@ -941,6 +967,8 @@
               "col": 17,
               "func": {
                 "attr": "连接",
+                "attr_col": 15,
+                "attr_line": 66,
                 "col": 14,
                 "line": 66,
                 "obj": {
@@ -971,6 +999,8 @@
               "col": 12,
               "func": {
                 "attr": "创建目录",
+                "attr_col": 8,
+                "attr_line": 67,
                 "col": 7,
                 "line": 67,
                 "obj": {
@@ -1020,6 +1050,8 @@
                           "col": 34,
                           "func": {
                             "attr": "文件名",
+                            "attr_col": 31,
+                            "attr_line": 69,
                             "col": 30,
                             "line": 69,
                             "obj": {
@@ -1038,6 +1070,8 @@
                       "col": 23,
                       "func": {
                         "attr": "连接",
+                        "attr_col": 21,
+                        "attr_line": 69,
                         "col": 20,
                         "line": 69,
                         "obj": {
@@ -1056,6 +1090,8 @@
                   "col": 14,
                   "func": {
                     "attr": "复制",
+                    "attr_col": 12,
+                    "attr_line": 69,
                     "col": 11,
                     "line": 69,
                     "obj": {
@@ -1112,6 +1148,8 @@
                   "col": 17,
                   "func": {
                     "attr": "连接",
+                    "attr_col": 15,
+                    "attr_line": 70,
                     "col": 14,
                     "line": 70,
                     "obj": {
@@ -1144,6 +1182,8 @@
                   "col": 39,
                   "func": {
                     "attr": "拼接",
+                    "attr_col": 37,
+                    "attr_line": 70,
                     "col": 36,
                     "line": 70,
                     "obj": {
@@ -1162,6 +1202,8 @@
               "col": 11,
               "func": {
                 "attr": "写文本",
+                "attr_col": 8,
+                "attr_line": 70,
                 "col": 7,
                 "line": 70,
                 "obj": {
@@ -1201,6 +1243,8 @@
                   "col": 16,
                   "func": {
                     "attr": "连接",
+                    "attr_col": 14,
+                    "attr_line": 71,
                     "col": 13,
                     "line": 71,
                     "obj": {
@@ -1225,6 +1269,8 @@
               "col": 10,
               "func": {
                 "attr": "打包",
+                "attr_col": 8,
+                "attr_line": 71,
                 "col": 7,
                 "line": 71,
                 "obj": {
@@ -1256,6 +1302,8 @@
               "col": 12,
               "func": {
                 "attr": "递归删除",
+                "attr_col": 8,
+                "attr_line": 73,
                 "col": 7,
                 "line": 73,
                 "obj": {
@@ -1372,6 +1420,8 @@
                         "col": 31,
                         "func": {
                           "attr": "连接",
+                          "attr_col": 29,
+                          "attr_line": 82,
                           "col": 28,
                           "line": 82,
                           "obj": {
@@ -1390,6 +1440,8 @@
                     "col": 25,
                     "func": {
                       "attr": "读文本",
+                      "attr_col": 22,
+                      "attr_line": 82,
                       "col": 21,
                       "line": 82,
                       "obj": {
@@ -1458,6 +1510,8 @@
               "col": 19,
               "func": {
                 "attr": "递归列出",
+                "attr_col": 15,
+                "attr_line": 81,
                 "col": 14,
                 "line": 81,
                 "obj": {
@@ -1503,6 +1557,8 @@
                   "col": 18,
                   "func": {
                     "attr": "连接",
+                    "attr_col": 16,
+                    "attr_line": 84,
                     "col": 15,
                     "line": 84,
                     "obj": {
@@ -1527,6 +1583,8 @@
               "col": 12,
               "func": {
                 "attr": "压缩文件",
+                "attr_col": 8,
+                "attr_line": 84,
                 "col": 7,
                 "line": 84,
                 "obj": {
@@ -1597,6 +1655,8 @@
               "col": 12,
               "func": {
                 "attr": "复制目录",
+                "attr_col": 8,
+                "attr_line": 92,
                 "col": 7,
                 "line": 92,
                 "obj": {
@@ -1669,6 +1729,8 @@
                     "col": 15,
                     "func": {
                       "attr": "环境变量",
+                      "attr_col": 11,
+                      "attr_line": 99,
                       "col": 10,
                       "line": 99,
                       "obj": {
@@ -1782,6 +1844,8 @@
                   "col": 13,
                   "func": {
                     "attr": "打开",
+                    "attr_col": 11,
+                    "attr_line": 102,
                     "col": 10,
                     "line": 102,
                     "obj": {
@@ -2077,6 +2141,8 @@
                             "col": 7,
                             "func": {
                               "attr": "文件名",
+                              "attr_col": 4,
+                              "attr_line": 1,
                               "col": 3,
                               "line": 1,
                               "obj": {
@@ -2199,6 +2265,8 @@
                           "col": 7,
                           "func": {
                             "attr": "文件名",
+                            "attr_col": 4,
+                            "attr_line": 1,
                             "col": 3,
                             "line": 1,
                             "obj": {

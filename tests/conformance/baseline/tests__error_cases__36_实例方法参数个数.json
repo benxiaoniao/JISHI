@@ -78,6 +78,8 @@
           "col": 5,
           "func": {
             "attr": "方法",
+            "attr_col": 3,
+            "attr_line": 6,
             "col": 2,
             "line": 6,
             "obj": {

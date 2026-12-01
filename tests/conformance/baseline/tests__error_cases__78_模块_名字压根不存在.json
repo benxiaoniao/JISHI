@@ -26,6 +26,8 @@
               "col": 13,
               "func": {
                 "attr": "压根没有这个",
+                "attr_col": 7,
+                "attr_line": 4,
                 "col": 6,
                 "line": 4,
                 "obj": {

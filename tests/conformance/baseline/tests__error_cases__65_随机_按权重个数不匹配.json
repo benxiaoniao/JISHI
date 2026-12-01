@@ -52,6 +52,8 @@
               "col": 10,
               "func": {
                 "attr": "按权重",
+                "attr_col": 7,
+                "attr_line": 4,
                 "col": 6,
                 "line": 4,
                 "obj": {

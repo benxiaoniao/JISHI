@@ -420,6 +420,8 @@
               "col": 12,
               "func": {
                 "attr": "排序按比较",
+                "attr_col": 7,
+                "attr_line": 12,
                 "col": 6,
                 "line": 12,
                 "obj": {
@@ -560,6 +562,8 @@
               "col": 62,
               "func": {
                 "attr": "排序按比较",
+                "attr_col": 57,
+                "attr_line": 19,
                 "col": 56,
                 "line": 19,
                 "obj": {
@@ -1240,6 +1244,8 @@
               "col": 9,
               "func": {
                 "attr": "插入",
+                "attr_col": 7,
+                "attr_line": 31,
                 "col": 6,
                 "line": 31,
                 "obj": {
@@ -1725,6 +1731,8 @@
           "col": 5,
           "func": {
             "attr": "排序",
+            "attr_col": 3,
+            "attr_line": 38,
             "col": 2,
             "line": 38,
             "obj": {

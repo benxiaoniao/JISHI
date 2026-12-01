@@ -26,6 +26,8 @@
               "col": 11,
               "func": {
                 "attr": "有效",
+                "attr_col": 9,
+                "attr_line": 4,
                 "col": 8,
                 "line": 4,
                 "obj": {

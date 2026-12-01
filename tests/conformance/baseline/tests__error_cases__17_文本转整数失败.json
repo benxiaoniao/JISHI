@@ -8,6 +8,8 @@
           "col": 10,
           "func": {
             "attr": "转整数",
+            "attr_col": 7,
+            "attr_line": 1,
             "col": 6,
             "line": 1,
             "obj": {

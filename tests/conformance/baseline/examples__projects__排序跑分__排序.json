@@ -1273,6 +1273,8 @@
                       "col": 21,
                       "func": {
                         "attr": "随机整数",
+                        "attr_col": 17,
+                        "attr_line": 59,
                         "col": 16,
                         "line": 59,
                         "obj": {
@@ -1291,6 +1293,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 59,
                     "col": 10,
                     "line": 59,
                     "obj": {
@@ -1405,6 +1409,8 @@
               "col": 12,
               "func": {
                 "attr": "计时",
+                "attr_col": 10,
+                "attr_line": 68,
                 "col": 9,
                 "line": 68,
                 "obj": {
@@ -1533,6 +1539,8 @@
                     "col": 13,
                     "func": {
                       "attr": "耗时",
+                      "attr_col": 11,
+                      "attr_line": 70,
                       "col": 10,
                       "line": 70,
                       "obj": {
@@ -1606,6 +1614,8 @@
               "col": 18,
               "func": {
                 "attr": "参数",
+                "attr_col": 16,
+                "attr_line": 73,
                 "col": 15,
                 "line": 73,
                 "obj": {
@@ -2027,6 +2037,8 @@
               "col": 20,
               "func": {
                 "attr": "左对齐",
+                "attr_col": 17,
+                "attr_line": 85,
                 "col": 16,
                 "line": 85,
                 "obj": {
@@ -2127,6 +2139,8 @@
                     "col": 27,
                     "func": {
                       "attr": "左对齐",
+                      "attr_col": 24,
+                      "attr_line": 87,
                       "col": 23,
                       "line": 87,
                       "obj": {
@@ -2314,6 +2328,8 @@
                   "col": 14,
                   "func": {
                     "attr": "排序",
+                    "attr_col": 12,
+                    "attr_line": 95,
                     "col": 11,
                     "line": 95,
                     "obj": {
@@ -2359,6 +2375,8 @@
                   "col": 23,
                   "func": {
                     "attr": "左对齐",
+                    "attr_col": 20,
+                    "attr_line": 96,
                     "col": 19,
                     "line": 96,
                     "obj": {
@@ -2543,6 +2561,8 @@
                                 "col": 33,
                                 "func": {
                                   "attr": "左对齐",
+                                  "attr_col": 30,
+                                  "attr_line": 101,
                                   "col": 29,
                                   "line": 101,
                                   "obj": {
@@ -2607,6 +2627,8 @@
                                 "col": 41,
                                 "func": {
                                   "attr": "四舍五入",
+                                  "attr_col": 37,
+                                  "attr_line": 103,
                                   "col": 36,
                                   "line": 103,
                                   "obj": {
@@ -2631,6 +2653,8 @@
                             "col": 33,
                             "func": {
                               "attr": "左对齐",
+                              "attr_col": 30,
+                              "attr_line": 103,
                               "col": 29,
                               "line": 103,
                               "obj": {

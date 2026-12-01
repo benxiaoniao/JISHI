@@ -38,6 +38,8 @@
           "col": 14,
           "func": {
             "attr": "随机整数",
+            "attr_col": 10,
+            "attr_line": 3,
             "col": 9,
             "line": 3,
             "obj": {
@@ -120,6 +122,8 @@
           "col": 13,
           "func": {
             "attr": "洗牌",
+            "attr_col": 11,
+            "attr_line": 5,
             "col": 10,
             "line": 5,
             "obj": {

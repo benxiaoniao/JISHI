@@ -135,6 +135,8 @@
                       "col": 18,
                       "func": {
                         "attr": "开头是",
+                        "attr_col": 15,
+                        "attr_line": 16,
                         "col": 14,
                         "line": 16,
                         "obj": {
@@ -177,6 +179,8 @@
                           "col": 18,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 16,
+                            "attr_line": 17,
                             "col": 15,
                             "line": 17,
                             "obj": {
@@ -216,6 +220,8 @@
               "col": 20,
               "func": {
                 "attr": "取链接",
+                "attr_col": 17,
+                "attr_line": 13,
                 "col": 16,
                 "line": 13,
                 "obj": {
@@ -305,6 +311,8 @@
               "col": 18,
               "func": {
                 "attr": "替换",
+                "attr_col": 16,
+                "attr_line": 22,
                 "col": 15,
                 "line": 22,
                 "obj": {
@@ -343,6 +351,8 @@
               "col": 18,
               "func": {
                 "attr": "拆分",
+                "attr_col": 16,
+                "attr_line": 23,
                 "col": 15,
                 "line": 23,
                 "obj": {
@@ -481,6 +491,8 @@
                       "col": 17,
                       "func": {
                         "attr": "包含",
+                        "attr_col": 15,
+                        "attr_line": 30,
                         "col": 14,
                         "line": 30,
                         "obj": {
@@ -673,6 +685,8 @@
               "col": 20,
               "func": {
                 "attr": "去空白",
+                "attr_col": 17,
+                "attr_line": 38,
                 "col": 16,
                 "line": 38,
                 "obj": {
@@ -866,6 +880,8 @@
                   "col": 21,
                   "func": {
                     "attr": "获取",
+                    "attr_col": 19,
+                    "attr_line": 47,
                     "col": 18,
                     "line": 47,
                     "obj": {
@@ -906,6 +922,8 @@
                             "args": [
                               {
                                 "attr": "消息",
+                                "attr_col": 3,
+                                "attr_line": 1,
                                 "col": 2,
                                 "line": 1,
                                 "obj": {
@@ -1146,6 +1164,8 @@
               "col": 11,
               "func": {
                 "attr": "写表格",
+                "attr_col": 8,
+                "attr_line": 57,
                 "col": 7,
                 "line": 57,
                 "obj": {

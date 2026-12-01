@@ -155,6 +155,8 @@
           "col": 12,
           "func": {
             "attr": "布局",
+            "attr_col": 10,
+            "attr_line": 9,
             "col": 9,
             "line": 9,
             "obj": {
@@ -187,6 +189,8 @@
               "col": 11,
               "func": {
                 "attr": "资源指纹",
+                "attr_col": 7,
+                "attr_line": 19,
                 "col": 6,
                 "line": 19,
                 "obj": {
@@ -232,6 +236,8 @@
               "col": 11,
               "func": {
                 "attr": "资源指纹",
+                "attr_col": 7,
+                "attr_line": 20,
                 "col": 6,
                 "line": 20,
                 "obj": {
@@ -279,6 +285,8 @@
                   "col": 14,
                   "func": {
                     "attr": "资源指纹",
+                    "attr_col": 10,
+                    "attr_line": 21,
                     "col": 9,
                     "line": 21,
                     "obj": {
@@ -339,6 +347,8 @@
                   "col": 26,
                   "func": {
                     "attr": "资源指纹",
+                    "attr_col": 22,
+                    "attr_line": 22,
                     "col": 21,
                     "line": 22,
                     "obj": {
@@ -366,6 +376,8 @@
                 "col": 11,
                 "func": {
                   "attr": "资源指纹",
+                  "attr_col": 7,
+                  "attr_line": 22,
                   "col": 6,
                   "line": 22,
                   "obj": {
@@ -462,6 +474,8 @@
               "col": 9,
               "func": {
                 "attr": "导航",
+                "attr_col": 7,
+                "attr_line": 25,
                 "col": 6,
                 "line": 25,
                 "obj": {
@@ -513,6 +527,8 @@
               "col": 9,
               "func": {
                 "attr": "导航",
+                "attr_col": 7,
+                "attr_line": 26,
                 "col": 6,
                 "line": 26,
                 "obj": {
@@ -606,6 +622,8 @@
               "col": 53,
               "func": {
                 "attr": "标签",
+                "attr_col": 51,
+                "attr_line": 29,
                 "col": 50,
                 "line": 29,
                 "obj": {
@@ -657,6 +675,8 @@
                 "col": 9,
                 "func": {
                   "attr": "页面",
+                  "attr_col": 7,
+                  "attr_line": 30,
                   "col": 6,
                   "line": 30,
                   "obj": {
@@ -765,6 +785,8 @@
               "col": 9,
               "func": {
                 "attr": "页面",
+                "attr_col": 7,
+                "attr_line": 31,
                 "col": 6,
                 "line": 31,
                 "obj": {
@@ -931,6 +953,8 @@
           "col": 14,
           "func": {
             "attr": "渲染",
+            "attr_col": 12,
+            "attr_line": 38,
             "col": 11,
             "line": 38,
             "obj": {
@@ -1101,6 +1125,8 @@
               "col": 14,
               "func": {
                 "attr": "sitemap",
+                "attr_col": 7,
+                "attr_line": 43,
                 "col": 6,
                 "line": 43,
                 "obj": {
@@ -1159,6 +1185,8 @@
               "col": 14,
               "func": {
                 "attr": "sitemap",
+                "attr_col": 7,
+                "attr_line": 44,
                 "col": 6,
                 "line": 44,
                 "obj": {
@@ -1217,6 +1245,8 @@
               "col": 14,
               "func": {
                 "attr": "sitemap",
+                "attr_col": 7,
+                "attr_line": 45,
                 "col": 6,
                 "line": 45,
                 "obj": {
@@ -1261,6 +1291,8 @@
           "col": 12,
           "func": {
             "attr": "布局",
+            "attr_col": 10,
+            "attr_line": 48,
             "col": 9,
             "line": 48,
             "obj": {
@@ -1534,6 +1566,8 @@
           "col": 14,
           "func": {
             "attr": "布局",
+            "attr_col": 12,
+            "attr_line": 54,
             "col": 11,
             "line": 54,
             "obj": {
@@ -1643,6 +1677,8 @@
               "col": 14,
               "func": {
                 "attr": "sitemap",
+                "attr_col": 7,
+                "attr_line": 59,
                 "col": 6,
                 "line": 59,
                 "obj": {

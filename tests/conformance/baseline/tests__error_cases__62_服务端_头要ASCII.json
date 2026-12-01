@@ -59,6 +59,8 @@
               "col": 16,
               "func": {
                 "attr": "构造响应",
+                "attr_col": 12,
+                "attr_line": 8,
                 "col": 11,
                 "line": 8,
                 "obj": {

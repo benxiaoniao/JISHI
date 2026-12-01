@@ -245,6 +245,8 @@
               "col": 9,
               "func": {
                 "attr": "转列表",
+                "attr_col": 6,
+                "attr_line": 8,
                 "col": 5,
                 "line": 8,
                 "obj": {
@@ -288,6 +290,8 @@
           "col": 5,
           "func": {
             "attr": "添加",
+            "attr_col": 3,
+            "attr_line": 10,
             "col": 2,
             "line": 10,
             "obj": {
@@ -319,6 +323,8 @@
           "col": 5,
           "func": {
             "attr": "移除",
+            "attr_col": 3,
+            "attr_line": 11,
             "col": 2,
             "line": 11,
             "obj": {
@@ -547,6 +553,8 @@
               "col": 8,
               "func": {
                 "attr": "并集",
+                "attr_col": 6,
+                "attr_line": 16,
                 "col": 5,
                 "line": 16,
                 "obj": {
@@ -592,6 +600,8 @@
               "col": 8,
               "func": {
                 "attr": "交集",
+                "attr_col": 6,
+                "attr_line": 17,
                 "col": 5,
                 "line": 17,
                 "obj": {
@@ -637,6 +647,8 @@
               "col": 8,
               "func": {
                 "attr": "差集",
+                "attr_col": 6,
+                "attr_line": 18,
                 "col": 5,
                 "line": 18,
                 "obj": {
@@ -972,6 +984,8 @@
           "col": 5,
           "func": {
             "attr": "移除",
+            "attr_col": 3,
+            "attr_line": 29,
             "col": 2,
             "line": 29,
             "obj": {
@@ -1055,6 +1069,8 @@
               "col": 9,
               "func": {
                 "attr": "添加",
+                "attr_col": 7,
+                "attr_line": 35,
                 "col": 6,
                 "line": 35,
                 "obj": {
@@ -1119,6 +1135,8 @@
               "col": 9,
               "func": {
                 "attr": "移除",
+                "attr_col": 7,
+                "attr_line": 37,
                 "col": 6,
                 "line": 37,
                 "obj": {
@@ -1308,6 +1326,8 @@
           "col": 5,
           "func": {
             "attr": "添加",
+            "attr_col": 3,
+            "attr_line": 41,
             "col": 2,
             "line": 41,
             "obj": {

@@ -52,6 +52,8 @@
           "col": 6,
           "func": {
             "attr": "追加",
+            "attr_col": 4,
+            "attr_line": 3,
             "col": 3,
             "line": 3,
             "obj": {
@@ -83,6 +85,8 @@
           "col": 6,
           "func": {
             "attr": "移除",
+            "attr_col": 4,
+            "attr_line": 4,
             "col": 3,
             "line": 4,
             "obj": {
@@ -197,6 +201,8 @@
               "col": 9,
               "func": {
                 "attr": "包含",
+                "attr_col": 7,
+                "attr_line": 7,
                 "col": 6,
                 "line": 7,
                 "obj": {
@@ -278,6 +284,8 @@
               "col": 20,
               "func": {
                 "attr": "去空白",
+                "attr_col": 17,
+                "attr_line": 10,
                 "col": 16,
                 "line": 10,
                 "obj": {
@@ -329,6 +337,8 @@
               "col": 28,
               "func": {
                 "attr": "开头是",
+                "attr_col": 25,
+                "attr_line": 11,
                 "col": 24,
                 "line": 11,
                 "obj": {
@@ -336,6 +346,8 @@
                   "col": 22,
                   "func": {
                     "attr": "去空白",
+                    "attr_col": 19,
+                    "attr_line": 11,
                     "col": 18,
                     "line": 11,
                     "obj": {

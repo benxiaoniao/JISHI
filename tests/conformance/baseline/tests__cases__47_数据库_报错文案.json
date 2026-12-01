@@ -32,6 +32,8 @@
           "col": 13,
           "func": {
             "attr": "打开",
+            "attr_col": 11,
+            "attr_line": 10,
             "col": 10,
             "line": 10,
             "obj": {
@@ -70,6 +72,8 @@
               "col": 11,
               "func": {
                 "attr": "查询",
+                "attr_col": 9,
+                "attr_line": 13,
                 "col": 8,
                 "line": 13,
                 "obj": {
@@ -99,6 +103,8 @@
                   "args": [
                     {
                       "attr": "消息",
+                      "attr_col": 10,
+                      "attr_line": 15,
                       "col": 9,
                       "line": 15,
                       "obj": {
@@ -183,6 +189,8 @@
               "col": 11,
               "func": {
                 "attr": "插入",
+                "attr_col": 9,
+                "attr_line": 18,
                 "col": 8,
                 "line": 18,
                 "obj": {
@@ -212,6 +220,8 @@
                   "args": [
                     {
                       "attr": "消息",
+                      "attr_col": 10,
+                      "attr_line": 20,
                       "col": 9,
                       "line": 20,
                       "obj": {
@@ -286,6 +296,8 @@
           "col": 7,
           "func": {
             "attr": "建表",
+            "attr_col": 5,
+            "attr_line": 22,
             "col": 4,
             "line": 22,
             "obj": {
@@ -359,6 +371,8 @@
               "col": 11,
               "func": {
                 "attr": "插入",
+                "attr_col": 9,
+                "attr_line": 25,
                 "col": 8,
                 "line": 25,
                 "obj": {
@@ -388,6 +402,8 @@
                   "args": [
                     {
                       "attr": "消息",
+                      "attr_col": 10,
+                      "attr_line": 27,
                       "col": 9,
                       "line": 27,
                       "obj": {
@@ -472,6 +488,8 @@
               "col": 11,
               "func": {
                 "attr": "插入",
+                "attr_col": 9,
+                "attr_line": 30,
                 "col": 8,
                 "line": 30,
                 "obj": {
@@ -501,6 +519,8 @@
                   "args": [
                     {
                       "attr": "消息",
+                      "attr_col": 10,
+                      "attr_line": 32,
                       "col": 9,
                       "line": 32,
                       "obj": {
@@ -570,6 +590,8 @@
               "col": 12,
               "func": {
                 "attr": "建索引",
+                "attr_col": 9,
+                "attr_line": 35,
                 "col": 8,
                 "line": 35,
                 "obj": {
@@ -599,6 +621,8 @@
                   "args": [
                     {
                       "attr": "消息",
+                      "attr_col": 10,
+                      "attr_line": 37,
                       "col": 9,
                       "line": 37,
                       "obj": {
@@ -656,6 +680,8 @@
               "col": 11,
               "func": {
                 "attr": "开始",
+                "attr_col": 9,
+                "attr_line": 40,
                 "col": 8,
                 "line": 40,
                 "obj": {
@@ -687,6 +713,8 @@
               "col": 11,
               "func": {
                 "attr": "开始",
+                "attr_col": 9,
+                "attr_line": 41,
                 "col": 8,
                 "line": 41,
                 "obj": {
@@ -716,6 +744,8 @@
                   "args": [
                     {
                       "attr": "消息",
+                      "attr_col": 10,
+                      "attr_line": 43,
                       "col": 9,
                       "line": 43,
                       "obj": {
@@ -771,6 +801,8 @@
           "col": 7,
           "func": {
             "attr": "回滚",
+            "attr_col": 5,
+            "attr_line": 45,
             "col": 4,
             "line": 45,
             "obj": {

@@ -68,6 +68,8 @@
           "col": 13,
           "func": {
             "attr": "打开",
+            "attr_col": 11,
+            "attr_line": 17,
             "col": 10,
             "line": 17,
             "obj": {
@@ -135,6 +137,8 @@
           "col": 7,
           "func": {
             "attr": "建表",
+            "attr_col": 5,
+            "attr_line": 21,
             "col": 4,
             "line": 21,
             "obj": {
@@ -185,6 +189,8 @@
           "col": 8,
           "func": {
             "attr": "建索引",
+            "attr_col": 5,
+            "attr_line": 22,
             "col": 4,
             "line": 22,
             "obj": {
@@ -240,6 +246,8 @@
               "col": 15,
               "func": {
                 "attr": "小数位",
+                "attr_col": 12,
+                "attr_line": 26,
                 "col": 11,
                 "line": 26,
                 "obj": {
@@ -397,6 +405,8 @@
               "col": 11,
               "func": {
                 "attr": "插入",
+                "attr_col": 9,
+                "attr_line": 30,
                 "col": 8,
                 "line": 30,
                 "obj": {
@@ -736,6 +746,8 @@
           "col": 17,
           "func": {
             "attr": "批量插入",
+            "attr_col": 13,
+            "attr_line": 41,
             "col": 12,
             "line": 41,
             "obj": {
@@ -792,6 +804,8 @@
               "col": 30,
               "func": {
                 "attr": "条数",
+                "attr_col": 28,
+                "attr_line": 46,
                 "col": 27,
                 "line": 46,
                 "obj": {
@@ -1005,6 +1019,8 @@
           "col": 14,
           "func": {
             "attr": "查询",
+            "attr_col": 12,
+            "attr_line": 50,
             "col": 11,
             "line": 50,
             "obj": {
@@ -1213,6 +1229,8 @@
           "col": 14,
           "func": {
             "attr": "查询",
+            "attr_col": 12,
+            "attr_line": 55,
             "col": 11,
             "line": 55,
             "obj": {
@@ -1301,6 +1319,8 @@
           "col": 14,
           "func": {
             "attr": "汇总",
+            "attr_col": 12,
+            "attr_line": 60,
             "col": 11,
             "line": 60,
             "obj": {
@@ -1557,6 +1577,8 @@
               "col": 19,
               "func": {
                 "attr": "修改",
+                "attr_col": 17,
+                "attr_line": 66,
                 "col": 16,
                 "line": 66,
                 "obj": {
@@ -1647,6 +1669,8 @@
               "col": 20,
               "func": {
                 "attr": "删除",
+                "attr_col": 18,
+                "attr_line": 69,
                 "col": 17,
                 "line": 69,
                 "obj": {
@@ -1776,6 +1800,8 @@
           "col": 16,
           "func": {
             "attr": "执行查询",
+            "attr_col": 12,
+            "attr_line": 73,
             "col": 11,
             "line": 73,
             "obj": {
@@ -1813,6 +1839,8 @@
           "col": 7,
           "func": {
             "attr": "关闭",
+            "attr_col": 5,
+            "attr_line": 77,
             "col": 4,
             "line": 77,
             "obj": {
@@ -1844,6 +1872,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 78,
             "col": 3,
             "line": 78,
             "obj": {
@@ -1887,6 +1917,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 82,
             "col": 3,
             "line": 82,
             "obj": {

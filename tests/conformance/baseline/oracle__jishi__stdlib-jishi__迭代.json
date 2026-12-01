@@ -63,6 +63,8 @@
                       "col": 17,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 15,
+                        "attr_line": 21,
                         "col": 14,
                         "line": 21,
                         "obj": {
@@ -369,6 +371,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 34,
                     "col": 10,
                     "line": 34,
                     "obj": {
@@ -1000,6 +1004,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 58,
                     "col": 10,
                     "line": 58,
                     "obj": {
@@ -1498,6 +1504,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 75,
                     "col": 10,
                     "line": 75,
                     "obj": {
@@ -1892,6 +1900,8 @@
                   "col": 14,
                   "func": {
                     "attr": "添加",
+                    "attr_col": 12,
+                    "attr_line": 91,
                     "col": 11,
                     "line": 91,
                     "obj": {
@@ -1923,6 +1933,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 92,
                     "col": 10,
                     "line": 92,
                     "obj": {
@@ -2094,6 +2106,8 @@
                           "col": 21,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 19,
+                            "attr_line": 104,
                             "col": 18,
                             "line": 104,
                             "obj": {
@@ -2212,6 +2226,8 @@
                               "col": 21,
                               "func": {
                                 "attr": "追加",
+                                "attr_col": 19,
+                                "attr_line": 110,
                                 "col": 18,
                                 "line": 110,
                                 "obj": {
@@ -2266,6 +2282,8 @@
                       "col": 17,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 15,
+                        "attr_line": 112,
                         "col": 14,
                         "line": 112,
                         "obj": {
@@ -3627,6 +3645,8 @@
                           "col": 18,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 16,
+                            "attr_line": 178,
                             "col": 15,
                             "line": 178,
                             "obj": {
@@ -3664,6 +3684,8 @@
                       "col": 18,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 16,
+                        "attr_line": 180,
                         "col": 15,
                         "line": 180,
                         "obj": {
@@ -3863,6 +3885,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 190,
                     "col": 10,
                     "line": 190,
                     "obj": {
@@ -4318,6 +4342,8 @@
                           "col": 17,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 15,
+                            "attr_line": 208,
                             "col": 14,
                             "line": 208,
                             "obj": {
@@ -4394,6 +4420,8 @@
                       "col": 18,
                       "func": {
                         "attr": "追加",
+                        "attr_col": 16,
+                        "attr_line": 212,
                         "col": 15,
                         "line": 212,
                         "obj": {
@@ -4455,6 +4483,8 @@
                       "col": 18,
                       "func": {
                         "attr": "弹出",
+                        "attr_col": 16,
+                        "attr_line": 214,
                         "col": 15,
                         "line": 214,
                         "obj": {
@@ -5010,6 +5040,8 @@
                   "col": 14,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 12,
+                    "attr_line": 237,
                     "col": 11,
                     "line": 237,
                     "obj": {
@@ -5199,6 +5231,8 @@
                           "col": 17,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 15,
+                            "attr_line": 242,
                             "col": 14,
                             "line": 242,
                             "obj": {
@@ -5341,6 +5375,8 @@
                               "col": 22,
                               "func": {
                                 "attr": "追加",
+                                "attr_col": 20,
+                                "attr_line": 248,
                                 "col": 19,
                                 "line": 248,
                                 "obj": {
@@ -5383,6 +5419,8 @@
                               "col": 22,
                               "func": {
                                 "attr": "弹出",
+                                "attr_col": 20,
+                                "attr_line": 250,
                                 "col": 19,
                                 "line": 250,
                                 "obj": {
@@ -5730,6 +5768,8 @@
                           "col": 22,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 20,
+                            "attr_line": 268,
                             "col": 19,
                             "line": 268,
                             "obj": {
@@ -6042,6 +6082,8 @@
                   "col": 13,
                   "func": {
                     "attr": "追加",
+                    "attr_col": 11,
+                    "attr_line": 277,
                     "col": 10,
                     "line": 277,
                     "obj": {
@@ -6189,6 +6231,8 @@
                               "col": 26,
                               "func": {
                                 "attr": "追加",
+                                "attr_col": 24,
+                                "attr_line": 286,
                                 "col": 23,
                                 "line": 286,
                                 "obj": {
@@ -6237,6 +6281,8 @@
                           "col": 22,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 20,
+                            "attr_line": 287,
                             "col": 19,
                             "line": 287,
                             "obj": {
@@ -6268,6 +6314,8 @@
                           "col": 23,
                           "func": {
                             "attr": "追加",
+                            "attr_col": 21,
+                            "attr_line": 288,
                             "col": 20,
                             "line": 288,
                             "obj": {

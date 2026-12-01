@@ -877,6 +877,8 @@
               "col": 11,
               "func": {
                 "attr": "问",
+                "attr_col": 10,
+                "attr_line": 38,
                 "col": 9,
                 "line": 38,
                 "obj": {
@@ -910,6 +912,8 @@
               "col": 22,
               "func": {
                 "attr": "问",
+                "attr_col": 21,
+                "attr_line": 38,
                 "col": 20,
                 "line": 38,
                 "obj": {

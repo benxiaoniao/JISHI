@@ -90,6 +90,8 @@
               "col": 26,
               "func": {
                 "attr": "mean",
+                "attr_col": 22,
+                "attr_line": 8,
                 "col": 21,
                 "line": 8,
                 "obj": {
@@ -141,6 +143,8 @@
               "col": 29,
               "func": {
                 "attr": "median",
+                "attr_col": 23,
+                "attr_line": 9,
                 "col": 22,
                 "line": 9,
                 "obj": {
@@ -194,6 +198,8 @@
                   "col": 37,
                   "func": {
                     "attr": "pstdev",
+                    "attr_col": 31,
+                    "attr_line": 10,
                     "col": 30,
                     "line": 10,
                     "obj": {
@@ -218,6 +224,8 @@
               "col": 19,
               "func": {
                 "attr": "四舍五入",
+                "attr_col": 15,
+                "attr_line": 10,
                 "col": 14,
                 "line": 10,
                 "obj": {
@@ -278,6 +286,8 @@
           "col": 18,
           "func": {
             "attr": "loads",
+            "attr_col": 13,
+            "attr_line": 14,
             "col": 12,
             "line": 14,
             "obj": {

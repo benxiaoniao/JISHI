@@ -68,6 +68,8 @@
           "col": 16,
           "func": {
             "attr": "十六进制解码",
+            "attr_col": 10,
+            "attr_line": 12,
             "col": 9,
             "line": 12,
             "obj": {
@@ -363,6 +365,8 @@
                 "col": 17,
                 "func": {
                   "attr": "十六进制解码",
+                  "attr_col": 11,
+                  "attr_line": 18,
                   "col": 10,
                   "line": 18,
                   "obj": {
@@ -489,6 +493,8 @@
           "col": 16,
           "func": {
             "attr": "十六进制解码",
+            "attr_col": 10,
+            "attr_line": 20,
             "col": 9,
             "line": 20,
             "obj": {
@@ -727,6 +733,8 @@
                   "col": 18,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 12,
+                    "attr_line": 34,
                     "col": 11,
                     "line": 34,
                     "obj": {
@@ -791,6 +799,8 @@
                   "col": 54,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 48,
+                    "attr_line": 34,
                     "col": 47,
                     "line": 34,
                     "obj": {
@@ -852,6 +862,8 @@
                   "col": 17,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 11,
+                    "attr_line": 35,
                     "col": 10,
                     "line": 35,
                     "obj": {
@@ -894,6 +906,8 @@
                   "col": 38,
                   "func": {
                     "attr": "十六进制解码",
+                    "attr_col": 32,
+                    "attr_line": 35,
                     "col": 31,
                     "line": 35,
                     "obj": {
@@ -962,6 +976,8 @@
                 "col": 13,
                 "func": {
                   "attr": "十六进制解码",
+                  "attr_col": 7,
+                  "attr_line": 38,
                   "col": 6,
                   "line": 38,
                   "obj": {
@@ -1070,6 +1086,8 @@
                           "col": 23,
                           "func": {
                             "attr": "十六进制解码",
+                            "attr_col": 17,
+                            "attr_line": 41,
                             "col": 16,
                             "line": 41,
                             "obj": {
@@ -1158,6 +1176,8 @@
               "col": 18,
               "func": {
                 "attr": "十六进制解码",
+                "attr_col": 12,
+                "attr_line": 42,
                 "col": 11,
                 "line": 42,
                 "obj": {
@@ -1190,6 +1210,8 @@
               "col": 38,
               "func": {
                 "attr": "十六进制解码",
+                "attr_col": 32,
+                "attr_line": 42,
                 "col": 31,
                 "line": 42,
                 "obj": {
@@ -1217,6 +1239,8 @@
           "col": 6,
           "func": {
             "attr": "排序",
+            "attr_col": 4,
+            "attr_line": 43,
             "col": 3,
             "line": 43,
             "obj": {
@@ -1293,6 +1317,8 @@
               "col": 10,
               "func": {
                 "attr": "追加",
+                "attr_col": 8,
+                "attr_line": 49,
                 "col": 7,
                 "line": 49,
                 "obj": {
@@ -1324,6 +1350,8 @@
           "col": 17,
           "func": {
             "attr": "十六进制解码",
+            "attr_col": 11,
+            "attr_line": 48,
             "col": 10,
             "line": 48,
             "obj": {
@@ -1388,6 +1416,8 @@
               "col": 13,
               "func": {
                 "attr": "十六进制解码",
+                "attr_col": 7,
+                "attr_line": 53,
                 "col": 6,
                 "line": 53,
                 "obj": {
@@ -1437,6 +1467,8 @@
                       "col": 35,
                       "func": {
                         "attr": "base64编码",
+                        "attr_col": 27,
+                        "attr_line": 56,
                         "col": 26,
                         "line": 56,
                         "obj": {
@@ -1455,6 +1487,8 @@
                   "col": 23,
                   "func": {
                     "attr": "base64解码",
+                    "attr_col": 15,
+                    "attr_line": 56,
                     "col": 14,
                     "line": 56,
                     "obj": {
@@ -1473,6 +1507,8 @@
               "col": 11,
               "func": {
                 "attr": "字节文本",
+                "attr_col": 7,
+                "attr_line": 56,
                 "col": 6,
                 "line": 56,
                 "obj": {
@@ -1520,6 +1556,8 @@
                   "col": 21,
                   "func": {
                     "attr": "文本字节",
+                    "attr_col": 17,
+                    "attr_line": 57,
                     "col": 16,
                     "line": 57,
                     "obj": {
@@ -1544,6 +1582,8 @@
               "col": 13,
               "func": {
                 "attr": "十六进制编码",
+                "attr_col": 7,
+                "attr_line": 57,
                 "col": 6,
                 "line": 57,
                 "obj": {
@@ -1595,6 +1635,8 @@
           "col": 17,
           "func": {
             "attr": "安全随机字节",
+            "attr_col": 11,
+            "attr_line": 60,
             "col": 10,
             "line": 60,
             "obj": {
@@ -1633,6 +1675,8 @@
           "col": 17,
           "func": {
             "attr": "安全随机字节",
+            "attr_col": 11,
+            "attr_line": 61,
             "col": 10,
             "line": 61,
             "obj": {
@@ -1745,6 +1789,8 @@
           "col": 15,
           "func": {
             "attr": "临时目录",
+            "attr_col": 11,
+            "attr_line": 65,
             "col": 10,
             "line": 65,
             "obj": {
@@ -1789,6 +1835,8 @@
           "col": 13,
           "func": {
             "attr": "连接",
+            "attr_col": 11,
+            "attr_line": 66,
             "col": 10,
             "line": 66,
             "obj": {
@@ -1825,6 +1873,8 @@
           "col": 7,
           "func": {
             "attr": "写字节",
+            "attr_col": 4,
+            "attr_line": 67,
             "col": 3,
             "line": 67,
             "obj": {
@@ -1868,6 +1918,8 @@
                 "col": 10,
                 "func": {
                   "attr": "读字节",
+                  "attr_col": 7,
+                  "attr_line": 68,
                   "col": 6,
                   "line": 68,
                   "obj": {
@@ -1917,6 +1969,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 69,
             "col": 3,
             "line": 69,
             "obj": {
@@ -1956,6 +2010,8 @@
           "col": 13,
           "func": {
             "attr": "打开",
+            "attr_col": 11,
+            "attr_line": 72,
             "col": 10,
             "line": 72,
             "obj": {
@@ -2011,6 +2067,8 @@
           "col": 7,
           "func": {
             "attr": "建表",
+            "attr_col": 5,
+            "attr_line": 73,
             "col": 4,
             "line": 73,
             "obj": {
@@ -2081,6 +2139,8 @@
           "col": 7,
           "func": {
             "attr": "插入",
+            "attr_col": 5,
+            "attr_line": 74,
             "col": 4,
             "line": 74,
             "obj": {
@@ -2135,6 +2195,8 @@
             "col": 13,
             "func": {
               "attr": "查询",
+              "attr_col": 11,
+              "attr_line": 75,
               "col": 10,
               "line": 75,
               "obj": {

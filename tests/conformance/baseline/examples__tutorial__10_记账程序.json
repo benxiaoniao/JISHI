@@ -65,6 +65,8 @@
                 "col": 13,
                 "func": {
                   "attr": "文件存在",
+                  "attr_col": 9,
+                  "attr_line": 10,
                   "col": 8,
                   "line": 10,
                   "obj": {
@@ -128,6 +130,8 @@
                   "col": 11,
                   "func": {
                     "attr": "写表格",
+                    "attr_col": 8,
+                    "attr_line": 11,
                     "col": 7,
                     "line": 11,
                     "obj": {
@@ -177,6 +181,8 @@
                       "col": 21,
                       "func": {
                         "attr": "今天",
+                        "attr_col": 19,
+                        "attr_line": 15,
                         "col": 18,
                         "line": 15,
                         "obj": {
@@ -225,6 +231,8 @@
               "col": 10,
               "func": {
                 "attr": "追加",
+                "attr_col": 8,
+                "attr_line": 15,
                 "col": 7,
                 "line": 15,
                 "obj": {
@@ -407,6 +415,8 @@
           "col": 13,
           "func": {
             "attr": "读表格",
+            "attr_col": 10,
+            "attr_line": 23,
             "col": 9,
             "line": 23,
             "obj": {
@@ -451,6 +461,8 @@
           "col": 12,
           "func": {
             "attr": "汇总",
+            "attr_col": 10,
+            "attr_line": 24,
             "col": 9,
             "line": 24,
             "obj": {
@@ -572,6 +584,8 @@
           "col": 17,
           "func": {
             "attr": "排序按",
+            "attr_col": 14,
+            "attr_line": 28,
             "col": 13,
             "line": 28,
             "obj": {
@@ -625,6 +639,8 @@
                 "col": 19,
                 "func": {
                   "attr": "挑选",
+                  "attr_col": 17,
+                  "attr_line": 29,
                   "col": 16,
                   "line": 29,
                   "obj": {
@@ -773,6 +789,8 @@
           "col": 14,
           "func": {
             "attr": "数据行",
+            "attr_col": 11,
+            "attr_line": 33,
             "col": 10,
             "line": 33,
             "obj": {
@@ -810,6 +828,8 @@
           "col": 8,
           "func": {
             "attr": "删除文件",
+            "attr_col": 4,
+            "attr_line": 37,
             "col": 3,
             "line": 37,
             "obj": {

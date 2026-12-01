@@ -98,6 +98,8 @@
               "col": 17,
               "func": {
                 "attr": "打开",
+                "attr_col": 15,
+                "attr_line": 27,
                 "col": 14,
                 "line": 27,
                 "obj": {
@@ -165,6 +167,8 @@
               "col": 11,
               "func": {
                 "attr": "建表",
+                "attr_col": 9,
+                "attr_line": 28,
                 "col": 8,
                 "line": 28,
                 "obj": {
@@ -208,6 +212,8 @@
               "col": 12,
               "func": {
                 "attr": "建索引",
+                "attr_col": 9,
+                "attr_line": 29,
                 "col": 8,
                 "line": 29,
                 "obj": {
@@ -323,6 +329,8 @@
                       "col": 61,
                       "func": {
                         "attr": "今天",
+                        "attr_col": 59,
+                        "attr_line": 34,
                         "col": 58,
                         "line": 34,
                         "obj": {
@@ -344,6 +352,8 @@
               "col": 11,
               "func": {
                 "attr": "插入",
+                "attr_col": 9,
+                "attr_line": 34,
                 "col": 8,
                 "line": 34,
                 "obj": {
@@ -395,6 +405,8 @@
                   "col": 15,
                   "func": {
                     "attr": "格式化",
+                    "attr_col": 12,
+                    "attr_line": 35,
                     "col": 11,
                     "line": 35,
                     "obj": {
@@ -482,6 +494,8 @@
               "col": 19,
               "func": {
                 "attr": "查询",
+                "attr_col": 17,
+                "attr_line": 39,
                 "col": 16,
                 "line": 39,
                 "obj": {
@@ -534,6 +548,8 @@
                   "col": 15,
                   "func": {
                     "attr": "格式化",
+                    "attr_col": 12,
+                    "attr_line": 40,
                     "col": 11,
                     "line": 40,
                     "obj": {
@@ -591,6 +607,8 @@
                         "col": 15,
                         "func": {
                           "attr": "左对齐",
+                          "attr_col": 12,
+                          "attr_line": 41,
                           "col": 11,
                           "line": 41,
                           "obj": {
@@ -625,6 +643,8 @@
                         "col": 35,
                         "func": {
                           "attr": "左对齐",
+                          "attr_col": 32,
+                          "attr_line": 41,
                           "col": 31,
                           "line": 41,
                           "obj": {
@@ -661,6 +681,8 @@
                       "col": 18,
                       "func": {
                         "attr": "右对齐",
+                        "attr_col": 15,
+                        "attr_line": 42,
                         "col": 14,
                         "line": 42,
                         "obj": {
@@ -745,6 +767,8 @@
                               "col": 19,
                               "func": {
                                 "attr": "左对齐",
+                                "attr_col": 16,
+                                "attr_line": 44,
                                 "col": 15,
                                 "line": 44,
                                 "obj": {
@@ -790,6 +814,8 @@
                               "col": 42,
                               "func": {
                                 "attr": "左对齐",
+                                "attr_col": 39,
+                                "attr_line": 44,
                                 "col": 38,
                                 "line": 44,
                                 "obj": {
@@ -839,6 +865,8 @@
                                 "col": 30,
                                 "func": {
                                   "attr": "格式化",
+                                  "attr_col": 27,
+                                  "attr_line": 45,
                                   "col": 26,
                                   "line": 45,
                                   "obj": {
@@ -863,6 +891,8 @@
                             "col": 22,
                             "func": {
                               "attr": "右对齐",
+                              "attr_col": 19,
+                              "attr_line": 45,
                               "col": 18,
                               "line": 45,
                               "obj": {
@@ -1003,6 +1033,8 @@
               "col": 18,
               "func": {
                 "attr": "汇总",
+                "attr_col": 16,
+                "attr_line": 52,
                 "col": 15,
                 "line": 52,
                 "obj": {
@@ -1043,6 +1075,8 @@
                     "col": 15,
                     "func": {
                       "attr": "左对齐",
+                      "attr_col": 12,
+                      "attr_line": 53,
                       "col": 11,
                       "line": 53,
                       "obj": {
@@ -1077,6 +1111,8 @@
                     "col": 35,
                     "func": {
                       "attr": "右对齐",
+                      "attr_col": 32,
+                      "attr_line": 53,
                       "col": 31,
                       "line": 53,
                       "obj": {
@@ -1192,6 +1228,8 @@
                         "col": 19,
                         "func": {
                           "attr": "左对齐",
+                          "attr_col": 16,
+                          "attr_line": 57,
                           "col": 15,
                           "line": 57,
                           "obj": {
@@ -1228,6 +1266,8 @@
                             "col": 45,
                             "func": {
                               "attr": "格式化",
+                              "attr_col": 42,
+                              "attr_line": 57,
                               "col": 41,
                               "line": 57,
                               "obj": {
@@ -1252,6 +1292,8 @@
                         "col": 37,
                         "func": {
                           "attr": "右对齐",
+                          "attr_col": 34,
+                          "attr_line": 57,
                           "col": 33,
                           "line": 57,
                           "obj": {
@@ -1354,6 +1396,8 @@
                     "col": 15,
                     "func": {
                       "attr": "左对齐",
+                      "attr_col": 12,
+                      "attr_line": 59,
                       "col": 11,
                       "line": 59,
                       "obj": {
@@ -1390,6 +1434,8 @@
                         "col": 43,
                         "func": {
                           "attr": "格式化",
+                          "attr_col": 40,
+                          "attr_line": 59,
                           "col": 39,
                           "line": 59,
                           "obj": {
@@ -1414,6 +1460,8 @@
                     "col": 35,
                     "func": {
                       "attr": "右对齐",
+                      "attr_col": 32,
+                      "attr_line": 59,
                       "col": 31,
                       "line": 59,
                       "obj": {
@@ -1509,6 +1557,8 @@
               "col": 14,
               "func": {
                 "attr": "查询",
+                "attr_col": 12,
+                "attr_line": 64,
                 "col": 11,
                 "line": 64,
                 "obj": {
@@ -1562,6 +1612,8 @@
               "col": 18,
               "func": {
                 "attr": "参数",
+                "attr_col": 16,
+                "attr_line": 68,
                 "col": 15,
                 "line": 68,
                 "obj": {
@@ -2243,6 +2295,8 @@
                               "col": 23,
                               "func": {
                                 "attr": "格式化",
+                                "attr_col": 20,
+                                "attr_line": 85,
                                 "col": 19,
                                 "line": 85,
                                 "obj": {
@@ -2356,6 +2410,8 @@
                                         "col": 30,
                                         "func": {
                                           "attr": "格式化",
+                                          "attr_col": 27,
+                                          "attr_line": 88,
                                           "col": 26,
                                           "line": 88,
                                           "obj": {
@@ -2548,6 +2604,8 @@
               "col": 11,
               "func": {
                 "attr": "关闭",
+                "attr_col": 9,
+                "attr_line": 93,
                 "col": 8,
                 "line": 93,
                 "obj": {

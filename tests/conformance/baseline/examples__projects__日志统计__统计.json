@@ -37,6 +37,8 @@
               "col": 15,
               "func": {
                 "attr": "拆分",
+                "attr_col": 13,
+                "attr_line": 8,
                 "col": 12,
                 "line": 8,
                 "obj": {
@@ -297,6 +299,8 @@
                       "col": 24,
                       "func": {
                         "attr": "去空白",
+                        "attr_col": 21,
+                        "attr_line": 19,
                         "col": 20,
                         "line": 19,
                         "obj": {
@@ -411,6 +415,8 @@
                                       "col": 26,
                                       "func": {
                                         "attr": "追加",
+                                        "attr_col": 24,
+                                        "attr_line": 23,
                                         "col": 23,
                                         "line": 23,
                                         "obj": {
@@ -743,6 +749,8 @@
                             "col": 9,
                             "func": {
                               "attr": "计数",
+                              "attr_col": 7,
+                              "attr_line": 1,
                               "col": 6,
                               "line": 1,
                               "obj": {
@@ -888,6 +896,8 @@
               "col": 18,
               "func": {
                 "attr": "计数",
+                "attr_col": 16,
+                "attr_line": 39,
                 "col": 15,
                 "line": 39,
                 "obj": {
@@ -1078,6 +1088,8 @@
               "col": 23,
               "func": {
                 "attr": "按值排序",
+                "attr_col": 19,
+                "attr_line": 41,
                 "col": 18,
                 "line": 41,
                 "obj": {
@@ -1193,6 +1205,8 @@
                   "col": 26,
                   "func": {
                     "attr": "计数",
+                    "attr_col": 24,
+                    "attr_line": 47,
                     "col": 23,
                     "line": 47,
                     "obj": {
@@ -1211,6 +1225,8 @@
               "col": 20,
               "func": {
                 "attr": "按值排序",
+                "attr_col": 16,
+                "attr_line": 47,
                 "col": 15,
                 "line": 47,
                 "obj": {
@@ -1407,6 +1423,8 @@
               "col": 21,
               "func": {
                 "attr": "取前",
+                "attr_col": 19,
+                "attr_line": 49,
                 "col": 18,
                 "line": 49,
                 "obj": {
@@ -1856,6 +1874,8 @@
                             "args": [
                               {
                                 "attr": "消息",
+                                "attr_col": 3,
+                                "attr_line": 1,
                                 "col": 2,
                                 "line": 1,
                                 "obj": {

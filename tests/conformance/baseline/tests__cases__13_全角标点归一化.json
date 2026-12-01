@@ -277,6 +277,8 @@
           "col": 15,
           "func": {
             "attr": "大写",
+            "attr_col": 13,
+            "attr_line": 13,
             "col": 12,
             "line": 13,
             "obj": {

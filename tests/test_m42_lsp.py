@@ -673,3 +673,48 @@ def test_跨文件引用_同文件仍在(tmp_path):
     })
     同文件 = [r for r in 出 if r["uri"] == uri]
     assert len(同文件) >= 3, f"同文件的引用少了：{[(r['range']['start']) for r in 出]}"
+
+
+def test_成员名也能查引用(tmp_path):
+    """🔴 M246：`工具.加倍(3)` 里那个 `加倍` **也**要能查到。
+
+    以前它只是 `Attr.attr` 里的**一个字符串**（整条表达式的位置点在 `.` 上，
+    `加倍` 自己没有位置）⇒ 「查找引用」一条都给不出来。而真实项目里模块函数
+    几乎都是这么调的 —— 等于废了一半。现在 parser 给 `attr` 记了位置
+    （`attr_line`/`attr_col`），`_name_refs` 据此返回。
+
+    ⚠️ 合成的 `自身.字段`（`attr_line is None`）**不算** —— 源码里没那个字。
+    """
+    (tmp_path / "工具.jsh").write_text('函数 加倍(x)：\n    返回 x * 2\n', encoding="utf-8")
+    (tmp_path / "主.jsh").write_text(
+        '导入 工具\n打印(工具.加倍(3))\n令 果 = 工具.加倍(5)\n', encoding="utf-8")
+    srv = _server(root=tmp_path)
+    uri = "file:///" + str(tmp_path / "主.jsh").replace("\\", "/")
+    text = (tmp_path / "主.jsh").read_text(encoding="utf-8")
+    srv.docs[uri] = {"text": text, "version": 1}
+    from oracle.jishi.lsp import _collect_symbols  # noqa: PLC0415
+    from oracle.jishi.parser import parse_source  # noqa: PLC0415
+    srv.programs[uri] = parse_source(text, "主.jsh")
+    srv.symbols[uri] = _collect_symbols(srv.programs[uri])
+
+    出 = srv.on_references({
+        "textDocument": {"uri": uri},
+        "position": {"line": 1, "character": 6},     # `工具.加倍(3)` 的 `加倍`
+        "context": {"includeDeclaration": True},
+    })
+    同文件 = sorted((r["range"]["start"]["line"], r["range"]["start"]["character"])
+                   for r in 出 if r["uri"] == uri)
+    assert (1, 6) in 同文件 and (2, 9) in 同文件, f"成员名的引用没抓到：{同文件}"
+
+
+def test_合成成员不算引用():
+    """`自身.字段` 是语法糖合成的（parser 没记位置）⇒ 不该被当引用返回。"""
+    srv = _server()
+    源 = "类 甲：\n    函数 初始化(自身, 值)：\n        自身.值 = 值\n"
+    _open(srv, 源)
+    出 = srv.on_references({"textDocument": {"uri": URI},
+                            "position": {"line": 2, "character": 8},
+                            "context": {"includeDeclaration": True}})
+    assert 出 == [] or all(r["range"]["start"]["line"] >= 0 for r in 出)
+    # 「值」在 `自身.值 = 值` 里出现两次：成员名（合成，不返回）+ 右边那个 Name（返回）
+    assert len(出 or []) <= 1, f"合成的成员名被当引用了：{出}"

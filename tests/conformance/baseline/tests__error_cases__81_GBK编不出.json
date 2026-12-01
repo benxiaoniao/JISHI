@@ -26,6 +26,8 @@
               "col": 12,
               "func": {
                 "attr": "文本GBK",
+                "attr_col": 7,
+                "attr_line": 7,
                 "col": 6,
                 "line": 7,
                 "obj": {
