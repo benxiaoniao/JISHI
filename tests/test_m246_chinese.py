@@ -11,13 +11,16 @@
 
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _跑(源码: str):
-    目 = Path("/tmp") / f"tzh_{__import__('os').getpid()}.jsh"
+    # ⚠️ **不能用 `Path("/tmp")`** —— Windows 上它会被解释成 `\\tmp\\`（不存在），
+    #    于是判据在 ubuntu/macOS 绿、Windows 上 `FileNotFoundError`（CI 抓到的）。
+    目 = Path(tempfile.gettempdir()) / f"tzh_{__import__('os').getpid()}.jsh"
     目.write_text(源码, encoding="utf-8", newline="\n")
     try:
         return subprocess.run([sys.executable, "-m", "oracle.jishi.cli", str(目)],
