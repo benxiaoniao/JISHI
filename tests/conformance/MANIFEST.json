@@ -50,7 +50,9 @@
     "LIST_APPEND",
     "BUILD_SLICE",
     "METHOD_CALL",
-    "NEW_CELL"
+    "NEW_CELL",
+    "BIN_FF",
+    "BIN_FC"
   ],
   "格式版本": 4,
   "生成环境": {

@@ -57,6 +57,8 @@ enum {
     JS_OP_BUILD_SLICE = 48,
     JS_OP_METHOD_CALL = 49,
     JS_OP_NEW_CELL = 50,
+    JS_OP_BIN_FF = 51,
+    JS_OP_BIN_FC = 52,
 };
 
 enum {

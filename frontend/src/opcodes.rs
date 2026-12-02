@@ -66,9 +66,12 @@ pub const BUILD_SLICE: i64 = 48;
 /// **M231（块级作用域）**：把单元表第 a 格换成新单元（循环体每轮开头）。
 pub const NEW_CELL: i64 = 50;
 pub const METHOD_CALL: i64 = 49;
+// M247（P1 超指令）：`LOAD_FAST+LOAD_FAST+BIN_OP` / `LOAD_FAST+LOAD_CONST+BIN_OP` 合一
+pub const BIN_FF: i64 = 51;
+pub const BIN_FC: i64 = 52;
 
 /// 指令号 → 名字（按号排序，与 `opcodes.OP_NAMES` 同序同内容）。
-pub const OP_NAMES: [&str; 51] = [
+pub const OP_NAMES: [&str; 53] = [
     "HALT",
     "LOAD_CONST",
     "LOAD_GLOBAL",
@@ -123,6 +126,11 @@ pub const OP_NAMES: [&str; 51] = [
     // `opcode_names`，两个前端产出的 JSON 才算逐字节相同（`test_m62` 盯着）。
     "METHOD_CALL",
     "NEW_CELL",
+    // M247：51 / 52 —— 与 Python 侧 `OP_NAMES` 逐位对齐（`opcode_names` 原样写进
+    // 字节码 JSON，两个前端要逐字节相同）。**默认不产出**（开关 `启用超指令`），
+    // 但名字表必须占位，否则两边的 `opcode_names` 长度就不一样了。
+    "BIN_FF",
+    "BIN_FC",
 ];
 
 // ---------------------------------------------------------------------------

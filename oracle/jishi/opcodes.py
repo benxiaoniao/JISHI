@@ -117,6 +117,18 @@ class Op:
     #: 闭包仍握着旧单元（值留在里面），互不干扰。
     #: 只有**被闭包捕获的**变量才发这条（没被捕获的在槽位里每轮覆盖，本来就对）。
     NEW_CELL = 50
+    #: **M247（P1 超指令）**：`LOAD_FAST a + LOAD_FAST b + BIN_OP c` 合成一条。
+    #:
+    #: 循环体里最常见的形状 —— `甲 = 甲 + i` 就是三条变一条，派发次数砍掉 2/3。
+    #: 栈效果与那三条**完全等价**（压一个结果）。
+    #:
+    #: 🔴 **兼容策略**（M247 / D136）：**不需要「字节码格式版本」** ——
+    #: `Op` 显式赋号（只增不改）+ `cache.py` 的键已含基石版本与 `FORMAT` +
+    #: 两个前端本就产同一份（conformance 的 `bytecode.checksum` 逐字盯着）。
+    BIN_FF = 51
+    #: **M247**：`LOAD_FAST a + LOAD_CONST b + BIN_OP c` 合成一条。
+    #: 📌 这个形状（`x + 1` / `s * 2`）**比 `BIN_FF` 常见得多，才是收益主力**。
+    BIN_FC = 52
 
 
 #: 指令号 → 名字（按号排序，C 头生成依赖此顺序）
@@ -141,6 +153,8 @@ OP_ARITY = {
     Op.STORE_DEREF: 1,
     Op.LOAD_CELL: 1,
     Op.NEW_CELL: 1,
+    Op.BIN_FF: 3,      # M247：a=局部槽1 b=局部槽2 c=二元运算
+    Op.BIN_FC: 3,      # M247：a=局部槽 b=常量下标 c=二元运算
     Op.POP_TOP: 0,
     Op.DUP_TOP: 0,
     Op.ROT_TWO: 0,

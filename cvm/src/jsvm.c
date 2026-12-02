@@ -1549,6 +1549,76 @@ static int run_loop(JsVm *vm) {
                 break;
             }
 
+            /* M247：`LOAD_FAST a + LOAD_FAST b + BIN_OP c` 合一。
+             * 语义与「三条分开」逐字相同 —— 包括两个操作数的未绑定检查。
+             * 🔴 `binop_fast` 有**三种**返回：1 = 算好了、0 = 回落宿主、
+             *    **-1 = 已经报过错（除零）**。漏掉 -1 那条就是「算错还不报错」
+             *    —— `值 / 0` 曾经因此得出 1（`out` 未初始化就被压栈）。 */
+            case JS_OP_BIN_FF: {
+                JVal l = f->locals[a], r = f->locals[b], out;
+                if (l.tag == JS_TAG_UNSET) {
+                    SAVE_IP();
+                    HC(vm, raise_unbound_local)(f->code_idx, (int)a, line, col);
+                    goto dispatch_err;
+                }
+                if (r.tag == JS_TAG_UNSET) {
+                    SAVE_IP();
+                    HC(vm, raise_unbound_local)(f->code_idx, (int)b, line, col);
+                    goto dispatch_err;
+                }
+                /* 🔴 **引用计数**：`BIN_OP` 的两个操作数是从栈 pop 来的（自带引用），
+                 * 用完 release 正好抵消。这里借的是**局部槽**里的值 —— 共享的，
+                 * 得先 retain 再 release，净零。 */
+                retain_val(vm, l); retain_val(vm, r);
+                {
+                    int fast = binop_fast(c, l, r, &out, vm, line, col);
+                    if (fast < 0) {
+                        release_val(vm, l); release_val(vm, r);
+                        goto dispatch_err;
+                    }
+                    if (fast == 0) {
+                        SAVE_IP();
+                        if (HC(vm, binop)(c, &l, &r, &out, line, col) != 0) {
+                            release_val(vm, l); release_val(vm, r);
+                            goto dispatch_err;
+                        }
+                    }
+                }
+                release_val(vm, l); release_val(vm, r);
+                PUSH(vm, out);
+                break;
+            }
+
+            /* M247：`LOAD_FAST a + LOAD_CONST b + BIN_OP c` 合一。 */
+            case JS_OP_BIN_FC: {
+                JVal l = f->locals[a], r, out;
+                if (l.tag == JS_TAG_UNSET) {
+                    SAVE_IP();
+                    HC(vm, raise_unbound_local)(f->code_idx, (int)a, line, col);
+                    goto dispatch_err;
+                }
+                r = vm->consts[f->consts_base + b];
+                /* 引用计数同上：局部槽与常量表都是共享的，retain 一份再 release。 */
+                retain_val(vm, l); retain_val(vm, r);
+                {
+                    int fast = binop_fast(c, l, r, &out, vm, line, col);
+                    if (fast < 0) {
+                        release_val(vm, l); release_val(vm, r);
+                        goto dispatch_err;
+                    }
+                    if (fast == 0) {
+                        SAVE_IP();
+                        if (HC(vm, binop)(c, &l, &r, &out, line, col) != 0) {
+                            release_val(vm, l); release_val(vm, r);
+                            goto dispatch_err;
+                        }
+                    }
+                }
+                release_val(vm, l); release_val(vm, r);
+                PUSH(vm, out);
+                break;
+            }
+
             case JS_OP_UNARY_OP: {
                 JVal v = POP(vm), out;
                 int done = 0;

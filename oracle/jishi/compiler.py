@@ -1496,7 +1496,92 @@ def compile_program(program: A.Program, filename: str = "<输入>",
     emit.compile_body(program.body)
     emit.emit(O.Op.HALT, None)
     cmod.main = 0
+    # 🔴 **M247（P1 超指令）**：最后一步做**窥孔融合**。
+    # 编译完全部 code 之后才做 —— 那时跳转目标都已 patch 好，只需一次重映射。
+    if 启用超指令:
+        _融合超指令(cmod)
     return cmod
+
+
+#: **M247 超指令总开关**（默认关）。
+#:
+#: 🔴 为什么默认关：**JIT 认的是指令白名单**（`jit.rs` 的 `认循环` / `认函数` /
+#: `可内联` 三处，末尾都是 `_ => Err("JIT 不认识的指令")`）。`BIN_FF`/`BIN_FC`
+#: 一进字节码，那几个循环就不再被 JIT 编译 —— 性能**反而退**（`test_m180` 三条红）。
+#:
+#: ⇒ 打开它需要**同时**做完：
+#:   ① JIT 的三处识别都认这两条（等价展开成 `LOAD_x + LOAD_x + BIN_OP`）；
+#:   ② `bench/` 实测确认净收益（只做 `BIN_FF` 时实测 0~4.3%，做 `BIN_FC` 才有意义）。
+#: 这两件是 **M248（P2 JIT 扩覆盖）** 之后的事 —— 见 D136。
+#:
+#: ⚠️ C VM 上那个 bug **已经修好**了（`binop_fast` 返回 `-1` 表示「已报过错」，
+#: 原来漏判这一支，`out` 未初始化就压栈 ⇒ `值 / 0` 得出 1）。修好之后
+#: `check_engines` 190 语料 0 失败，所以开关打开时 C 是可信的。
+启用超指令 = False
+
+
+#: 字段是「代码下标」的指令 —— 融合后要按映射表改。
+#: ⚠️ **漏一个就跳错地方**，而且这种错是**静默的**（跑到别处、或者干脆不跳）。
+_跳转字段 = {
+    O.Op.JUMP: ("a",),
+    O.Op.POP_JUMP_IF_FALSE: ("a",),
+    O.Op.POP_JUMP_IF_TRUE: ("a",),
+    O.Op.JUMP_IF_FALSE_OR_POP: ("a",),
+    O.Op.FOR_ITER: ("a",),
+    O.Op.LOOP_SETUP: ("a",),
+    O.Op.SETUP_LOOP: ("a", "b"),
+    O.Op.SETUP_TRY: ("a", "b"),
+}
+
+
+def _融合超指令(cmod: O.CompiledModule) -> None:
+    """同一行上的 `LOAD_FAST+LOAD_FAST+BIN_OP` / `LOAD_FAST+LOAD_CONST+BIN_OP` 各合一。
+
+    栈效果完全等价：三条压 2 弹 1 → 一条压 1。
+
+    🔴 **跳转必须重映射**：融合让指令**变少**，而跳转目标是**绝对下标**。
+    不做这一步的症状特别难查 —— 程序不报错，只是**跳到了错的地方**。
+
+    ⚠️ 只融合**同一行**的三连：跨行会让报错行号变粗。
+    """
+    for code in cmod.codes:
+        old = code.instrs
+        if len(old) < 3:
+            continue
+        新: list[O.Instr] = []
+        映: list[int] = [0] * len(old)
+        i = 0
+        while i < len(old):
+            if i + 2 < len(old):
+                a, b, c = old[i], old[i + 1], old[i + 2]
+                if (c.op == O.Op.BIN_OP and a.op == O.Op.LOAD_FAST
+                        and a.line == b.line == c.line):
+                    双局 = b.op == O.Op.LOAD_FAST
+                    局常 = b.op == O.Op.LOAD_CONST
+                    if 双局 or 局常:
+                        映[i] = 映[i + 1] = 映[i + 2] = len(新)
+                        新.append(O.Instr(
+                            O.Op.BIN_FF if 双局 else O.Op.BIN_FC,
+                            a.a, b.a, c.a, c.line, c.col))
+                        i += 3
+                        continue
+            映[i] = len(新)
+            新.append(old[i])
+            i += 1
+        if len(新) == len(old):
+            continue
+
+        def _映(x: int) -> int:
+            if x < 0:
+                return x                    # -1 是「没有」，别动
+            if x >= len(old):
+                return len(新)              # 指向代码末尾（`循环` 的跳出目标）
+            return 映[x]
+
+        for ins in 新:
+            for f in _跳转字段.get(ins.op, ()):
+                setattr(ins, f, _映(getattr(ins, f)))
+        code.instrs = 新
 
 
 def _rust_core():

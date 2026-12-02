@@ -2170,5 +2170,79 @@ fn compile_expanded(expanded: &Node, filename: &str, fuse_method_call: bool) -> 
     let done = std::mem::take(&mut em.code);
     em.m.codes[0] = done;
     em.m.main = 0;
+    // 🔴 **M247（P1 超指令）**：与 Python 侧 `compiler.py::_融合超指令` **同口径**。
+    // conformance 的 `bytecode.checksum` 逐字比两个前端的产物 —— 只在一侧融合
+    // 就是 49 条语料红（实测）。
+    // ⚠️ M247 超指令**默认关**（开关见 `oracle/jishi/compiler.py::启用超指令`）：
+    // JIT 的指令白名单还不认 `BIN_FF`/`BIN_FC`，开了会让那几个循环不再被 JIT 编译。
+    if 启用超指令 {
+        融合超指令(&mut em.m);
+    }
     em.m
+}
+
+/// 与 `compiler.py::启用超指令` **同值**（conformance 的 `bytecode.checksum` 逐字比）。
+const 启用超指令: bool = false;
+
+/// 字段是「代码下标」的指令 —— 融合后要按映射表改。
+/// ⚠️ 与 `compiler.py::_跳转字段` **必须一一对应**，漏一个就跳错地方（静默）。
+fn 跳转字段(op: i64) -> &'static [usize] {
+    match op {
+        op::JUMP | op::POP_JUMP_IF_FALSE | op::POP_JUMP_IF_TRUE
+        | op::JUMP_IF_FALSE_OR_POP | op::FOR_ITER | op::LOOP_SETUP => &[0],
+        op::SETUP_LOOP | op::SETUP_TRY => &[0, 1],
+        _ => &[],
+    }
+}
+
+/// 窥孔融合：同一行上 `LOAD_FAST+LOAD_FAST+BIN_OP` / `LOAD_FAST+LOAD_CONST+BIN_OP` 各合一。
+///
+/// 🔴 **跳转必须重映射**：融合让指令变少，而跳转目标是**绝对下标**。
+/// 不做这一步的症状是「程序不报错、只是跳到错的地方」。
+fn 融合超指令(m: &mut Module) {
+    for code in m.codes.iter_mut() {
+        let old = std::mem::take(&mut code.instrs);
+        if old.len() < 3 { code.instrs = old; continue; }
+        let mut 新: Vec<Instr> = Vec::with_capacity(old.len());
+        let mut 映: Vec<usize> = vec![0; old.len()];
+        let mut i = 0usize;
+        while i < old.len() {
+            if i + 2 < old.len() {
+                let (a, b, c) = (&old[i], &old[i + 1], &old[i + 2]);
+                if c.op == op::BIN_OP && a.op == op::LOAD_FAST
+                    && a.line == b.line && b.line == c.line
+                {
+                    let 双局 = b.op == op::LOAD_FAST;
+                    let 局常 = b.op == op::LOAD_CONST;
+                    if 双局 || 局常 {
+                        映[i] = 新.len(); 映[i + 1] = 新.len(); 映[i + 2] = 新.len();
+                        新.push(Instr {
+                            op: if 双局 { op::BIN_FF } else { op::BIN_FC },
+                            a: a.a, b: b.a, c: c.a,
+                            line: c.line, col: c.col, stmt_line: c.stmt_line,
+                        });
+                        i += 3;
+                        continue;
+                    }
+                }
+            }
+            映[i] = 新.len();
+            新.push(old[i].clone());
+            i += 1;
+        }
+        if 新.len() == old.len() { code.instrs = old; continue; }
+        let 尾 = 新.len();
+        let oldlen = old.len();
+        let f = |x: i64| -> i64 {
+            if x < 0 { return x; }
+            if x as usize >= oldlen { return 尾 as i64; }
+            映[x as usize] as i64
+        };
+        for ins in 新.iter_mut() {
+            for &idx in 跳转字段(ins.op) {
+                if idx == 0 { ins.a = f(ins.a); } else { ins.b = f(ins.b); }
+            }
+        }
+        code.instrs = 新;
+    }
 }

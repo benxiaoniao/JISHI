@@ -489,6 +489,32 @@ class VM:
                         stack.append(R.apply_binop(
                             BINOP_TO_SYMBOL[ins.a], l, r,
                             line=ins.line, col=ins.col, filename=filename))
+                    elif op == Op.BIN_FF or op == Op.BIN_FC:
+                        # M247：超指令。`a` 是局部槽；`b` 是局部槽（FF）或常量下标（FC）；
+                        # `c` 是二元运算。
+                        # ⚠️ 局部槽要**未绑定检查** —— 语义必须与分开的三条逐字相同。
+                        l = frame_locals[ins.a]
+                        if l is _UNSET:
+                            frame.ip = ip
+                            raise self._unbound(
+                                local_names[ins.a]
+                                if ins.a < len(local_names) else f"${ins.a}",
+                                ins.line, ins.col,
+                                hint=code.local_hints.get(ins.a))
+                        if op == Op.BIN_FF:
+                            r = frame_locals[ins.b]
+                            if r is _UNSET:
+                                frame.ip = ip
+                                raise self._unbound(
+                                    local_names[ins.b]
+                                    if ins.b < len(local_names) else f"${ins.b}",
+                                    ins.line, ins.col,
+                                    hint=code.local_hints.get(ins.b))
+                        else:
+                            r = consts[cbase + ins.b]
+                        stack.append(R.apply_binop(
+                            BINOP_TO_SYMBOL[ins.c], l, r,
+                            line=ins.line, col=ins.col, filename=filename))
                     elif op == Op.COMPARE:
                         r = stack.pop()
                         l = stack.pop()

@@ -1684,6 +1684,9 @@ pub(crate) mod op {
     pub const BUILD_SLICE: i64 = 48;
     /// **M231（块级作用域）**：把单元表第 a 格换成新单元（循环体每轮开头）。
     pub const NEW_CELL: i64 = 50;
+    // M247（P1 超指令）：`LOAD_FAST+LOAD_FAST+BIN_OP` / `LOAD_FAST+LOAD_CONST+BIN_OP` 合一
+    pub const BIN_FF: i64 = 51;
+    pub const BIN_FC: i64 = 52;
     pub const HALT: i64 = 0;
     pub const ROT_THREE: i64 = 12;
     pub const UNARY_OP: i64 = 14;
@@ -3191,6 +3194,27 @@ impl VM {
         }
     }
 
+    /// 读一个局部槽 —— **带未绑定检查**（M247 抽出来的）。
+    ///
+    /// 🔴 为什么抽出来：超指令要一次读两个局部槽，而「用了没赋值的变量」这条
+    /// 检查的**文案、类型、提示语**三段都不能走样 —— 复制两遍迟早改一处忘另一处。
+    /// 语义与 `LOAD_FAST` 完全相同。
+    fn read_local(&self, fi: usize, slot: u32) -> Result<Val, JishiError> {
+        let f = &self.frames[fi];
+        let s = slot as usize;
+        if !f.locals_set.get(s).copied().unwrap_or(false) {
+            let code = &self.module.codes[f.code_idx];
+            let name = code.local_names.get(s)
+                .cloned().unwrap_or_else(|| format!("?局部{s}"));
+            let hint = code.local_hints.iter()
+                .find(|(k, _)| *k == s as i64)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| unbound_hint(&name));
+            return Err(err_with_hint(T_NAME, unbound_msg(&name), hint));
+        }
+        Ok(f.locals[s].clone())
+    }
+
     fn execute_frame(&mut self, start_fi: usize) -> Result<Flow, JishiError> {
         // 🔴 M163：**函数调用不再返回这个函数**。
         //
@@ -3410,6 +3434,25 @@ impl VM {
                     let r = self.stack.pop().unwrap_or(Val::None_);
                     let l = self.stack.pop().unwrap_or(Val::None_);
                     let out = binop(ins.a, l, r)?;
+                    self.stack.push(out);
+                }
+                op::BIN_FF => {
+                    // M247：`LOAD_FAST a + LOAD_FAST b + BIN_OP c` 合一。
+                    // 两个操作数的未绑定检查都要做 —— 与分开的三条逐字相同。
+                    let l = self.read_local(fi, ins.a as u32)?;
+                    let r = self.read_local(fi, ins.b as u32)?;
+                    let out = binop(ins.c, l, r)?;
+                    self.stack.push(out);
+                }
+                op::BIN_FC => {
+                    // M247：`LOAD_FAST a + LOAD_CONST b + BIN_OP c` 合一。
+                    let l = self.read_local(fi, ins.a as u32)?;
+                    let r = match self.module.consts.get(cbase + ins.b as usize) {
+                        Some(v) => v.clone(),
+                        None => return Err(err(T_NAME, format!(
+                            "字节码里的常量下标越界（{}）", ins.b))),
+                    };
+                    let out = binop(ins.c, l, r)?;
                     self.stack.push(out);
                 }
                 op::COMPARE => {
