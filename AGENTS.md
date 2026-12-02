@@ -99,6 +99,22 @@
 
 ## 1. 硬约束（违反会坏事，必须遵守）
 
+0. 🔴 **新增一个标准库模块的「固定成本」有 8 处**（M246 一天之内漏了 3 次才凑齐，记这里）：
+
+   | # | 位置 | 漏了会怎样 |
+   |---|---|---|
+   | 1 | `oracle/jishi/stdlib-jishi/<名>.jsh`（实现本身） | —— |
+   | 2 | `tools/gen_signature_cache.py` → `oracle/jishi/data/stdlib_sigs.json` | `_stdlib_api()` 先查这张表，**不重生成改动就不生效** |
+   | 3 | `tools/gen_stdlib_sigs.py` → **`rust/src/stdlib_sigs.rs`** | Rust 的 `--dump-stdlib` 少报一个模块（`test_m51`） |
+   | 4 | `tools/gen_langdata_rs.py` → `rust/src/langdata.rs` | 两宿主的语言卡不一致 |
+   | 5 | `rust/build.rs` 的 `let 模块们 = [...]`（**只有 `.jsh`、没有原生实现**的才要） | 宿主上 `导入 X` 直接报「没有找到标准库模块」 |
+   | 6 | TextMate 高亮 `editors/vscode-jishi/syntaxes/jishi.tmLanguage.json` 的模块正则 | `中文.` 不高亮（`test_m43`） |
+   | 7 | 写死的清单：`test_m90`（模块 + **函数总数**）、`test_m169`（库层集）、`test_m52`（`jishilib.names()`）、`test_m212`（函数总数） | 那几条判据红 |
+   | 8 | `tools/conformance.py freeze`（新的 `<名>.json` 基线） | `test_m57` 报 `FileNotFoundError` |
+
+   ⚠️ 顺序：**先改实现 → 跑三个生成器 → 再 `cargo build`**（`stdlib_sigs.rs` 变了不重编，
+   Rust 侧就是旧的）。三个生成器是**三个不同的文件**，别只跑一个。
+
 1. **两条设计核心优先**（见 §0.5）：遵循中文语法习惯、发挥中文优点；
    便于被大模型调用。取舍有疑问时回到这一条。
 2. 🔴 **执行器语义必须一致**（**0.3.7 起是四个**，不再三个）：
