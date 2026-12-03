@@ -2765,10 +2765,11 @@ impl VM {
         }
         // — 闸 1：实参 —
         let 形参个数 = self.module.codes.get(f.code_idx)?.params.len();
-        if 实参.len() != 形参个数 || 形参个数 == 0 || 形参个数 > 3 {
+        // M248：3 → 8（参数走数组指针，个数不再受寄存器限制）
+        if 实参.len() != 形参个数 || 形参个数 == 0 || 形参个数 > 8 {
             return None;
         }
-        let mut 值 = [0i64; 3];
+        let mut 值 = [0i64; 8];
         for (i, v) in 实参.iter().enumerate() {
             match v {
                 Val::Int(x) if x.get() >= i64::MIN as i128 && x.get() <= i64::MAX as i128 => {
