@@ -52,7 +52,9 @@
     "METHOD_CALL",
     "NEW_CELL",
     "BIN_FF",
-    "BIN_FC"
+    "BIN_FC",
+    "BIN_GG",
+    "BIN_GC"
   ],
   "格式版本": 4,
   "生成环境": {
@@ -75,7 +77,7 @@
     },
     {
       "id": "examples__02_成绩统计",
-      "产物哈希": "sha256:7eb717b09dbc01ce",
+      "产物哈希": "sha256:422808214758bcee",
       "内容哈希": "sha256:c13f8ebddf3e5a12",
       "类别": "examples",
       "路径": "examples/02_成绩统计.jsh"
@@ -180,7 +182,7 @@
     },
     {
       "id": "examples__tutorial__02_计算器",
-      "产物哈希": "sha256:0e49bd00c7c17bb9",
+      "产物哈希": "sha256:2b2de830f63b8c1e",
       "内容哈希": "sha256:2466998cf4887343",
       "类别": "examples",
       "路径": "examples/tutorial/02_计算器.jsh"
@@ -201,7 +203,7 @@
     },
     {
       "id": "examples__tutorial__05_九九乘法表",
-      "产物哈希": "sha256:baf6897d29c77975",
+      "产物哈希": "sha256:0821f55358c97012",
       "内容哈希": "sha256:87fcc5c063ae2a28",
       "类别": "examples",
       "路径": "examples/tutorial/05_九九乘法表.jsh"
@@ -243,14 +245,14 @@
     },
     {
       "id": "examples__tutorial__11_记账数据库",
-      "产物哈希": "sha256:38b49a66cbbe5e52",
+      "产物哈希": "sha256:9a6765278849dd4f",
       "内容哈希": "sha256:62c7825de2816819",
       "类别": "examples",
       "路径": "examples/tutorial/11_记账数据库.jsh"
     },
     {
       "id": "examples__tutorial__12_成绩单Excel",
-      "产物哈希": "sha256:b170716e86bc2d18",
+      "产物哈希": "sha256:08189fe53a0c37c2",
       "内容哈希": "sha256:42616d66cabb97ce",
       "类别": "examples",
       "路径": "examples/tutorial/12_成绩单Excel.jsh"
@@ -411,7 +413,7 @@
     },
     {
       "id": "tests__cases__01_算术",
-      "产物哈希": "sha256:ee6afb629431c35e",
+      "产物哈希": "sha256:a218bdfbd279ad57",
       "内容哈希": "sha256:1c5afb87ebdff0c1",
       "类别": "lang",
       "路径": "tests/cases/01_算术.jsh"
@@ -425,7 +427,7 @@
     },
     {
       "id": "tests__cases__03_循环",
-      "产物哈希": "sha256:f10d638ef30448f8",
+      "产物哈希": "sha256:655ddf610cfb2239",
       "内容哈希": "sha256:1931347e01ef6d29",
       "类别": "lang",
       "路径": "tests/cases/03_循环.jsh"
@@ -474,7 +476,7 @@
     },
     {
       "id": "tests__cases__10_复合赋值与逻辑",
-      "产物哈希": "sha256:6b1d622b04cefa32",
+      "产物哈希": "sha256:11b8843b0c67dcf5",
       "内容哈希": "sha256:566b48896a11ebae",
       "类别": "lang",
       "路径": "tests/cases/10_复合赋值与逻辑.jsh"
@@ -488,7 +490,7 @@
     },
     {
       "id": "tests__cases__12_多行注释",
-      "产物哈希": "sha256:f0af9b29445fb52d",
+      "产物哈希": "sha256:53f857cd7f65d2bf",
       "内容哈希": "sha256:31d983d0a7e2585a",
       "类别": "lang",
       "路径": "tests/cases/12_多行注释.jsh"
@@ -516,7 +518,7 @@
     },
     {
       "id": "tests__cases__16_插值字符串边界",
-      "产物哈希": "sha256:f2d52830e7926fef",
+      "产物哈希": "sha256:74b3829e58335c3a",
       "内容哈希": "sha256:c9eb4424d8eb06bd",
       "类别": "lang",
       "路径": "tests/cases/16_插值字符串边界.jsh"
@@ -537,14 +539,14 @@
     },
     {
       "id": "tests__cases__19_整数比较",
-      "产物哈希": "sha256:2e341a2c62b67ded",
+      "产物哈希": "sha256:6852bcb095d12c00",
       "内容哈希": "sha256:4f8b338b671e6321",
       "类别": "lang",
       "路径": "tests/cases/19_整数比较.jsh"
     },
     {
       "id": "tests__cases__20_函数帧复用",
-      "产物哈希": "sha256:7c9a4931a61de723",
+      "产物哈希": "sha256:b574b8d2421e96d1",
       "内容哈希": "sha256:872b38dda3c5dc2f",
       "类别": "lang",
       "路径": "tests/cases/20_函数帧复用.jsh"
@@ -558,7 +560,7 @@
     },
     {
       "id": "tests__cases__22_控制流",
-      "产物哈希": "sha256:02770a3c154d8f92",
+      "产物哈希": "sha256:0f35a4cf7eb6f33c",
       "内容哈希": "sha256:94fe6acb1dc41c15",
       "类别": "lang",
       "路径": "tests/cases/22_控制流.jsh"
@@ -586,7 +588,7 @@
     },
     {
       "id": "tests__cases__26_遍历中改列表",
-      "产物哈希": "sha256:d99b33166bbcee2c",
+      "产物哈希": "sha256:78af62e1a22ad289",
       "内容哈希": "sha256:1a1a3d9f10bc0b70",
       "类别": "lang",
       "路径": "tests/cases/26_遍历中改列表.jsh"
@@ -635,7 +637,7 @@
     },
     {
       "id": "tests__cases__32_标准库_M113",
-      "产物哈希": "sha256:bb8f1cf3bf002a07",
+      "产物哈希": "sha256:f7620da0935a6807",
       "内容哈希": "sha256:89dedf32cee56818",
       "类别": "lang",
       "路径": "tests/cases/32_标准库_M113.jsh"
@@ -698,14 +700,14 @@
     },
     {
       "id": "tests__cases__41_标准库_M123",
-      "产物哈希": "sha256:348d0bfc3047a7e3",
+      "产物哈希": "sha256:e179d6ebc0811b09",
       "内容哈希": "sha256:428f848ec7e46e7a",
       "类别": "lang",
       "路径": "tests/cases/41_标准库_M123.jsh"
     },
     {
       "id": "tests__cases__42_标准库_M124",
-      "产物哈希": "sha256:d3665af89f0c600d",
+      "产物哈希": "sha256:ebf9dfaa7c315984",
       "内容哈希": "sha256:bfde034e8b8eb4a9",
       "类别": "lang",
       "路径": "tests/cases/42_标准库_M124.jsh"
@@ -789,7 +791,7 @@
     },
     {
       "id": "tests__cases__54_文本表示边界",
-      "产物哈希": "sha256:32261bf7de474a19",
+      "产物哈希": "sha256:58f051b4ec3b46ef",
       "内容哈希": "sha256:72aae4e7f3be1bb9",
       "类别": "lang",
       "路径": "tests/cases/54_文本表示边界.jsh"
@@ -810,7 +812,7 @@
     },
     {
       "id": "tests__cases__57_闭包捕获循环变量",
-      "产物哈希": "sha256:642e9267ac99d600",
+      "产物哈希": "sha256:cf5d8675093f0e50",
       "内容哈希": "sha256:5e994101a9e2dc44",
       "类别": "lang",
       "路径": "tests/cases/57_闭包捕获循环变量.jsh"

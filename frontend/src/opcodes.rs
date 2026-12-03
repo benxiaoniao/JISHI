@@ -69,9 +69,12 @@ pub const METHOD_CALL: i64 = 49;
 // M247（P1 超指令）：`LOAD_FAST+LOAD_FAST+BIN_OP` / `LOAD_FAST+LOAD_CONST+BIN_OP` 合一
 pub const BIN_FF: i64 = 51;
 pub const BIN_FC: i64 = 52;
+// M247 扩展：顶层变量（`LOAD_GLOBAL`）的超指令
+pub const BIN_GG: i64 = 53;
+pub const BIN_GC: i64 = 54;
 
 /// 指令号 → 名字（按号排序，与 `opcodes.OP_NAMES` 同序同内容）。
-pub const OP_NAMES: [&str; 53] = [
+pub const OP_NAMES: [&str; 55] = [
     "HALT",
     "LOAD_CONST",
     "LOAD_GLOBAL",
@@ -131,6 +134,8 @@ pub const OP_NAMES: [&str; 53] = [
     // 但名字表必须占位，否则两边的 `opcode_names` 长度就不一样了。
     "BIN_FF",
     "BIN_FC",
+    "BIN_GG",
+    "BIN_GC",
 ];
 
 // ---------------------------------------------------------------------------

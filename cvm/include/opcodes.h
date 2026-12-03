@@ -59,6 +59,8 @@ enum {
     JS_OP_NEW_CELL = 50,
     JS_OP_BIN_FF = 51,
     JS_OP_BIN_FC = 52,
+    JS_OP_BIN_GG = 53,
+    JS_OP_BIN_GC = 54,
 };
 
 enum {

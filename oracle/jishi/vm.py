@@ -489,6 +489,31 @@ class VM:
                         stack.append(R.apply_binop(
                             BINOP_TO_SYMBOL[ins.a], l, r,
                             line=ins.line, col=ins.col, filename=filename))
+                    elif op == Op.BIN_GG or op == Op.BIN_GC:
+                        # M247 扩展：顶层变量的超指令。`a` 是**名字下标**（不是槽）。
+                        # ⚠️ 未绑定检查走 `lookup_name`（带「是不是漏了 import」那套提示），
+                        #    与 `LOAD_GLOBAL` 逐字相同 —— 否则「顶层变量写错名」在
+                        #    融合前后报不同的错。
+                        n1 = names[nbase + ins.a]
+                        try:
+                            l = globs[n1]
+                        except KeyError:
+                            frame.ip = ip
+                            raise R.lookup_name(n1, globs, line=ins.line,
+                                                col=ins.col, filename=filename)
+                        if op == Op.BIN_GG:
+                            n2 = names[nbase + ins.b]
+                            try:
+                                r = globs[n2]
+                            except KeyError:
+                                frame.ip = ip
+                                raise R.lookup_name(n2, globs, line=ins.line,
+                                                    col=ins.col, filename=filename)
+                        else:
+                            r = consts[cbase + ins.b]
+                        stack.append(R.apply_binop(
+                            BINOP_TO_SYMBOL[ins.c], l, r,
+                            line=ins.line, col=ins.col, filename=filename))
                     elif op == Op.BIN_FF or op == Op.BIN_FC:
                         # M247：超指令。`a` 是局部槽；`b` 是局部槽（FF）或常量下标（FC）；
                         # `c` 是二元运算。

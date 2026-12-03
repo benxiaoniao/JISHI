@@ -1534,6 +1534,30 @@ _跳转字段 = {
 }
 
 
+def _查已绑定(code: O.Code, 指令们: list, 位置: int, 种类, 下标: int) -> bool:
+    """按操作数种类分派到「局部槽」或「全局名」的已绑定判断（M247）。"""
+    if 种类 == O.Op.LOAD_GLOBAL:
+        return _全局一定已绑定(指令们, 位置, 下标)
+    return _一定已绑定(code, 指令们, 位置, 下标)
+
+
+def _全局一定已绑定(指令们: list, 位置: int, 名字: int) -> bool:
+    """顶层名字在 `位置` 之前**一定**有值了吗（M247）。
+
+    ⚠️ **保守**：只认「前面出现过 `STORE_GLOBAL` 同名」。
+    内置名（`打印`/`长度`…）也走 `LOAD_GLOBAL`，这里判断不出来 ⇒ 它们**不融合**
+    —— 少融合几条（性能略降），但语义绝不改变。这是有意的取舍：
+    顶层名字可能在别的模块里定义，编译期看不全。
+    """
+    if 名字 < 0:
+        return False
+    for j in range(位置 - 1, -1, -1):
+        ins = 指令们[j]
+        if ins.op == O.Op.STORE_GLOBAL and ins.a == 名字:
+            return True
+    return False
+
+
 def _一定已绑定(code: O.Code, 指令们: list, 位置: int, 槽: int) -> bool:
     """`槽` 号那一格，在 `位置` 之前**一定**已经有值了吗（M247）。
 
@@ -1577,9 +1601,11 @@ def _融合超指令(cmod: O.CompiledModule) -> None:
         while i < len(old):
             if i + 2 < len(old):
                 a, b, c = old[i], old[i + 1], old[i + 2]
-                if (c.op == O.Op.BIN_OP and a.op == O.Op.LOAD_FAST
+                if (c.op == O.Op.BIN_OP
+                        and a.op in (O.Op.LOAD_FAST, O.Op.LOAD_GLOBAL)
                         and a.line == b.line == c.line):
-                    双局 = b.op == O.Op.LOAD_FAST
+                    双局 = b.op == O.Op.LOAD_FAST or (
+                        b.op == O.Op.LOAD_GLOBAL and a.op == O.Op.LOAD_GLOBAL)
                     局常 = b.op == O.Op.LOAD_CONST
                     # 🔴 **只在「左操作数一定已绑定」时融合**。
                     #
@@ -1593,14 +1619,23 @@ def _融合超指令(cmod: O.CompiledModule) -> None:
                     # 「一定已绑定」= 它是形参，或者前面已经 `STORE_FAST` 过。
                     # 📌 这比「加一个字段存第二个位置」便宜得多 —— 那要动
                     #    C 的 `JsInstr` / Rust 的 `Instr` / JSON 序列化三处。
-                    右已绑 = (not 双局) or _一定已绑定(code, old, i, b.a)
-                    if (双局 or 局常) and _一定已绑定(code, old, i, a.a) and 右已绑:
+                    同类 = (a.op == O.Op.LOAD_FAST and b.op == O.Op.LOAD_FAST) or (
+                        a.op == O.Op.LOAD_GLOBAL and b.op == O.Op.LOAD_GLOBAL)
+                    if 同类 or 局常:
+                        右已绑 = (not 双局) or _查已绑定(code, old, i, b.op, b.a)
+                        左已绑 = _查已绑定(code, old, i, a.op, a.a)
+                    else:
+                        右已绑 = 左已绑 = False
+                    if (双局 or 局常) and 左已绑 and 右已绑:
                         映[i] = 映[i + 1] = 映[i + 2] = len(新)
                         # 🔴 **`stmt_line` 必须继承第一条**：调试器的断点就靠它。
                         #    漏了（默认 0）⇒ 「第 2 行的断点一次都不停」，
                         #    `test_m39`/`test_m40` 51 条判据全红 —— M247 踩过。
+                        局 = a.op == O.Op.LOAD_FAST
+                        选 = (O.Op.BIN_FF if 局 else O.Op.BIN_GG) if 双局 \
+                            else (O.Op.BIN_FC if 局 else O.Op.BIN_GC)
                         新.append(O.Instr(
-                            O.Op.BIN_FF if 双局 else O.Op.BIN_FC,
+                            选,
                             # 🔴 **行列取 `BIN_OP`（`c`）的**，与原来三条分开时**完全一致** ——
                             #    否则 `值 / 0` 的报错列会从 10 变成 8（指到 `值` 而不是 `/`），
                             #    190 语料的 `check_engines` 当场红。

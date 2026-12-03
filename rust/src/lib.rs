@@ -1687,6 +1687,9 @@ pub(crate) mod op {
     // M247（P1 超指令）：`LOAD_FAST+LOAD_FAST+BIN_OP` / `LOAD_FAST+LOAD_CONST+BIN_OP` 合一
     pub const BIN_FF: i64 = 51;
     pub const BIN_FC: i64 = 52;
+    // M247 扩展：顶层变量（`LOAD_GLOBAL`）的超指令
+    pub const BIN_GG: i64 = 53;
+    pub const BIN_GC: i64 = 54;
     pub const HALT: i64 = 0;
     pub const ROT_THREE: i64 = 12;
     pub const UNARY_OP: i64 = 14;
@@ -3200,6 +3203,43 @@ impl VM {
     /// 🔴 为什么抽出来：超指令要一次读两个局部槽，而「用了没赋值的变量」这条
     /// 检查的**文案、类型、提示语**三段都不能走样 —— 复制两遍迟早改一处忘另一处。
     /// 语义与 `LOAD_FAST` 完全相同。
+    /// 读一个全局名字 —— **带未绑定报错**（M247 抽出来的）。
+    ///
+    /// 正常路径是「一次数组索引 + 一次 clone」；只有**报错路径**才去碰名字字符串 /
+    /// 候选名池（M56 的老规矩：正常路径一分钱不花）。
+    ///
+    /// 🔴 抽出来是因为超指令 `BIN_GG`/`BIN_GC` 要读**两遍**，而「找不到名字」的
+    /// 文案 + 候选池 + 提示语三段都不能走样 —— 复制一遍迟早改一处忘另一处。
+    fn 读全局(&self, slot: usize) -> Result<Val, JishiError> {
+        match self.globals.get(slot).and_then(|v| v.as_ref()).cloned() {
+            Some(v) => Ok(v),
+            None => Err(self.缺全局(slot)),
+        }
+    }
+
+    /// 「找不到这个名字」那个错（带候选池：全部内建 + 本文件已定义的用户全局）。
+    fn 缺全局(&self, slot: usize) -> JishiError {
+        let name = self.module.names.get(slot).cloned()
+            .unwrap_or_else(|| format!("?全局{slot}"));
+        // ⚠️ 不能只拿「names 里已定义的槽位」：内建里有一堆名字本文件根本没出现
+        // （`长渡` 的提示要说「长度」，而 `names` 里没有「长度」）。顺序无所谓 ——
+        // `close_matches` 有全序排序（分数降序 + 同分名字降序）。
+        let mut pool: Vec<String> = self.builtin_names.clone();
+        for (v, n) in self.globals.iter().zip(self.module.names.iter()) {
+            if v.is_some() && !self.builtin_names.contains(n) {
+                pool.push(n.clone());
+            }
+        }
+        let msg = format!("找不到名字「{name}」");
+        // ⚠️ 类型名要写 Python 侧那个**真名**（`SemanticNameError` 的
+        // title「找不到这个名字」，E0301）：写「异常」的话 `e.类型` 与 `捕获`
+        // 的匹配都对不上（R6.2 对齐）。
+        match name_hint(&name, &pool) {
+            Some(h) => err_with_hint(T_NAME, msg, h),
+            None => err(T_NAME, msg),
+        }
+    }
+
     fn read_local(&self, fi: usize, slot: u32) -> Result<Val, JishiError> {
         let f = &self.frames[fi];
         let s = slot as usize;
@@ -3316,10 +3356,23 @@ impl VM {
                     };
                     self.stack.push(c);
                 }
+                // **M247 扩展**：顶层变量的超指令。`a`/`b` 是**名字下标**
+                // （不是局部槽），所以基址用 `nbase + …`。
+                op::BIN_GG | op::BIN_GC => {
+                    let l = self.读全局(nbase + ins.a as usize)?;
+                    let r = if ins.op == op::BIN_GG {
+                        self.读全局(nbase + ins.b as usize)?
+                    } else {
+                        match self.module.consts.get(cbase + ins.b as usize) {
+                            Some(v) => v.clone(),
+                            None => return Err(err(T_NAME, format!(
+                                "字节码里的常量下标越界（{}）", ins.b))),
+                        }
+                    };
+                    let out = binop(ins.c, l, r)?;
+                    self.stack.push(out);
+                }
                 op::LOAD_GLOBAL => {
-                    // 名字**已经在加载时**按 `ins.a` 铺成槽位了（见 `globals`），
-                    // 所以正常路径是「一次数组索引 + 一次 clone」——
-                    // 不再分配 String、不再哈希查找。
                     let slot = nbase + ins.a as usize;
                     match self.globals.get(slot).and_then(|v| v.as_ref()).cloned() {
                         Some(v) => self.stack.push(v),

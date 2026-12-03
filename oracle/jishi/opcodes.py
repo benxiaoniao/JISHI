@@ -129,6 +129,14 @@ class Op:
     #: **M247**：`LOAD_FAST a + LOAD_CONST b + BIN_OP c` 合成一条。
     #: 📌 这个形状（`x + 1` / `s * 2`）**比 `BIN_FF` 常见得多，才是收益主力**。
     BIN_FC = 52
+    #: **M247 扩展**：`LOAD_GLOBAL a + LOAD_GLOBAL b + BIN_OP c`。
+    #:
+    #: 为什么需要这一对：**顶层代码的变量是全局的**（走 `LOAD_GLOBAL`），
+    #: 而 `BIN_FF`/`BIN_FC` 只认 `LOAD_FAST` ⇒ 脚本级的循环一条都吃不到。
+    #: 教程和示例大量是顶层循环，所以这一对才是「示例也能变快」的关键。
+    BIN_GG = 53
+    #: **M247 扩展**：`LOAD_GLOBAL a + LOAD_CONST b + BIN_OP c`（`总 = 总 + 1` 最常见）。
+    BIN_GC = 54
 
 
 #: 指令号 → 名字（按号排序，C 头生成依赖此顺序）
@@ -154,7 +162,9 @@ OP_ARITY = {
     Op.LOAD_CELL: 1,
     Op.NEW_CELL: 1,
     Op.BIN_FF: 3,      # M247：a=局部槽1 b=局部槽2 c=二元运算
-    Op.BIN_FC: 3,      # M247：a=局部槽 b=常量下标 c=二元运算
+    Op.BIN_FC: 3,
+    Op.BIN_GG: 3,      # M247：a=全局名1 b=全局名2 c=二元运算
+    Op.BIN_GC: 3,      # M247：a=全局名 b=常量下标 c=二元运算      # M247：a=局部槽 b=常量下标 c=二元运算
     Op.POP_TOP: 0,
     Op.DUP_TOP: 0,
     Op.ROT_TWO: 0,

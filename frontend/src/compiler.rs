@@ -2203,6 +2203,23 @@ fn 跳转字段(op: i64) -> &'static [usize] {
 ///
 /// 「一定」= 形参，或前面出现过写同一个槽的 `STORE_FAST`。只看线性前缀、
 /// 不建控制流图 —— 判错了只会少融合几条，**不改语义**。
+/// 按操作数种类分派（M247）：`LOAD_GLOBAL` 看名字下标、其余看局部槽。
+fn 查已绑定(code: &Code, 指令们: &[Instr], 位置: usize, 种类: i64, 下标: i64) -> bool {
+    if 种类 == op::LOAD_GLOBAL {
+        return 全局一定已绑定(指令们, 位置, 下标);
+    }
+    一定已绑定(code, 指令们, 位置, 下标)
+}
+
+/// 顶层名字在 `位置` 之前**一定**有值了吗（M247）。
+///
+/// ⚠️ 保守：只认「前面出现过 `STORE_GLOBAL` 同名」。内置名也走 `LOAD_GLOBAL`，
+/// 这里判断不出来 ⇒ 它们不融合（少几条收益，语义不变）。
+fn 全局一定已绑定(指令们: &[Instr], 位置: usize, 名字: i64) -> bool {
+    if 名字 < 0 { return false; }
+    (0..位置).rev().any(|j| 指令们[j].op == op::STORE_GLOBAL && 指令们[j].a == 名字)
+}
+
 fn 一定已绑定(code: &Code, 指令们: &[Instr], 位置: usize, 槽: i64) -> bool {
     if 槽 < 0 { return false; }
     let 槽 = 槽 as usize;
@@ -2221,19 +2238,32 @@ fn 融合超指令(m: &mut Module) {
         while i < old.len() {
             if i + 2 < old.len() {
                 let (a, b, c) = (&old[i], &old[i + 1], &old[i + 2]);
-                if c.op == op::BIN_OP && a.op == op::LOAD_FAST
+                if c.op == op::BIN_OP
+                    && (a.op == op::LOAD_FAST || a.op == op::LOAD_GLOBAL)
                     && a.line == b.line && b.line == c.line
                 {
-                    let 双局 = b.op == op::LOAD_FAST;
+                    let 双局 = b.op == op::LOAD_FAST
+                        || (b.op == op::LOAD_GLOBAL && a.op == op::LOAD_GLOBAL);
                     let 局常 = b.op == op::LOAD_CONST;
-                    // 🔴 与 Python 侧 `_一定已绑定` 同口径：**可能未绑定的不融合**。
+                    // 🔴 与 Python 侧 `_查已绑定` 同口径：**可能未绑定的不融合**。
                     // 理由见那边 —— `Instr` 只有一套 line/col，`BIN_OP` 的报错
-                    // 要指运算符、`LOAD_FAST` 的要指变量，只能保一个。
-                    let 右已绑 = if 双局 { 一定已绑定(code, &old, i, b.a) } else { true };
-                    if (双局 || 局常) && 一定已绑定(code, &old, i, a.a) && 右已绑 {
+                    // 要指运算符、`LOAD_FAST`/`LOAD_GLOBAL` 的要指变量，只能保一个。
+                    let 同类 = (a.op == op::LOAD_FAST && b.op == op::LOAD_FAST)
+                        || (a.op == op::LOAD_GLOBAL && b.op == op::LOAD_GLOBAL);
+                    let 形 = if 局常 || 同类 {
+                        let 右 = if 双局 { 查已绑定(code, &old, i, b.op, b.a) } else { true };
+                        let 左 = 查已绑定(code, &old, i, a.op, a.a);
+                        右 && 左
+                    } else {
+                        false
+                    };
+                    if (双局 || 局常) && 形 {
                         映[i] = 新.len(); 映[i + 1] = 新.len(); 映[i + 2] = 新.len();
+                        let 局 = a.op == op::LOAD_FAST;
                         新.push(Instr {
-                            op: if 双局 { op::BIN_FF } else { op::BIN_FC },
+                            op: if 双局 {
+                                if 局 { op::BIN_FF } else { op::BIN_GG }
+                            } else if 局 { op::BIN_FC } else { op::BIN_GC },
                             a: a.a, b: b.a, c: c.a,
                             // ⚠️ `stmt_line` 取**第一条**（`a`），不是最后一条 ——
                             // 调试器按它判断断点，取错了断点会落在下一行。

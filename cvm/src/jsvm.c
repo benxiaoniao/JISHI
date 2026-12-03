@@ -1619,6 +1619,71 @@ static int run_loop(JsVm *vm) {
                 break;
             }
 
+            /* M247 扩展：`LOAD_GLOBAL a + LOAD_GLOBAL b + BIN_OP c`（顶层变量）。
+             * ⚠️ `a`/`b` 是**名字下标** ⇒ 基址用 `f->names_base + …`，
+             *    与 `JS_OP_LOAD_GLOBAL` 一致（M237 踩过「基址忘了加」）。 */
+            case JS_OP_BIN_GG: {
+                JVal l = vm->globals[f->names_base + a], r, out;
+                if (l.tag == JS_TAG_UNSET) {
+                    SAVE_IP();
+                    HC(vm, raise_name)((int)a, line, col);
+                    goto dispatch_err;
+                }
+                r = vm->globals[f->names_base + b];
+                if (r.tag == JS_TAG_UNSET) {
+                    SAVE_IP();
+                    HC(vm, raise_name)((int)b, line, col);
+                    goto dispatch_err;
+                }
+                retain_val(vm, l); retain_val(vm, r);
+                {
+                    int fast = binop_fast(c, l, r, &out, vm, line, col);
+                    if (fast < 0) {
+                        release_val(vm, l); release_val(vm, r);
+                        goto dispatch_err;
+                    }
+                    if (fast == 0) {
+                        SAVE_IP();
+                        if (HC(vm, binop)(c, &l, &r, &out, line, col) != 0) {
+                            release_val(vm, l); release_val(vm, r);
+                            goto dispatch_err;
+                        }
+                    }
+                }
+                release_val(vm, l); release_val(vm, r);
+                PUSH(vm, out);
+                break;
+            }
+
+            /* M247 扩展：`LOAD_GLOBAL a + LOAD_CONST b + BIN_OP c`（`总 = 总 + 1`）。 */
+            case JS_OP_BIN_GC: {
+                JVal l = vm->globals[f->names_base + a], r, out;
+                if (l.tag == JS_TAG_UNSET) {
+                    SAVE_IP();
+                    HC(vm, raise_name)((int)a, line, col);
+                    goto dispatch_err;
+                }
+                r = vm->consts[f->consts_base + b];
+                retain_val(vm, l); retain_val(vm, r);
+                {
+                    int fast = binop_fast(c, l, r, &out, vm, line, col);
+                    if (fast < 0) {
+                        release_val(vm, l); release_val(vm, r);
+                        goto dispatch_err;
+                    }
+                    if (fast == 0) {
+                        SAVE_IP();
+                        if (HC(vm, binop)(c, &l, &r, &out, line, col) != 0) {
+                            release_val(vm, l); release_val(vm, r);
+                            goto dispatch_err;
+                        }
+                    }
+                }
+                release_val(vm, l); release_val(vm, r);
+                PUSH(vm, out);
+                break;
+            }
+
             case JS_OP_UNARY_OP: {
                 JVal v = POP(vm), out;
                 int done = 0;
