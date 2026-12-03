@@ -987,6 +987,43 @@ pub(super) fn 生成函数(
                 f.字.push(帧存(栈偏(深), 临A));
                 深 += 1;
             }
+            // **M247 超指令**：`BIN_FF` = 槽a + 槽b + 算，`BIN_FC` = 槽a + 常量 + 算。
+            // 与 `BIN_OP` 同构，只是两个操作数直接从槽/常量来（不经表达式栈）。
+            op::BIN_FF | op::BIN_FC => {
+                let 算 = super::认运算(ins.c)?;
+                f.字.push(帧取(临A, 槽偏(ins.a as usize))); // 左
+                if ins.op == op::BIN_FF {
+                    if ins.b < 0 || ins.b as usize >= 槽数 {
+                        编不了!();
+                    }
+                    f.字.push(帧取(临B, 槽偏(ins.b as usize))); // 右 = 槽
+                } else {
+                    let v = super::取整(常量们, ins.b)?;
+                    装数(&mut f.字, 临B, v);                     // 右 = 常量
+                }
+                match 算 {
+                    super::运算::加 => {
+                        f.字.push(加溢(临A, 临A, 临B));
+                        f.跳(条件跳(条_VS, 0), 去标, 类::条件);
+                    }
+                    super::运算::减 => {
+                        f.字.push(减溢(临A, 临A, 临B));
+                        f.跳(条件跳(条_VS, 0), 去标, 类::条件);
+                    }
+                    super::运算::乘 => {
+                        f.字.push(乘高(临C, 临A, 临B));
+                        f.字.push(乘(临A, 临A, 临B));
+                        f.字.push(比右移63(临C, 临A));
+                        f.跳(条件跳(条_NE, 0), 去标, 类::条件);
+                    }
+                    _ => 编不了!(),
+                }
+                if 深 >= 栈层 {
+                    编不了!();
+                }
+                f.字.push(帧存(栈偏(深), 临A));
+                深 += 1;
+            }
             op::COMPARE => {
                 let c = super::认比较(ins.a)?;
                 if 深 < 2 {

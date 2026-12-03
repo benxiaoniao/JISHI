@@ -1517,7 +1517,7 @@ def compile_program(program: A.Program, filename: str = "<输入>",
 #: ⚠️ C VM 上那个 bug **已经修好**了（`binop_fast` 返回 `-1` 表示「已报过错」，
 #: 原来漏判这一支，`out` 未初始化就压栈 ⇒ `值 / 0` 得出 1）。修好之后
 #: `check_engines` 190 语料 0 失败，所以开关打开时 C 是可信的。
-启用超指令 = False
+启用超指令 = True
 
 
 #: 字段是「代码下标」的指令 —— 融合后要按映射表改。
@@ -1532,6 +1532,29 @@ _跳转字段 = {
     O.Op.SETUP_LOOP: ("a", "b"),
     O.Op.SETUP_TRY: ("a", "b"),
 }
+
+
+def _一定已绑定(code: O.Code, 指令们: list, 位置: int, 槽: int) -> bool:
+    """`槽` 号那一格，在 `位置` 之前**一定**已经有值了吗（M247）。
+
+    两种情况算「一定」：
+      ① 它是**形参**（进场就有值）；
+      ② 前面出现过 `STORE_FAST` 写同一个槽，路径上没跨进新的块。
+
+    ⚠️ ②只扫**线性前缀**，不建控制流图 —— 保守一点没关系：
+    判错了只会**少融合几条**（性能略降），不会改变语义。
+    """
+    if 槽 < 0:
+        return False
+    # ① 形参：`param_local` / `param_cell` 里出现过这个槽号
+    if 槽 in getattr(code, "param_local", []) or 槽 in getattr(code, "param_cell", []):
+        return True
+    # ② 前面有写同一个槽的 `STORE_FAST`
+    for j in range(位置 - 1, -1, -1):
+        ins = 指令们[j]
+        if ins.op == O.Op.STORE_FAST and ins.a == 槽:
+            return True
+    return False
 
 
 def _融合超指令(cmod: O.CompiledModule) -> None:
@@ -1558,11 +1581,35 @@ def _融合超指令(cmod: O.CompiledModule) -> None:
                         and a.line == b.line == c.line):
                     双局 = b.op == O.Op.LOAD_FAST
                     局常 = b.op == O.Op.LOAD_CONST
-                    if 双局 or 局常:
+                    # 🔴 **只在「左操作数一定已绑定」时融合**。
+                    #
+                    # 为什么：`Instr` 只有一套 `line/col`。融合之后
+                    #   · `BIN_OP` 的报错（除零 / 类型错）要指**运算符**（`c.col`）；
+                    #   · `LOAD_FAST` 的报错（未绑定）要指**变量**（`a.col`）——
+                    # 两个位置没法同时存在。而 `apply_binop` 那类报错**远比**
+                    # 未绑定常见（190 语料里只有 1 条），所以优先保证前者。
+                    #
+                    # ⇒ **可能未绑定的就不融合**（保持原样，零副作用）。
+                    # 「一定已绑定」= 它是形参，或者前面已经 `STORE_FAST` 过。
+                    # 📌 这比「加一个字段存第二个位置」便宜得多 —— 那要动
+                    #    C 的 `JsInstr` / Rust 的 `Instr` / JSON 序列化三处。
+                    右已绑 = (not 双局) or _一定已绑定(code, old, i, b.a)
+                    if (双局 or 局常) and _一定已绑定(code, old, i, a.a) and 右已绑:
                         映[i] = 映[i + 1] = 映[i + 2] = len(新)
+                        # 🔴 **`stmt_line` 必须继承第一条**：调试器的断点就靠它。
+                        #    漏了（默认 0）⇒ 「第 2 行的断点一次都不停」，
+                        #    `test_m39`/`test_m40` 51 条判据全红 —— M247 踩过。
                         新.append(O.Instr(
                             O.Op.BIN_FF if 双局 else O.Op.BIN_FC,
-                            a.a, b.a, c.a, c.line, c.col))
+                            # 🔴 **行列取 `BIN_OP`（`c`）的**，与原来三条分开时**完全一致** ——
+                            #    否则 `值 / 0` 的报错列会从 10 变成 8（指到 `值` 而不是 `/`），
+                            #    190 语料的 `check_engines` 当场红。
+                            # ⚠️ 代价：**未绑定变量**的报错也会指向运算符（差几列）。
+                            #    `Instr` 只有一套 `line/col`，两个场景要不同的列，
+                            #    而 `a/b/c` 已经塞满（`c` 得放运算码）—— 只能二选一。
+                            #    选运算符是因为「除零 / 类型错」远比「未绑定」常见。
+                            a.a, b.a, c.a, c.line, c.col,
+                            stmt_line=a.stmt_line))
                         i += 3
                         continue
             映[i] = len(新)

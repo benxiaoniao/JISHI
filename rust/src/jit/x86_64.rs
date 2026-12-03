@@ -995,6 +995,34 @@ pub(super) fn 生成函数(
                 深 += 1;
                 种.push(None);
             }
+            // **M247 超指令**：`BIN_FF` = 压槽a + 压槽b + 算；`BIN_FC` = 压槽a + 压常量 + 算。
+            // ⚠️ 不走表达式栈中转（省掉两次 `存`/`取`）—— 这就是超指令的收益。
+            op::BIN_FF | op::BIN_FC => {
+                let 算 = super::认运算(ins.c)?;
+                f.取(RAX, RBP, 槽偏(ins.a as usize)); // 左操作数
+                if ins.op == op::BIN_FF {
+                    if ins.b < 0 || ins.b as usize >= 槽数 {
+                        编不了!();
+                    }
+                    f.取(RCX, RBP, 槽偏(ins.b as usize)); // 右 = 槽
+                } else {
+                    let v = super::取整(常量们, ins.b)?;
+                    f.立即(RCX, v);                        // 右 = 常量
+                }
+                match 算 {
+                    super::运算::加 => f.算(0x01, RAX, RCX),
+                    super::运算::减 => f.算(0x29, RAX, RCX),
+                    super::运算::乘 => f.乘(RAX, RCX),
+                    _ => return None,
+                }
+                f.跳(&[0x0F, 0x80], 去标); // jo
+                if 深 >= 栈层 {
+                    编不了!();
+                }
+                f.存(RBP, 栈偏(深), RAX);
+                深 += 1;
+                种.push(None);
+            }
             op::COMPARE => {
                 let 比 = super::认比较(ins.a)?;
                 if 深 < 2 {

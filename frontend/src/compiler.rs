@@ -2182,7 +2182,7 @@ fn compile_expanded(expanded: &Node, filename: &str, fuse_method_call: bool) -> 
 }
 
 /// 与 `compiler.py::启用超指令` **同值**（conformance 的 `bytecode.checksum` 逐字比）。
-const 启用超指令: bool = false;
+const 启用超指令: bool = true;
 
 /// 字段是「代码下标」的指令 —— 融合后要按映射表改。
 /// ⚠️ 与 `compiler.py::_跳转字段` **必须一一对应**，漏一个就跳错地方（静默）。
@@ -2199,6 +2199,18 @@ fn 跳转字段(op: i64) -> &'static [usize] {
 ///
 /// 🔴 **跳转必须重映射**：融合让指令变少，而跳转目标是**绝对下标**。
 /// 不做这一步的症状是「程序不报错、只是跳到错的地方」。
+/// `槽` 号那一格在 `位置` 之前**一定**有值了吗（与 Python 侧 `_一定已绑定` 同口径）。
+///
+/// 「一定」= 形参，或前面出现过写同一个槽的 `STORE_FAST`。只看线性前缀、
+/// 不建控制流图 —— 判错了只会少融合几条，**不改语义**。
+fn 一定已绑定(code: &Code, 指令们: &[Instr], 位置: usize, 槽: i64) -> bool {
+    if 槽 < 0 { return false; }
+    let 槽 = 槽 as usize;
+    if code.param_local.iter().any(|&x| x == 槽 as i64) { return true; }
+    if code.param_cell.iter().any(|&x| x == 槽 as i64) { return true; }
+    (0..位置).rev().any(|j| 指令们[j].op == op::STORE_FAST && 指令们[j].a == 槽 as i64)
+}
+
 fn 融合超指令(m: &mut Module) {
     for code in m.codes.iter_mut() {
         let old = std::mem::take(&mut code.instrs);
@@ -2214,12 +2226,19 @@ fn 融合超指令(m: &mut Module) {
                 {
                     let 双局 = b.op == op::LOAD_FAST;
                     let 局常 = b.op == op::LOAD_CONST;
-                    if 双局 || 局常 {
+                    // 🔴 与 Python 侧 `_一定已绑定` 同口径：**可能未绑定的不融合**。
+                    // 理由见那边 —— `Instr` 只有一套 line/col，`BIN_OP` 的报错
+                    // 要指运算符、`LOAD_FAST` 的要指变量，只能保一个。
+                    let 右已绑 = if 双局 { 一定已绑定(code, &old, i, b.a) } else { true };
+                    if (双局 || 局常) && 一定已绑定(code, &old, i, a.a) && 右已绑 {
                         映[i] = 新.len(); 映[i + 1] = 新.len(); 映[i + 2] = 新.len();
                         新.push(Instr {
                             op: if 双局 { op::BIN_FF } else { op::BIN_FC },
                             a: a.a, b: b.a, c: c.a,
-                            line: c.line, col: c.col, stmt_line: c.stmt_line,
+                            // ⚠️ `stmt_line` 取**第一条**（`a`），不是最后一条 ——
+                            // 调试器按它判断断点，取错了断点会落在下一行。
+                            // 行列取 `BIN_OP`（`c`）—— 与 Python 侧同口径
+                            line: c.line, col: c.col, stmt_line: a.stmt_line,
                         });
                         i += 3;
                         continue;

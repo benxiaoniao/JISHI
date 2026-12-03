@@ -106,7 +106,7 @@
     "类型": "Program"
   },
   "bytecode": {
-    "checksum": "6b8a5d3987f9f6549b43270fce1a6521b3bf83ddefd3417d0f67a08001ece1a3",
+    "checksum": "c856eb754f3c077dccaffe3106b8f300b11364ebeaa372849057197a9d7347f0",
     "format": "jishi-bytecode",
     "payload": {
       "codes": [
@@ -199,21 +199,9 @@
           "firstlineno": 1,
           "freevars": [],
           "instrs": [
-            4,
+            51,
             0,
-            0,
-            0,
-            2,
-            8,
-            4,
             1,
-            0,
-            0,
-            2,
-            12,
-            13,
-            0,
-            0,
             0,
             2,
             10,

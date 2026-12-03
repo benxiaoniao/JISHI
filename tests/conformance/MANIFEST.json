@@ -75,7 +75,7 @@
     },
     {
       "id": "examples__02_成绩统计",
-      "产物哈希": "sha256:187e2a4da90e1e8b",
+      "产物哈希": "sha256:7eb717b09dbc01ce",
       "内容哈希": "sha256:c13f8ebddf3e5a12",
       "类别": "examples",
       "路径": "examples/02_成绩统计.jsh"
@@ -89,14 +89,14 @@
     },
     {
       "id": "examples__11_Python桥接演示",
-      "产物哈希": "sha256:b32c849d00d9a983",
+      "产物哈希": "sha256:57d009d74951f4d6",
       "内容哈希": "sha256:e730a1b0c958636c",
       "类别": "examples",
       "路径": "examples/11_Python桥接演示.jsh"
     },
     {
       "id": "examples__12_异常处理",
-      "产物哈希": "sha256:2c7d96367008c54d",
+      "产物哈希": "sha256:4eaf55a800568d46",
       "内容哈希": "sha256:cd25fb8f062a28b0",
       "类别": "examples",
       "路径": "examples/12_异常处理.jsh"
@@ -110,14 +110,14 @@
     },
     {
       "id": "examples__packages__图片格式转换__图片格式转换",
-      "产物哈希": "sha256:f1dce39ed5c12f92",
+      "产物哈希": "sha256:d6a5af5edd8e18dd",
       "内容哈希": "sha256:e607c8dc6bb23235",
       "类别": "examples",
       "路径": "examples/packages/图片格式转换/图片格式转换.jsh"
     },
     {
       "id": "examples__packages__基础库__工具",
-      "产物哈希": "sha256:ad6062b2904ae1bc",
+      "产物哈希": "sha256:d3d18434800aeefb",
       "内容哈希": "sha256:a37a635a946d493f",
       "类别": "examples",
       "路径": "examples/packages/基础库/工具.jsh"
@@ -138,28 +138,28 @@
     },
     {
       "id": "examples__projects__待办清单__待办",
-      "产物哈希": "sha256:20f70c2b434a9357",
+      "产物哈希": "sha256:586c003253d035df",
       "内容哈希": "sha256:a301c5daf0f0e742",
       "类别": "examples",
       "路径": "examples/projects/待办清单/待办.jsh"
     },
     {
       "id": "examples__projects__成绩分析__分析",
-      "产物哈希": "sha256:5beb127f7cd2da0b",
+      "产物哈希": "sha256:c91c141be8ad4266",
       "内容哈希": "sha256:b9dc70c180054554",
       "类别": "examples",
       "路径": "examples/projects/成绩分析/分析.jsh"
     },
     {
       "id": "examples__projects__排序跑分__排序",
-      "产物哈希": "sha256:e9e8fc41569edd7f",
+      "产物哈希": "sha256:09c85598e7d4be0a",
       "内容哈希": "sha256:f1d4adce212d614b",
       "类别": "examples",
       "路径": "examples/projects/排序跑分/排序.jsh"
     },
     {
       "id": "examples__projects__日志统计__统计",
-      "产物哈希": "sha256:47814732d46dc16d",
+      "产物哈希": "sha256:00ae6174b09b6158",
       "内容哈希": "sha256:b9c4f9ddb77647ed",
       "类别": "examples",
       "路径": "examples/projects/日志统计/统计.jsh"
@@ -208,7 +208,7 @@
     },
     {
       "id": "examples__tutorial__06_函数演示",
-      "产物哈希": "sha256:938afa8ddd3d83db",
+      "产物哈希": "sha256:ae23f42fa025a391",
       "内容哈希": "sha256:fd37c2affc424bc7",
       "类别": "examples",
       "路径": "examples/tutorial/06_函数演示.jsh"
@@ -243,7 +243,7 @@
     },
     {
       "id": "examples__tutorial__11_记账数据库",
-      "产物哈希": "sha256:aadf1e53de3d8ab6",
+      "产物哈希": "sha256:38b49a66cbbe5e52",
       "内容哈希": "sha256:62c7825de2816819",
       "类别": "examples",
       "路径": "examples/tutorial/11_记账数据库.jsh"
@@ -257,14 +257,14 @@
     },
     {
       "id": "examples__tutorial__13_HTTP接口",
-      "产物哈希": "sha256:9da5bb3973600d42",
+      "产物哈希": "sha256:1e535d100cd403a2",
       "内容哈希": "sha256:441584f08368d82b",
       "类别": "examples",
       "路径": "examples/tutorial/13_HTTP接口.jsh"
     },
     {
       "id": "examples__tutorial__13_HTTP服务",
-      "产物哈希": "sha256:73a470a8129a10ec",
+      "产物哈希": "sha256:3d65f16803e55afb",
       "内容哈希": "sha256:1b6fd25ce60bba1f",
       "类别": "examples",
       "路径": "examples/tutorial/13_HTTP服务.jsh"
@@ -292,14 +292,14 @@
     },
     {
       "id": "examples__科学计算__02_两向量夹角",
-      "产物哈希": "sha256:17094ecada727c38",
+      "产物哈希": "sha256:6b3aab5888ca1838",
       "内容哈希": "sha256:6eb71830d1772774",
       "类别": "examples",
       "路径": "examples/科学计算/02_两向量夹角.jsh"
     },
     {
       "id": "examples__科学计算__03_平均值与标准差",
-      "产物哈希": "sha256:0491e440f6713dc7",
+      "产物哈希": "sha256:a58743ec4ec9a0bc",
       "内容哈希": "sha256:a72e2b5b85671bad",
       "类别": "examples",
       "路径": "examples/科学计算/03_平均值与标准差.jsh"
@@ -320,28 +320,28 @@
     },
     {
       "id": "examples__绕道探针__备份归档__备份",
-      "产物哈希": "sha256:7f971963f22a68d6",
+      "产物哈希": "sha256:5c50e3e936da58ab",
       "内容哈希": "sha256:05d09934db5bc2dd",
       "类别": "examples",
       "路径": "examples/绕道探针/备份归档/备份.jsh"
     },
     {
       "id": "examples__绕道探针__并发批量__批量",
-      "产物哈希": "sha256:2e9a2c20c1ca649c",
+      "产物哈希": "sha256:807679e052ebee89",
       "内容哈希": "sha256:6a35999d88cd76de",
       "类别": "examples",
       "路径": "examples/绕道探针/并发批量/批量.jsh"
     },
     {
       "id": "examples__绕道探针__接口汇总__汇总",
-      "产物哈希": "sha256:51e93c79d8b6afaf",
+      "产物哈希": "sha256:c446f55ed60bcfd2",
       "内容哈希": "sha256:3263c54da284dcad",
       "类别": "examples",
       "路径": "examples/绕道探针/接口汇总/汇总.jsh"
     },
     {
       "id": "examples__绕道探针__文件批处理__整理",
-      "产物哈希": "sha256:0730fe52bd1c3da6",
+      "产物哈希": "sha256:81a0ae8b79fcbdec",
       "内容哈希": "sha256:dc6fbe1a89b79117",
       "类别": "examples",
       "路径": "examples/绕道探针/文件批处理/整理.jsh"
@@ -355,56 +355,56 @@
     },
     {
       "id": "examples__绕道探针__记账本__记账",
-      "产物哈希": "sha256:372def3eb58b3b19",
+      "产物哈希": "sha256:af7466036134309b",
       "内容哈希": "sha256:8f46752833fe1e0b",
       "类别": "examples",
       "路径": "examples/绕道探针/记账本/记账.jsh"
     },
     {
       "id": "examples__绕道探针__记账本__迁移",
-      "产物哈希": "sha256:c8a324cb9d219606",
+      "产物哈希": "sha256:f425d9b065259591",
       "内容哈希": "sha256:12a659ad50e2a080",
       "类别": "examples",
       "路径": "examples/绕道探针/记账本/迁移.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__中文",
-      "产物哈希": "sha256:53e69726cae07ee5",
+      "产物哈希": "sha256:692f867a51ab5c93",
       "内容哈希": "sha256:e19f2c958bad78db",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/中文.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__参数",
-      "产物哈希": "sha256:4158a6d8e275157e",
+      "产物哈希": "sha256:73d196869ea186b0",
       "内容哈希": "sha256:8b5549ec4e72f839",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/参数.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__容器",
-      "产物哈希": "sha256:e0e41f24b44a114f",
+      "产物哈希": "sha256:2861b8b5b9b890d6",
       "内容哈希": "sha256:16ec44a849e424ad",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/容器.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__数据库",
-      "产物哈希": "sha256:74ef4255ef3d60c7",
+      "产物哈希": "sha256:2a783ec6120fa69a",
       "内容哈希": "sha256:fb7e6b8ae15293e3",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/数据库.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__统计",
-      "产物哈希": "sha256:8494e9739a30920d",
+      "产物哈希": "sha256:186dd1952098a443",
       "内容哈希": "sha256:56d2b4fdd286182e",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/统计.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__迭代",
-      "产物哈希": "sha256:64b3ba49eeb8ee22",
+      "产物哈希": "sha256:cfe43f40762258e8",
       "内容哈希": "sha256:3549313c0a16e47f",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/迭代.jsh"
@@ -432,7 +432,7 @@
     },
     {
       "id": "tests__cases__04_函数",
-      "产物哈希": "sha256:9bd3a6e082877b55",
+      "产物哈希": "sha256:1679246a2735390c",
       "内容哈希": "sha256:42192556c4c69c43",
       "类别": "lang",
       "路径": "tests/cases/04_函数.jsh"
@@ -467,7 +467,7 @@
     },
     {
       "id": "tests__cases__09_成绩统计",
-      "产物哈希": "sha256:5e0db5abfb10663c",
+      "产物哈希": "sha256:51df1d18cd040d9c",
       "内容哈希": "sha256:2d09bd43b0318bbc",
       "类别": "lang",
       "路径": "tests/cases/09_成绩统计.jsh"
@@ -523,7 +523,7 @@
     },
     {
       "id": "tests__cases__17_尝试块作用域",
-      "产物哈希": "sha256:000d652a957dd3a4",
+      "产物哈希": "sha256:c7317228f4949869",
       "内容哈希": "sha256:5b235c84c1e86e4e",
       "类别": "lang",
       "路径": "tests/cases/17_尝试块作用域.jsh"
@@ -544,7 +544,7 @@
     },
     {
       "id": "tests__cases__20_函数帧复用",
-      "产物哈希": "sha256:20940e03a8513e80",
+      "产物哈希": "sha256:7c9a4931a61de723",
       "内容哈希": "sha256:872b38dda3c5dc2f",
       "类别": "lang",
       "路径": "tests/cases/20_函数帧复用.jsh"
@@ -565,7 +565,7 @@
     },
     {
       "id": "tests__cases__23_函数与闭包",
-      "产物哈希": "sha256:da797855e1e1440f",
+      "产物哈希": "sha256:3c86f2d2b1d2ed56",
       "内容哈希": "sha256:042797f2ee6ad1f9",
       "类别": "lang",
       "路径": "tests/cases/23_函数与闭包.jsh"
@@ -579,7 +579,7 @@
     },
     {
       "id": "tests__cases__25_异常与导入",
-      "产物哈希": "sha256:5d3d23dfc6e31545",
+      "产物哈希": "sha256:8f95613ad58427a3",
       "内容哈希": "sha256:9a2494a2f4547d1d",
       "类别": "lang",
       "路径": "tests/cases/25_异常与导入.jsh"
@@ -593,14 +593,14 @@
     },
     {
       "id": "tests__cases__27_标准库新增",
-      "产物哈希": "sha256:9d31d99a5c033802",
+      "产物哈希": "sha256:e6cd4b64cc8bf21e",
       "内容哈希": "sha256:772272a1cea34740",
       "类别": "lang",
       "路径": "tests/cases/27_标准库新增.jsh"
     },
     {
       "id": "tests__cases__28_默认值可为空",
-      "产物哈希": "sha256:d00a61acca4e57d4",
+      "产物哈希": "sha256:e824af4aec6c285f",
       "内容哈希": "sha256:abaddc2a9d4f7ae7",
       "类别": "lang",
       "路径": "tests/cases/28_默认值可为空.jsh"
@@ -628,14 +628,14 @@
     },
     {
       "id": "tests__cases__31_标准库_M112",
-      "产物哈希": "sha256:847ff6b9ee7d5dcf",
+      "产物哈希": "sha256:180bf2d1352c7a30",
       "内容哈希": "sha256:36b6ab3d3acbff99",
       "类别": "lang",
       "路径": "tests/cases/31_标准库_M112.jsh"
     },
     {
       "id": "tests__cases__32_标准库_M113",
-      "产物哈希": "sha256:88e64215671f8c7d",
+      "产物哈希": "sha256:bb8f1cf3bf002a07",
       "内容哈希": "sha256:89dedf32cee56818",
       "类别": "lang",
       "路径": "tests/cases/32_标准库_M113.jsh"
@@ -663,7 +663,7 @@
     },
     {
       "id": "tests__cases__36_标准库_M117",
-      "产物哈希": "sha256:d84d55fc668cab3f",
+      "产物哈希": "sha256:54ffeb00798cfdbf",
       "内容哈希": "sha256:334470702671b1f1",
       "类别": "lang",
       "路径": "tests/cases/36_标准库_M117.jsh"
@@ -712,7 +712,7 @@
     },
     {
       "id": "tests__cases__43_科学计算_M143",
-      "产物哈希": "sha256:9d5e38e2e1220d83",
+      "产物哈希": "sha256:5747518ef194097d",
       "内容哈希": "sha256:e2d0382f515f2847",
       "类别": "lang",
       "路径": "tests/cases/43_科学计算_M143.jsh"
@@ -740,7 +740,7 @@
     },
     {
       "id": "tests__cases__47_数据库_报错文案",
-      "产物哈希": "sha256:288b5af78b4447b5",
+      "产物哈希": "sha256:433b6c0370282289",
       "内容哈希": "sha256:6d0e6b452d9c394f",
       "类别": "lang",
       "路径": "tests/cases/47_数据库_报错文案.jsh"
@@ -880,7 +880,7 @@
     },
     {
       "id": "tests__error_cases__10_函数参数个数",
-      "产物哈希": "sha256:49e606acd3d4c4d0",
+      "产物哈希": "sha256:4b90be7d429ce66e",
       "内容哈希": "sha256:c162cb8c8c4f4d6d",
       "类别": "lang",
       "路径": "tests/error_cases/10_函数参数个数.jsh"
@@ -964,14 +964,14 @@
     },
     {
       "id": "tests__error_cases__22_参数传多了",
-      "产物哈希": "sha256:ea87872e695ca77b",
+      "产物哈希": "sha256:ee8eae721e5dec1f",
       "内容哈希": "sha256:f0ea35b12ebc37fa",
       "类别": "lang",
       "路径": "tests/error_cases/22_参数传多了.jsh"
     },
     {
       "id": "tests__error_cases__23_未知关键字参数",
-      "产物哈希": "sha256:54c3829baa9db797",
+      "产物哈希": "sha256:6584a5b9d5ba9010",
       "内容哈希": "sha256:0bd293ff30d446b2",
       "类别": "lang",
       "路径": "tests/error_cases/23_未知关键字参数.jsh"
@@ -1048,7 +1048,7 @@
     },
     {
       "id": "tests__error_cases__34_函数内报错有调用链",
-      "产物哈希": "sha256:4239738a2152b65b",
+      "产物哈希": "sha256:98ff0345f4adfd26",
       "内容哈希": "sha256:89649f64621b9861",
       "类别": "lang",
       "路径": "tests/error_cases/34_函数内报错有调用链.jsh"
@@ -1342,7 +1342,7 @@
     },
     {
       "id": "tests__error_cases__77_容器_追加是列表方法",
-      "产物哈希": "sha256:f595fd702919b04a",
+      "产物哈希": "sha256:70c405909fbd95a1",
       "内容哈希": "sha256:ce13f354278ef73b",
       "类别": "lang",
       "路径": "tests/error_cases/77_容器_追加是列表方法.jsh"
