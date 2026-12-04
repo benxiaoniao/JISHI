@@ -33,6 +33,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
+
+# 🔴 **整条文件进串行节**（`计时` 那是历史标记名，真意是「别放并行」）。
+#
+# 理由：这个模块要跑 `cargo build --release`（十几秒纯 CPU）+ 两三次 gcc。
+# 放在并行节里会把负载抬起来 —— 实测全量第 1 节从 **490 秒涨到 735 秒**，
+# 然后 `test_m111` / `test_m138` 这类对负载敏感的判据开始偶发红
+# （单独跑都是绿的）。AGENTS §1 第 3 条说的「CPU 太重会拖垮并行」就是这件事。
+pytestmark = pytest.mark.计时
 CRATE = ROOT / "rust-embed"
 示例 = ROOT / "examples" / "embed" / "c"
 
@@ -44,6 +52,7 @@ CRATE = ROOT / "rust-embed"
     "jishi_embed_run_source",
     "jishi_embed_run_bytecode",
     "jishi_embed_compile",
+    "jishi_embed_take_output",
     "jishi_embed_last_error",
     "jishi_embed_free_string",
     "jishi_embed_version",
@@ -126,7 +135,7 @@ def test_头文件在且声明了全部入口():
 # 二、符号表：真的导出出来了
 # ---------------------------------------------------------------------------
 
-def test_动态库导出了九个符号(动态库):
+def test_动态库导出了十个符号(动态库):
     工具 = shutil.which("objdump") or shutil.which("nm")
     assert 工具, "没有 objdump / nm —— 查不了符号"
     if "objdump" in 工具:
@@ -189,3 +198,52 @@ def test_示例用的是别名导入_不是裸导入文本():
     文 = (示例 / "main.c").read_text(encoding="utf-8")
     assert "导入 文本 为 文本库" in 文, "示例应该用别名导入"
     assert "文本库.小数位" in 文
+
+
+@pytest.mark.skipif(not _能编c(), reason="没有 C 编译器")
+def test_take_output_不设io时能取到输出(动态库, tmp_path):
+    """`take_output` 是真 API，不能只验「符号在」。
+
+    🔴 这条盯的是我改过的一个**行为**：第一版「没设 I/O 就写 stdout」，
+    结果 `take_output` 永远拿到空（输出已经被送走了）。C 示例设了 I/O，
+    所以那个例子**看不出**这个 bug —— 必须有一条**不设 I/O** 的判据。
+    """
+    (tmp_path / "t.c").write_text(r"""
+#include <stdio.h>
+#include <string.h>
+#include "jishi_embed.h"
+
+int main(void) {
+    JishiVm *vm = jishi_embed_new();
+    /* 故意**不** set_io */
+    if (jishi_embed_run_source(vm, "打印(\"甲\")\n打印(\"乙\")\n", "a.jsh") != 0) {
+        printf("跑挂了\n");
+        return 1;
+    }
+    char *out = jishi_embed_take_output(vm);
+    printf("[%s]", out ? out : "(空)");
+    /* 取走之后必须清空 —— 第二次该是 NULL */
+    char *again = jishi_embed_take_output(vm);
+    printf("|%s|", again == NULL ? "NULL" : again);
+    jishi_embed_free_string(out);
+    jishi_embed_free_string(again);
+    jishi_embed_free(vm);
+    return 0;
+}
+""", encoding="utf-8")
+    shutil.copy2(示例 / "jishi_embed.h", tmp_path / "jishi_embed.h")
+    shutil.copy2(动态库, tmp_path / 动态库.name)
+    cc = next(c for c in ("gcc", "cc", "clang") if shutil.which(c))
+    r = subprocess.run([cc, "t.c", "-L.", "-ljishi_embed", "-o", "t"],
+                       cwd=str(tmp_path), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=300)
+    assert r.returncode == 0, f"编失败：\n{r.stderr[-1000:]}"
+    exe = tmp_path / ("t.exe" if os.name == "nt" else "t")
+    r2 = subprocess.run([str(exe)], cwd=str(tmp_path), capture_output=True,
+                        text=True, encoding="utf-8", errors="replace", timeout=300)
+    出 = (r2.stdout + r2.stderr).strip()
+    assert r2.returncode == 0, f"跑失败：{出[-600:]}"
+    # 输出里应当有甲和乙（顺序：output 在前）
+    assert "甲" in 出 and "乙" in 出, f"take_output 没拿到输出：{出[:400]}"
+    # 取走之后必须清空
+    assert "|NULL|" in 出, f"第二次 take_output 不该还有东西：{出[:400]}"

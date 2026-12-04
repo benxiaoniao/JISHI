@@ -8811,6 +8811,20 @@ pub fn get_output_err(vm: &VM) -> &str {
     &vm.output_err
 }
 
+/// **取走**当前攒下的输出（并清空）—— M251/M252 的嵌入场景要它。
+///
+/// 为什么需要「取走」而不只是 `get_output`：嵌入方（GDExtension、引擎回调）
+/// 是**一次调用一个结果**的，同一个 VM 会被反复调。只读不拿，第二次调用就会
+/// 把第一次的输出再带一遍。
+///
+/// ⚠️ 错误输出**一起并进返回值**（嵌入方只要「这次跑了什么」，
+/// 分不分 stderr 由它自己决定 —— 多给一个返回值反而让人要调两次）。
+pub fn take_output(vm: &mut VM) -> String {
+    let mut 全 = std::mem::take(&mut vm.output);
+    全.push_str(&std::mem::take(&mut vm.output_err));
+    全
+}
+
 pub fn get_output(vm: &VM) -> &str {
     &vm.output
 }

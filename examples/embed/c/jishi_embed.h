@@ -80,6 +80,14 @@ JISHI_API int jishi_embed_run_bytecode(JishiVm *vm, const char *json);
  * 失败返 NULL（错误在 last_error 里）。 */
 JISHI_API char *jishi_embed_compile(const char *src, const char *filename);
 
+/* **取走**这次调用攒下的输出（malloc 出来的，用完 free_string）。
+ * 没输出返 NULL。
+ *
+ * 🔴 为什么需要它：嵌入方（游戏引擎、编辑器回调）是**一次调用一个结果**的，
+ * 同一个 VM 会被反复调 —— 只读不拿，第二次就把第一次的输出再带一遍。
+ * 也正因为这个，「没设 io 时不写 stdout」：输出留在 VM 里等你来取。 */
+JISHI_API char *jishi_embed_take_output(JishiVm *vm);
+
 /* ---- 错误与内存 ---- */
 /* 上一次的错误（**渲染好的完整文本**：源码行 + ^ + 调用链 + 修法建议）。
  * 没错误返 NULL。必须 free_string。 */

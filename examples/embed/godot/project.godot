@@ -1,0 +1,16 @@
+; 基石 × Godot 4 的最小项目（M252）。
+;
+; 用 Godot 4.2+ 打开这个目录，直接 F5 运行。
+; `main.gd` 里演示了「同进程跑基石脚本」—— 不是 OS.execute 起子进程。
+
+config_version=5
+
+[application]
+
+config/name="基石嵌入示例"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.2")
+
+[rendering]
+
+renderer/rendering_method="mobile"

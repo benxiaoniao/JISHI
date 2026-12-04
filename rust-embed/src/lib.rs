@@ -238,6 +238,33 @@ pub unsafe extern "C" fn jishi_embed_run_bytecode(
     })
 }
 
+/// **取走**这次调用攒下的输出（`malloc` 出来的，用完 `free_string`）。
+///
+/// 嵌入方（游戏引擎、编辑器回调）是「一次调用一个结果」的：同一个 VM 会被
+/// 反复调，只读不拿 ⇒ 第二次就把第一次的输出再带一遍。
+///
+/// 没输出时返 `NULL`（不是空串 —— 让调用方能区分「没跑出东西」和「跑了但没打印」）。
+///
+/// # Safety
+/// `vm` 有效。
+#[no_mangle]
+pub unsafe extern "C" fn jishi_embed_take_output(vm: *mut JishiVm) -> *mut c_char {
+    if vm.is_null() {
+        return std::ptr::null_mut();
+    }
+    match &mut (*vm).vm {
+        Some(m) => {
+            let 文 = jishi_ffi::take_output(m);
+            if 文.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                交出去(文)
+            }
+        }
+        None => std::ptr::null_mut(),
+    }
+}
+
 /// 上一次的错误（**渲染好的完整文本**：源码行 + `^` + 调用链 + 修法建议）。
 ///
 /// 没有错误时返 `NULL`。**必须**用 `jishi_embed_free_string` 释放。
@@ -296,7 +323,13 @@ fn 跑源码(v: &mut JishiVm, 源: &str, 名: &str) -> Result<(), String> {
     // **按文件名读磁盘**的 —— 嵌入场景下那个文件通常不存在（源码是内存里的
     // 字符串），于是错误文本里的源码行是**空的**：用户看到「第 6 行」
     // 却看不到第 6 行是什么。所以这里把源码行记下来、走 `render_error_with`。
-    跑带源码(&mut m, v.io, 源)
+    let 结果 = 跑带源码(&mut m, v.io, 源);
+    // 🔴 **必须把这个 VM 存回句柄**，否则：
+    //   · `take_output` 永远是 `None`（它读的是 `v.vm`）；
+    //   · 下次 `run_bytecode` 也接不上。
+    // ⇒ 症状是「跑了但取不到输出」—— 这条是**判据抓出来的**，不是推理出来的。
+    v.vm = Some(m);
+    结果
 }
 
 /// 同 `跑`，但错误渲染用**手上的源码行**（而不是去磁盘读）。
@@ -327,21 +360,22 @@ fn 跑(m: &mut VM, io: Option<HostIo>) -> Result<(), String> {
     }
 }
 
-/// 把 VM 攒下的输出喂给宿主（没设 I/O 就写 stdout —— 那是「当脚本跑」的语义）。
+/// 把 VM 攒下的输出喂给宿主。
+///
+/// 🔴 **没设 I/O 时就什么都不做** —— 输出留在 VM 里，等调用方 `take_output` 取。
+///
+/// 为什么不是「没设就写 stdout」：嵌入场景里**宿主的标准流不该被脚本污染**
+/// （Godot 的日志、编辑器的输出面板都要自己控制）。所以「默认写 stdout」这件事
+/// 只属于 CLI（`jishi 文件.jsh`），不属于库。
+///
+/// ⚠️ 这条是**改过的**：第一版没设 I/O 就写 stdout，结果 `take_output` 永远拿到空
+/// —— 因为输出已经被送走了。C 示例设了 I/O，所以那个例子看不出这个 bug。
 fn 发输出(m: &VM, io: Option<HostIo>) {
-    match io {
-        Some(h) if h.write.is_some() => {
-            let w = h.write.unwrap();
-            for 段 in [jishi_ffi::get_output(m), jishi_ffi::get_output_err(m)] {
-                if !段.is_empty() {
-                    unsafe { w(h.ud, 段.as_ptr() as *const c_char, 段.len()) };
-                }
-            }
-        }
-        _ => {
-            use std::io::Write;
-            let _ = std::io::stdout().write_all(jishi_ffi::get_output(m).as_bytes());
-            let _ = std::io::stderr().write_all(jishi_ffi::get_output_err(m).as_bytes());
+    let Some(h) = io else { return };
+    let Some(w) = h.write else { return };
+    for 段 in [jishi_ffi::get_output(m), jishi_ffi::get_output_err(m)] {
+        if !段.is_empty() {
+            unsafe { w(h.ud, 段.as_ptr() as *const c_char, 段.len()) };
         }
     }
 }

@@ -1,0 +1,23 @@
+; 基石 × Godot 4 的 GDExtension 配置（M252）。
+;
+; 用法：把编译出来的动态库放到本目录（或 `bin/`），然后 Godot 打开这个项目。
+;
+; ⚠️ `entry_symbol` 必须和 C 里那个 `GDE_EXPORT` 函数名**逐字一致**，
+;    否则加载时只报「找不到入口」，不告诉你哪里错。
+
+[configuration]
+
+; 最低要 Godot 4.2（`classdb_register_extension_class6` 是 4.2 才有的）。
+; 本示例在 **4.7.2** 上开发。
+entry_symbol = "jishi_godot_library_init"
+compatibility_minimum = "4.2"
+reloadable = true
+
+[libraries]
+
+windows.debug.x86_64 = "jishi_godot.dll"
+windows.release.x86_64 = "jishi_godot.dll"
+linux.debug.x86_64 = "libjishi_godot.so"
+linux.release.x86_64 = "libjishi_godot.so"
+macos.debug = "libjishi_godot.dylib"
+macos.release = "libjishi_godot.dylib"

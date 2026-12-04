@@ -1,5 +1,97 @@
 ## [未发布]
 
+### 🔴 全量在本地跑会**卡死**（用户截图抓到的真问题，2026-12-04）
+
+**症状**：本地 `tools/test_all.py` 从 490 秒涨到 **705 秒**，然后 worker 硬崩
+（`node down`），`test_m111` / `test_m138` 这类**与负载无关**的判据开始偶发红
+（单独跑都是绿的）。
+
+**用户截图直接指出根因**：任务管理器里堆着 **4 个「安装 M200自检XXXX」白屏窗口**
++ 一堆 `jishi-rs.exe`（命令行写着 `M221` / `M223` / `M229` / `M176 存本地`）。
+
+⇒ 那些是 **GUI 判据真开了窗口，在等用户点**。
+
+**为什么会这样**：`JISHI_NO_GUI=1` 这个开关**只有 CI 的 workflow 设**
+（`env: JISHI_NO_GUI: "1"`），而 `tools/test_all.py` **自己不设** ⇒
+本地跑全量，安装器向导 / 原生窗口 / 多窗口 / 桌面托盘那些判据**真弹窗**，
+在并行 worker 里**等到天荒地老**。
+
+**修法**：`tools/test_all.py` **默认就设 `JISHI_NO_GUI=1`**，要带 GUI 用 `--有界面`。
+
+**实测**：第 1 节 **705 → 426 秒**，两节全绿，不再有 `node down`。
+
+📌 **判断依据**：全量是**回归验证**，GUI 判据在「无人值守 + 并行」下必然卡；
+要验 GUI 应该**单独跑那几个文件**（它们自己也读这个变量）。
+
+📌 **记一笔**：这个坑从 M174（加原生窗口）就在了，一直靠 CI 的 env 掩盖着。
+**只有本地跑全量才会撞上** —— 而「本地跑全量」正是每次收口都要做的事。
+
+### M251 补：`jishi_embed_take_output`（2026-12-04）
+
+嵌入方（游戏引擎、编辑器回调）是**一次调用一个结果**的：同一个 VM 会被反复调，
+只读不拿 ⇒ 第二次就把第一次的输出再带一遍。加了「取走并清空」的入口。
+
+**顺带修了一个真 bug**（判据抓出来的，不是推理出来的）：
+`run_source` 里新建的 VM **跑完就丢了**，句柄里的 `vm` 字段一直是 `None`
+⇒ `take_output` 永远返回空。**C 示例看不出这个** —— 它设了 I/O，输出走的是回调。
+只有「不设 I/O、纯取输出」那条判据才照得出来。
+
+还改了一个**行为**：`发输出` 以前「没设 I/O 就写 stdout」，现在**什么都不做**
+（输出留在 VM 里等 `take_output`）。理由：嵌入场景里宿主的标准流不该被脚本污染
+（Godot 的日志、编辑器的输出面板都要自己控制）。「默认写 stdout」只属于 CLI。
+
+### M252 · Godot 4 GDExtension 示例 —— **骨架阶段**（2026-12-04）
+
+⚠️ **这一站没做完，如实写清楚**。
+
+| 件 | 状态 |
+|---|---|
+| `project.godot` / `main.tscn` / `main.gd` | ✅ 写完（Godot 能直接打开） |
+| `jishi.gdextension`（`entry_symbol` / 兼容版本） | ✅ |
+| 嵌入层 dll（M251） | ✅ 已能用 |
+| **GDExtension 的 C 桥**（`jishi_godot_library_init`） | ❌ **没写** |
+
+**为什么没写**：我试了一版，**编译不过**，而且不是「再改几行」的量 ——
+我对 Godot 4.7 的 GDExtension C API 记错了好几处：
+
+| 我写的（错） | 真实 |
+|---|---|
+| `...StringNameNewWithUtf8CharsAndLen2` | `...AndLen`（**没有 `2`**） |
+| `...StringNewWithUtf8CharsAndLen2` | 同上 |
+| `GDExtensionInterfaceVariantGetPtrInternalGetter` | **不存在** |
+| `GDExtensionInterfacePrintLine` | **不存在**（只有 `print_error` / `print_warning`） |
+| `String`（当结构体用） | **GDExtension 里没有这个类型** —— 那是不透明的 `GDExtensionStringPtr`（24 字节存储），`String` 是 godot-cpp 的 C++ 东西 |
+
+还发现两个语义上的坑：**注册类必须在 `initialize` 回调里**（按 level 判断），
+不能直接在 `library_init` 里干；**`create_instance_func` 里必须 `object_set_instance`**，
+否则 `p_instance` 是垃圾。
+
+🔴 **我把那一版删了。** 编译不过的代码留在仓库里**比不留更糟** ——
+下一个人会以为它只是有点小问题，去改几行，然后浪费半天。
+核对清单留在 `examples/embed/godot/README.md` 里，那是下一轮的直接输入。
+
+**已经能验证的事**（判据当真）：
+- 项目文件齐全，`entry_symbol` 是具体名字（不是占位符）、兼容版本 ≥ 4.2
+- `main.gd` 先 `ClassDB.class_exists("Jishi")` 再 `new()`（否则用户拿到的是
+  含糊的 null 报错）
+- **README 明确写了「哪部分没做完」**（这一条最重要 —— 防止下一个人以为能用）
+- **仓库里没有编译不过的 C**（判据会扫 `*.c` 并失败）
+- 有 Godot 时跑 `--version` 确认 ≥ 4.2
+
+⚠️ **M251 的判据在 CI 上也可能 skip**：那组判据要 `cargo build` + `gcc`，
+而且 gnu 工具链编 `cdylib` 需要 `dlltool` 在 PATH 里。判据会先 `_能编()` 探测，
+缺工具就 **skip**（不是红）。⇒ **哪台机器验过、哪台没验，要心里有数**：
+本机（配好 mingw）7 条全过；CI 上 Linux 有 binutils 应该能过，
+Windows runner 用 msvc 的话 `cdylib` 不经过 `dlltool`、也能过 —— 但**没实测**。
+
+⚠️ **CI 上是空白**：没有「真在 Godot 里跑一遍」的判据（CI 上没 Godot，
+本机也不该让判据启动 GUI）。这类能力该由作者在有 Godot 的机器上手动验 ——
+按 §1 第 6 条的规矩，**跳过不等于验过**，记在这里。
+
+**不用等 GDExtension 也能做的事**：`examples/embed/c/main.c` 那个 80 行的宿主
+已经在**同一个进程里**跑通了（编、跑、取输出、报错带源码行）。
+GDExtension 只是多一层 Godot 的壳，核心能力一模一样。
+
 ### M251 · 嵌入层：把 Rust VM 包成 C ABI（2026-12-04）
 
 **一句话**：别人的程序现在能把基石当**脚本引擎**嵌进去了 —— 不是「文档说可以」，
