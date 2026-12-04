@@ -74,12 +74,33 @@ GDExtension 的 C API **没有 `print_line`**（那是 godot-cpp 的 C++ 便利�
 `variant_get_ptr_internal_getter(TYPE_STRING)` → `to_utf8_chars` 读出来就行，无所有权问题。
 ⇒ 所以这一版「收 String → 返回 int」，先跑通。
 
-### 2. 方法注册的 `arguments_info` 是空的
+### 2. 方法注册的 `arguments_info` 是空的（**试过三次，都崩**）
 
 `argument_count = 0`。运行时**能按位置传参**（GDScript 那边的类型错误由引擎兜），
-但**编辑器里看不到参数类型提示**、也没有默认值。
-要填得造 `GDExtensionPropertyInfo[]`（每个都带 name / type / class_name / hint）——
-下一轮的事，不影响「能跑」。
+但**编辑器里看不到参数名/类型提示**，签名帮助也不显示。
+
+**我试过三条路，全部让 Godot 在 `--import` 时段错误**（`signal 11`）：
+
+| 试法 | 结果 |
+|---|---|
+| ① `static GDExtensionPropertyInfo 参数项们[8]`，三个方法共用 | 崩。当时以为是「引擎只存指针，第二次 `memset` 就悬空」 |
+| ② 每个方法 `malloc` 独占 + StringName 也 `malloc` | 还是崩，而且**崩在 dll 析构**（`~jishi_godot.d+19a0`） |
+| ③ 只把 `类S` / `方法S` 改 malloc（不动参数表） | 也崩 ⇒ 说明**连方法名的 StringName 都不能由 dll 自己持有** |
+
+⇒ **`GDExtensionPropertyInfo` 里 `name` / `class_name` 的所有权规则我没搞对**。
+很可能它们要的是**引擎持有**的 StringName（`string_name_new_*` 会往引擎那边分配），
+而不是我在 dll 里 `calloc` 的一块裸内存 —— 但 `string_name_new` 系列到底分配在哪、
+谁释放，光看头文件看不出来。
+
+**我不再硬猜**：「编辑器里看不到参数提示」是可接受的降级，
+「一 `--import` 就崩」不是。**回退到能跑的版本**，把坑留在这里。
+
+📌 **下一轮的正确方向**（别再从 C 侧猜）：
+读 Godot 源码里 `arguments_info` 的消费路径（`core/extension/gdextension.cpp`
+的 `_register_extension_class_internal` / `ClassDB::bind_methodfi`），
+看它**怎么对待接到的 `StringName`** —— 或者干脆用 **godot-cpp** 的 C++ 封装写这一层
+（它有 `StringName` 的 RAII，这些所有权问题自动解决）。
+C 侧「手搓 StringName」这条路本身的收益不值得再投入时间。
 
 ### 3. 退出时报 `1 ObjectDB instance was leaked`
 
