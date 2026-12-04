@@ -63,44 +63,113 @@ def test_main_gd_会先检查类在不在():
     assert "push_error" in 文, "没加载时该给一句能照做的提示"
 
 
-def test_README_把没做完的写清楚了():
-    """🔴 这条是这一站最重要的一条判据。
+def test_README_写了已知限制():
+    """🔴 这一站最重要的一条判据：**把不完美的地方写清楚**。
 
-    如果 README 只写「已完成」，下一个人（或三个月后的我）会以为 GDExtension
-    能用、去调 `Jishi.new()`、然后困惑为什么崩。**必须写明「C 桥还没写」**。
+    M252 现在是「能跑」了，但**有三处已知限制**（输出走 print_error 显示红色 /
+    参数表没填 / 退出时报 ObjectDB 泄漏）。如果 README 只写「成功」，下一个人
+    会以为这些都正常，然后在生产里撞上。
+
+    ⇒ 判据盯的不是「有没有做完」，是「**有没有说实话**」。
     """
     文 = (例子 / "README.md").read_text(encoding="utf-8")
-    assert "还没写" in 文 or "待办" in 文, "README 没写「哪部分没做完」"
-    assert "jishi_godot_library_init" in 文, "README 没留下 C 桥的约定名"
-    # 我踩过的错要留在里面（不然下一轮会再踩一遍）
-    assert "没有 `String`" in 文 or "没有 String" in 文, (
+    for 要点 in ("print_error", "arguments_info", "ObjectDB"):
+        assert 要点 in 文, f"README 没写「{要点}」这条已知限制"
+
+    # 我踩过的坑必须留在里面（不然下一轮会再记错一遍）
+    assert "没有这个类型" in 文 or "godot-cpp" in 文, (
         "README 没提醒「GDExtension 里没有 String 结构体」—— 这是个必踩的坑")
     assert "print_line" in 文, "README 没提醒「GDExtension 没有 print_line」"
     assert "initialize" in 文, "README 没写「注册要在 initialize 回调里」"
+    assert "ClassDB.instantiate" in 文, (
+        "README 没写「GDScript 要用 ClassDB.instantiate，不能 Jishi.new()」")
 
 
-def test_没留下编译不过的c代码():
-    """仓库里**不许**有「我知道它编不过」的 C 文件。
+def test_c桥文件在且没被掏空():
+    """C 桥必须**真写在仓库里**（不是只有文档）。
 
-    我这一轮试的那版删了 —— 留着比不留更糟：下一个人会以为它只是有点小问题，
-    去改几行，然后浪费半天。核对清单留在 README 里就够了。
+    ⚠️ 这条以前是反的（「不许留编译不过的 C」）—— 那时 C 桥没写。
+    现在它写完了、能编、有判据真跑过 ⇒ 判据改成「**在，且不是空壳**」。
     """
-    for p in 例子.rglob("*.c"):
-        pytest.fail(f"examples/embed/godot/{p.relative_to(例子)} 是没验证过的 C —— "
-                    "要么写完验过再放，要么把清单写进 README（见那里）")
+    桥 = 例子 / "src" / "jishi_gdext.c"
+    assert 桥.is_file(), "src/jishi_gdext.c 不在 —— C 桥被删了？"
+    文 = 桥.read_text(encoding="utf-8")
+    assert "jishi_godot_library_init" in 文, "没找到入口函数"
+    assert "initialize" in 文, "没挂 initialize 回调（注册不会生效）"
+    assert "object_set_instance" in 文, "没绑实例（p_instance 会是垃圾）"
+    assert "jishi_embed_run_source" in 文, "没调嵌入层 —— 那它跑什么？"
+    # 至少要有点体量（防「只剩个 shell」）
+    assert len(文.splitlines()) > 200, f"C 桥只有 {len(文.splitlines())} 行，像被掏空了"
 
 
 # ---------------------------------------------------------------------------
-# 一条**删掉**的判据（记在这里，免得下次又想加）
+# 真在 Godot 里跑一遍（有 Godot 才跑；⚠️ 打「计时」= 进串行节）
 # ---------------------------------------------------------------------------
-#
-# 我原来写了一条：`skipif 有 F:/Godot` 就启动 `Godot --version` 查版本 ≥ 4.2。
-# **删了**，因为它**代价远大于价值**：
-#
-# · 启动 Godot 会初始化 Vulkan / 显卡驱动，在本机实测要好几秒；
-# · 它在**并行节**里一跑，第 1 节从 490 秒涨到 **693 秒**，
-#   然后 `test_m111` / `test_m138` 开始偶发红、**worker 直接硬崩**（「node down」）。
-# · 而它验证的东西（「Godot 够不够新」）**不是代码的事** —— README 里一句话就够。
-#
-# ⇒ 判据该验**代码行为**，不该验**机器装了什么**。真要在 Godot 里跑一遍，
-#   那是有 Godot 的人手动做的事（CHANGELOG 里写清了「CI 上是空白」）。
+
+import os
+import shutil
+import subprocess
+
+_有godot = any((Path(p) / "Godot_v4.7.2-stable_win64_console.exe").is_file()
+               for p in ("F:/Godot", "C:/Godot"))
+
+
+def _找godot():
+    for d in ("F:/Godot", "C:/Godot"):
+        p = Path(d)
+        if not p.is_dir():
+            continue
+        xs = sorted(p.glob("Godot_v*_console.exe")) or sorted(p.glob("Godot_v*_win64.exe"))
+        if xs:
+            return xs[-1]
+    return None
+
+
+@pytest.mark.计时   # 要 `--import` + 启引擎，重活 —— 进串行节
+@pytest.mark.skipif(not _有godot, reason="本机没有 Godot（CI 上是空白）")
+def test_在Godot里真跑一段基石代码(tmp_path):
+    """**这是 M252 唯一一条「真跑」判据**。
+
+    它做的事：把示例项目复制到临时目录 → 编 dll → `--import` → 跑主场景 →
+    检查输出里有基石算出来的值。
+
+    ⚠️ 这条在 **CI 上是空白**（runner 没 Godot）。「跳过不等于验过」——
+    CHANGELOG 里写清了哪台机器验过。
+    """
+    godot = _找godot()
+    if godot is None:
+        pytest.skip("找不到 Godot 可执行文件")
+
+    # ① 编（符号 + 拷贝）—— 用正式脚本，不自己拼命令
+    env = dict(os.environ)
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_embed.py")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=1200)
+    if r.returncode != 0:
+        pytest.skip(f"编不出嵌入层（缺工具链）：{r.stderr[-200:]}")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_godot_gdext.py"),
+                        "--godot", str(godot)],
+                       capture_output=True, text=True, encoding="utf-8", timeout=1200, env=env)
+    assert r.returncode == 0, f"编 GDExtension 失败：\n{r.stdout[-1200:]}\n{r.stderr[-1200:]}"
+
+    # ② 复制整个示例目录到临时位置（别污染仓库）
+    项目 = tmp_path / "proj"
+    shutil.copytree(例子, 项目, ignore=shutil.ignore_patterns(".godot"))
+
+    # ③ `--import`（**必须**，否则 Godot 不认 .gdextension —— 实测过）
+    subprocess.run([str(godot), "--headless", "--path", str(项目), "--import"],
+                   capture_output=True, text=True, encoding="utf-8",
+                   errors="replace", timeout=600)
+
+    # ④ 跑主场景几帧
+    r = subprocess.run([str(godot), "--headless", "--path", str(项目),
+                        "--quit-after", "60"],
+                       capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=600)
+    出 = r.stdout + r.stderr
+    # 基石算出来的值真的出来了（`总分 259` / `平均 86.3` 来自 main.gd 里那段）
+    assert "总分 259" in 出, f"没看到基石算出的总分：\n{出[-1500:]}"
+    assert "平均 86.3" in 出, f"没看到平均分：\n{出[-1500:]}"
+    assert "返回码 = 0" in 出, f"跑失败（返回码非 0）：\n{出[-1500:]}"
+    # 报错那条也要成立（带源码行 + ^）
+    assert "不能除以零" in 出
+    assert "2 │" in 出 and "^" in 出, f"错误显示没带源码行/指针：\n{出[-1500:]}"

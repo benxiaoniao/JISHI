@@ -102,3 +102,12 @@ site/
 # 跑分/语料残留（评测题在仓库根跑，个别题会落文件）
 test.pdf
 配置.json
+
+# M252：Godot 的构建产物（dll/so + 从本机 Godot 导出的头文件）
+# ⚠️ **不提交** —— GDExtension 的 ABI 随版本变，提交一份等于把某个版本冻结进仓库。
+#    别人跑 `python tools/build_godot_gdext.py` 从**自己的** Godot 现导。
+examples/embed/godot/*.dll
+examples/embed/godot/*.so
+examples/embed/godot/*.dylib
+examples/embed/godot/src/gdextension_interface.h
+examples/embed/godot/.godot/

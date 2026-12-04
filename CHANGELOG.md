@@ -40,6 +40,90 @@
 （输出留在 VM 里等 `take_output`）。理由：嵌入场景里宿主的标准流不该被脚本污染
 （Godot 的日志、编辑器的输出面板都要自己控制）。「默认写 stdout」只属于 CLI。
 
+### M252 · Godot 4 GDExtension —— **能跑了**（2026-12-05）
+
+**在 Godot 自己的进程里**跑基石代码。实测（Godot **4.7.2**，headless）：
+
+```
+=== 跑一段基石代码 ===
+总分 259
+平均 86.3
+返回码 = 0（0 = 成功）
+=== 报错也要能看 ===
+错误 E2001：不能除以零
+  ┌─ <嵌入>:2:6
+  │
+  2 │ 打印(甲 / 0)
+    │      ^
+```
+
+三个方法：`跑(源码) -> int`（0 成功 / 非 0 失败）· `打印输出去()` · `取错误()`。
+
+📌 **前一天我还是「骨架阶段」**（C 桥编译不过、删了）。**这一轮把它写完了**，
+过程里记下的核对清单直接派上用场 —— 「把没做完的地方和真实名字写清楚」
+这件事的价值就在这里。
+
+### 🔴 踩了 8 个坑，全写在 `examples/embed/godot/README.md`
+
+**API 记错四处**：`...StringNameNewWithUtf8CharsAndLen2` 实际没有 `2` ·
+`GDExtensionInterfacePrintLine` **不存在** · **GDExtension 里没有 `String` 结构体**
+（那是 godot-cpp 的 C++ 东西）· `...VariantGetPtrInternalGetter` 的真实类型名是
+`GDExtensionInterfaceGetVariantGetInternalPtrFunc` 而且**按类型取两层**。
+
+**签名对不上三处**：`classdb_construct_object` 只收 **1 个**参数 ·
+`object_set_instance` 要 **3 个**（**要类名**！）· `print_error` 是
+`(desc, func, file, line, notify)` 而 desc 是 **NUL 结尾**串（不是 text+len）。
+
+**`GDExtensionClassMethodInfo` 的字段名**：`method_userdata` / `has_return_value` +
+`return_value_info`（指针）/ `arguments_info` / `ptrcall_func` —— 全不是我想的那个。
+
+**两个语义坑**：注册必须在 `initialize` 回调里（判 level），不能直接在 `library_init` 里干；
+`create_instance_func` 里必须 `object_set_instance`。
+
+**两个 GDScript 侧的坑**（都是实测撞出来的）：
+① `Jishi.new()` 报「Identifier not declared」—— GDExtension 的类是**运行期**注册的，
+GDScript 编译期不认识 ⇒ 必须 `ClassDB.instantiate("Jishi")`。
+② `"""..."""` 多行字符串**保留文件缩进** —— `.gd` 用 tab，你在里面写空格 ⇒
+基石当场报 `E0102 缩进混用了 Tab 和空格`。⇒ 用拼接。
+
+### 三处已知限制（README 里也写了，不藏）
+
+1. **输出显示成红色** —— GDExtension 没有 `print_line`，只能走 `print_error`。
+   想「返回 String」的话：**没有 `string_destroy`**，临时 String 的引用计数没法收拾
+   ⇒ 每调一次漏一份内存。「收 String」则没这个问题（引擎入参）。
+   所以这一版「收 String → 返回 int」。
+2. **方法注册的 `arguments_info` 是空的** —— 运行时能按位置传参，但编辑器里
+   看不到参数类型提示、没有默认值。
+3. **退出时报 `1 ObjectDB instance was leaked`** —— 不影响功能，但确实是泄漏。
+
+### 构建与验证
+
+`tools/build_godot_gdext.py`：
+① 从**你自己的** Godot 现导 `gdextension_interface.h`（**不提交头文件** ——
+ABI 随版本变，提交一份等于把某个版本冻结进仓库）；
+② `gcc -shared` 编桥；③ 拷 dll 到头文件到示例目录。
+
+⚠️ **`--import` 是必须的** —— 不做这一步 Godot 根本不认 `.gdextension`（实测）。
+
+判据 `test_m252_godot.py` 6 条，其中一条**真在 Godot 里跑**（复制项目 → 编 → import
+→ 跑主场景 → 查「总分 259」/「平均 86.3」/「返回码 = 0」/ 错误带源码行）。
+⚠️ **这条在 CI 上是空白**（runner 没 Godot）——「跳过不等于验过」，如实记在这里：
+**本机（Godot 4.7.2）验过**。
+
+### M251 补：`jishi_embed_take_output`（2026-12-04）
+
+嵌入方（游戏引擎、编辑器回调）是**一次调用一个结果**的：同一个 VM 会被反复调，
+只读不拿 ⇒ 第二次就把第一次的输出再带一遍。加了「取走并清空」的入口。
+
+**顺带修了一个真 bug**（判据抓出来的，不是推理出来的）：
+`run_source` 里新建的 VM **跑完就丢了**，句柄里的 `vm` 字段一直是 `None`
+⇒ `take_output` 永远返回空。**C 示例看不出这个** —— 它设了 I/O，输出走的是回调。
+只有「不设 I/O、纯取输出」那条判据才照得出来。
+
+还改了一个**行为**：`发输出` 以前「没设 I/O 就写 stdout」，现在**什么都不做**
+（输出留在 VM 里等 `take_output`）。理由：嵌入场景里宿主的标准流不该被脚本污染
+（Godot 的日志、编辑器的输出面板都要自己控制）。「默认写 stdout」只属于 CLI。
+
 ### M252 · Godot 4 GDExtension 示例 —— **骨架阶段**（2026-12-04）
 
 ⚠️ **这一站没做完，如实写清楚**。
