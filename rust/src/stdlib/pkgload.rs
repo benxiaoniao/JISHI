@@ -65,7 +65,101 @@ use crate::{JishiError, Val};
 pub(crate) fn module() -> std::collections::HashMap<String, Val> {
     let mut m = std::collections::HashMap::new();
     m.insert("加载".to_string(), crate::builtin("加载", |args, vm| 加载(args, vm)));
+    // **M249**：`包.列出` —— 读安装缓存目录（`.jishi/packages/`）。
+    m.insert("列出".to_string(), crate::builtin("列出", |args, _vm| 列出(args)));
+    m.insert("安装".to_string(), crate::builtin("安装", |args, _vm| 安装(args)));
     m
+}
+
+/// `包.列出()` → `[{名字, 版本, 描述}, …]`（按名字排序）。
+///
+/// 📌 口径与 Python 侧 `packages.list_packages` **一致**：读的是**安装缓存目录**
+/// （项目 `.jishi/packages/` 优先，其次 `~/.jishi/packages/`），不是「当前脚本
+/// 能 `导入` 的那些」—— 后者还包括「就放在脚本旁边、没装进缓存」的包。
+///
+/// ⚠️ `包.json` 只扫 `"名字"` / `"版本"` / `"描述"` 三个键（字符串值），
+/// **不引 JSON 依赖**：这个模块要读的是一份**自己写出去**的元数据，
+/// 写的是固定格式，扫键比引一个解析器便宜。
+fn 列出(args: &[Val]) -> Result<Val, JishiError> {
+    crate::stdlib::need_range("列出", args, 0, 0)?;
+    let mut 结果: Vec<Val> = Vec::new();
+    for 根 in 候选包根() {
+        let Ok(目录们) = std::fs::read_dir(&根) else { continue };
+        let mut 名们: Vec<String> = 目录们
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        名们.sort();
+        for 名 in 名们 {
+            let 元 = 读包元(&根.join(&名));
+            let mut 条 = crate::Dict::new();
+            crate::dict_set(&mut 条, Val::Str("名字".into()),
+                            Val::Str(元.0.unwrap_or_else(|| 名.clone()).into()));
+            crate::dict_set(&mut 条, Val::Str("版本".into()),
+                            Val::Str(元.1.unwrap_or_else(|| "未知".to_string()).into()));
+            crate::dict_set(&mut 条, Val::Str("描述".into()),
+                            Val::Str(元.2.unwrap_or_default().into()));
+            结果.push(Val::Dict(std::rc::Rc::new(std::cell::RefCell::new(条))));
+        }
+        // 只读**第一个**存在的根（与 Python 侧 `packages_root()` 的「优先项目」一致）
+        break;
+    }
+    Ok(Val::List(std::rc::Rc::new(std::cell::RefCell::new(结果))))
+}
+
+/// 装了包的根目录（项目优先，其次用户目录）—— 与 `packages.packages_root` 同序。
+fn 候选包根() -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        v.push(cwd.join(".jishi").join("packages"));
+    }
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        v.push(std::path::PathBuf::from(home).join(".jishi").join("packages"));
+    }
+    v.retain(|p| p.is_dir());
+    v
+}
+
+/// 从 `包.json` 里扫出 (名字, 版本, 描述)。
+///
+/// ⚠️ 故意**不是**通用 JSON 解析：只认 `"键": "值"` 这种形状。
+/// `包.json` 是我们自己写出去的，三个键都是字符串 —— 够用，且不用引依赖。
+/// 扫不到就给 `None`，调用方各自兜底（不报错：一个包的元数据坏了，
+/// 不该让 `包.列出` 整趟失败）。
+fn 读包元(目录: &std::path::Path) -> (Option<String>, Option<String>, Option<String>) {
+    let Ok(文) = std::fs::read_to_string(目录.join("包.json")) else {
+        return (None, None, None);
+    };
+    let 取 = |键: &str| -> Option<String> {
+        文.find(&format!("\"{键}\""))?;
+        let 后 = &文[文.find(&format!("\"{键}\""))? + 键.len() + 2..];
+        let 冒号 = 后.find(':')?;
+        let 余 = 后[冒号 + 1..].trim_start();
+        let 余 = 余.strip_prefix('"')?;
+        let 尾 = 余.find('"')?;
+        Some(余[..尾].to_string())
+    };
+    (取("名字"), 取("版本"), 取("描述"))
+}
+
+/// `包.安装` 在 **Rust 宿主**上的回答。
+///
+/// 🔴 **为什么不实现**：`packages.install_package_zip` 要解压 zip，
+/// 而本项目是**零第三方依赖**的 —— 自己写 inflate 是一整站的工作量，
+/// 只为一条命令行等价的能力，不划算。装包本来就该走 `jishi 安装`：
+/// 它还带索引解析、依赖闭包、`jishi.lock`。
+///
+/// ⇒ 这里给**能照做**的话，而不是「还不支持」四个字。
+fn 安装(args: &[Val]) -> Result<Val, JishiError> {
+    let 名 = args.first().map(crate::stdlib::as_text).unwrap_or_default();
+    Err(crate::err_with_hint(
+        "运行期错误",
+        format!("Rust 宿主上 `包.安装` 还不支持（想装「{名}」请用命令行）"),
+        "用 `jishi 安装 <名字>` 或 `jishi 安装 <名字> --local-dir 目录` —— \
+那条路带索引解析、依赖闭包，比语言里这条全。装好之后 `包.加载` / `包.列出` 照常能用。"
+            .to_string(),
+    ))
 }
 
 fn 加载(args: &[Val], vm: &mut dyn crate::BuiltinHost) -> Result<Val, JishiError> {

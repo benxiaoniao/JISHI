@@ -45,7 +45,7 @@ L-8 原来写的是「运行期加载包 + 任意求值」两半。**任意 eval
 
 from ..errors import RunTypeError, RunValueError
 
-__all__ = ["加载"]
+__all__ = ["加载", "安装", "列出"]
 
 
 def _走C(执行器, 名, 结果名):
@@ -54,6 +54,139 @@ def _走C(执行器, 名, 结果名):
     缓存由调用方（`加载`）负责 —— 这里只负责「把包追加进这个 C VM 并跑」。
     """
     return 执行器.加载本地包(名, 结果名)
+
+
+def 列出():
+    """`包.列出()` → `[{"名字", "版本", "描述"}, …]`（按名字排序）。
+
+    📌 **M249**：把 CLI 的「已装了哪些」搬到语言里 —— 程序自己判断「要不要提示
+    用户先装某个包」时不用去 `系统.执行("jishi 列表")` 再解析输出。
+
+    ⚠️ 读的是**安装缓存目录**（`.jishi/packages/`），不是「当前脚本能 `导入` 的那些」：
+    后者还包括「就放在脚本旁边、没装进缓存」的包（`localpkg.find_pkg_dir` 会找），
+    两者口径不同，这里给的是**装了哪些**。
+    """
+    from .. import packages as PKG
+
+    try:
+        return PKG.list_packages()
+    except OSError as e:
+        raise RunValueError(
+            f"读不了包目录：{e}",
+            hint="包目录是 `.jishi/packages/`（用户级在 `~/.jishi/packages/`）；"
+                 "权限不对时先看看那个目录")
+
+
+def 安装(来源, 版本=None, 覆盖=False):
+    """`包.安装(来源, 版本=空, 覆盖=假)` → 装好的包名（字符串）。
+
+    `来源` 是**本地目录**或 **`.zip` 文件**的路径。三种情况都认：
+
+    | 来源 | 行为 |
+    |---|---|
+    | 目录（含 `包.json`） | 名字取 `包.json` 的「名字」 |
+    | `.zip` | 解压安装（zip 里应含 `<包名>/` 顶层目录） |
+    | 其他 | 报错，并说清「语言里只装本地来源」 |
+
+    🔴 **为什么不按名字从索引下载**（M249 有意划的线）：
+    那要走网络 + 索引解析 + 依赖闭包，任何一步失败都要给用户**可操作**的报错，
+    而语言里的报错与 CLI 的报错口径不同（前者要 `fix` 建议、后者要退出码）。
+    想让脚本「从网上装一个包」，正确写法是
+    `系统.执行(["jishi", "安装", 名字])` —— 那条路已经把索引/依赖做完了。
+    这里只管**本地来源**：CI、离线环境、把包随项目一起分发，都是这条。
+
+    `版本` 是**版本约束**（`">=1.2"` / `"==1.2.3"` / `"^1.2"`，与 `包.json` 的
+    `依赖` 同一套语法）。给了就必须满足，否则**不装**并说清实际版本是多少。
+    """
+    import os
+
+    from .. import packages as PKG
+
+    if not isinstance(来源, str):
+        raise RunTypeError(
+            f"「包.安装」要一个**路径字符串**（目录或 .zip），现在给了"
+            f"「{type(来源).__name__}」",
+            hint="写 `包.安装(\"vendor/我的插件\")` 或 `包.安装(\"build/我的插件.zip\")`")
+    路径 = 来源.strip()
+    if not 路径:
+        raise RunValueError("「包.安装」的路径不能是空串",
+                            hint="给本地包的目录或 .zip 路径")
+
+    if not os.path.exists(路径):
+        raise RunValueError(
+            f"「{路径}」不存在",
+            hint="语言里的 `包.安装` 只装**本地来源**（目录或 .zip）。"
+                 "想按名字从索引装，用 `系统.执行([\"jishi\", \"安装\", 名字])`")
+
+    try:
+        是zip = os.path.isfile(路径) and 路径.lower().endswith(".zip")
+        if 是zip:
+            名 = _zip里的包名(路径)
+            PKG.install_package_zip(路径, 名, force=bool(覆盖))
+        else:
+            if not os.path.isdir(路径):
+                raise RunValueError(
+                    f"「{路径}」既不是目录也不是 .zip",
+                    hint="包目录里要有 `包.json`；打包用 `jishi 打包`")
+            名 = _目录里的包名(路径)
+            PKG.install_package_dir(路径, 名, force=bool(覆盖))
+    except ValueError as e:
+        # `packages.py` 的 ValueError 是「用户能改的那种」（名字不一致 / 版本不够 /
+        # 已安装）⇒ 原样转成 RunValueError，把原文当 message 保留
+        raise RunValueError(str(e), hint="改好再试；已经装过就加 `覆盖=真`")
+    except OSError as e:
+        raise RunValueError(f"装包时读写失败：{e}",
+                            hint="检查目标目录权限，以及磁盘是否还有空间")
+
+    # 版本校验放在**装完之后**：先落地再判断，失败时至少用户知道「装了什么版本」
+    if 版本 is not None:
+        实 = _已装版本(名)
+        if not PKG.version_satisfies(实, str(版本)):
+            raise RunValueError(
+                f"包「{名}」的版本是 {实}，不满足要求的「{版本}」",
+                hint="换一个来源，或者把版本要求改成能覆盖它的（见 包.json 的 依赖 写法）")
+    return 名
+
+
+def _目录里的包名(路径):
+    """从包目录的 `包.json` 读名字（读不到就退回目录名）。"""
+    import json
+    import os
+
+    mp = os.path.join(路径, "包.json")
+    try:
+        with open(mp, encoding="utf-8") as f:
+            return json.load(f).get("名字") or os.path.basename(路径)
+    except (OSError, ValueError):
+        return os.path.basename(路径)
+
+
+def _zip里的包名(路径):
+    """zip 里的顶层目录名（`install_package_zip` 也按这个口径找）。"""
+    import os
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(路径) as z:
+            名们 = {n.split("/")[0] for n in z.namelist() if n.split("/")[0]}
+    except (OSError, zipfile.BadZipFile) as e:
+        raise RunValueError(f"「{路径}」不是能读的 zip：{e}",
+                            hint="用 `jishi 打包` 生成的 .zip 才认")
+    if len(名们) != 1:
+        raise RunValueError(
+            f"「{路径}」的顶层不是一个目录（有 {len(名们)} 个：{sorted(名们)[:3]}）",
+            hint="zip 里应当是 `<包名>/包.json` + `<包名>/*.jsh`")
+    return 名们.pop()
+
+
+def _已装版本(名):
+    """查已装包的版本（查不到给「未知」）。"""
+    from .. import packages as PKG
+
+    for p in PKG.list_packages():
+        if p.get("名字") == 名:
+            return p.get("版本", "未知")
+    return "未知"
 
 
 def 加载(名字):

@@ -510,7 +510,7 @@ def test_签名表覆盖所有模块():
     名们 = [m["module"] for m in 表]
     assert len(名们) == len(set(名们)), "模块重复"
     assert len(名们) >= 50, f"只有 {len(名们)} 个模块"
-    assert sum(len(m["functions"]) for m in 表) == 625, "函数总数变了（签名表过期？）"  # M237：包 +1
+    assert sum(len(m["functions"]) for m in 表) == 627, "函数总数变了（签名表过期？）"  # M249：包 +2
 
 
 @pytest.mark.计时

@@ -61,7 +61,7 @@ def test_dump_stdlib报的是真实能力():
     assert 码 == 0
     d = json.loads(出)
     assert len(d) == 56, f"应当是 56 个模块，实际 {len(d)}"
-    assert sum(len(v) for v in d.values()) == 625   # M246：中文 +3（56 模块）
+    assert sum(len(v) for v in d.values()) == 627   # M246 中文 +3 · M249 包 +2（56 模块）
     assert "数据库" in d, "内嵌库模块 `数据库` 没报上来"
 
 
