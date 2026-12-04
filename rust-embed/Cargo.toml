@@ -1,0 +1,30 @@
+[package]
+name = "jishi-embed"
+version = "0.3.8"
+edition = "2021"
+license = "MIT-0"
+description = "基石的嵌入层：把 Rust VM 包成 C ABI 动态库（Godot / 自研引擎 / 编辑器用）"
+
+# 🔴 **为什么是独立 crate，不塞进 `rust/`**
+#
+# 本机项目路径是 `D:\code\基石`（**中文**）。gnu 工具链编 `cdylib` 时，
+# rustc 会生成 `list.def` / `symbols.o` 这类临时文件并把**完整路径**交给
+# gcc —— 中文路径在 gcc / dlltool 那边读不了：
+#
+#     ld.exe: cannot find ...\rustcFdSKt3\list.def: No such file or directory
+#
+# 同一个 crate 在**ASCII** 的 target-dir（`CARGO_TARGET_DIR=C:/tmp/x`）下
+# 编得过 ⇒ **不是代码问题，是路径编码问题**。
+#
+# 塞进 `rust/` 的后果：`cargo build --release` 会顺带编 cdylib，
+# **本机日常构建就坏了**。放这里之后，平时只编 `rust/`（rlib，不受影响），
+# 要 dll 才编这个 crate —— 而它本来就该用 ASCII target-dir 编
+# （`tools/build_embed.py` 会自动设）。
+[lib]
+name = "jishi_embed"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+# 只依赖那个**语义自含**的 VM（8960 行）。不要把 `cvm` 拉进来 ——
+# 它的语义层在 `oracle/jishi/cvm_bind.py` 里（Python），嵌不进去。
+jishi-ffi = { path = "../rust", default-features = false }

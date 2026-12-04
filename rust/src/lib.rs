@@ -8487,6 +8487,65 @@ pub fn run_walk(ast_text: &str, source_path: Option<&str>) -> Result<String, (St
     }
 }
 
+/// 源码 → **字节码 JSON**（M251 嵌入层用）。
+///
+/// 与 `run::main_cli` 里那条路**同一套步骤**（解析 → 本地包展开 → 编译 →
+/// 作用域检查 → 序列化），只是：
+/// ① 不做 CLI 那堆选项分派；② **错误直接渲染成文本**（嵌入层只需要一串字）。
+///
+/// ⚠️ 为什么不复用 `main_cli`：那个是「读文件 / 解析 argv / 打印到 stdout /
+/// 返回退出码」的完整语义 —— 嵌入层要的是「给一段字符串，拿一段字节码」，
+/// 中间任何一步走 CLI 的路径都会把输出漏到宿主的标准流里。
+pub fn 编译到字节码(源: &str, 名: &str) -> Result<String, String> {
+    let prog = match jishi_frontend::parser::parse(源, 名) {
+        Ok(p) => p,
+        Err(e) => {
+            let je = crate::sandbox::parse_err_to_jishi(&e);
+            return Err(crate::render_error_with(&je, 名, &|n| {
+                源.replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .split('\n')
+                    .nth((n - 1).max(0) as usize)
+                    .map(|s| s.to_string())
+            }));
+        }
+    };
+    // M145：本地包在编译期展开（与 CLI 同序）
+    let prog = crate::localpkg::expand(&prog, 名).map_err(|e| {
+        crate::render_error_with(&e, 名, &|n| {
+            源.split('\n').nth((n - 1).max(0) as usize).map(|s| s.to_string())
+        })
+    })?;
+    let module = jishi_frontend::compiler::compile_program_embedded(
+        &prog, 名, crate::内嵌库模块(), false);
+    // M231：编译期错误（块外读块里的名字）—— 与 CLI 同一句文案、同一个 hint
+    if let Some((错名, 行, 列)) = module.errors.first() {
+        let 名们 = crate::run::顶层名字们(&prog);
+        let e = JishiError {
+            type_name: "找不到这个名字".to_string(),
+            code: Some("E0301".to_string()),
+            message: format!("找不到名字「{错名}」"),
+            hint: Some(format!(
+                "「{错名}」是在**块里**（循环体 / 如果分支 / 尝试体…）`令` 的 —— \
+它只在那个块里有效（M231 块级作用域）。要在块外用它，就在块**之前**先 \
+`令 {错名} = …` 声明一下{}",
+                后续 = crate::run::名字清单hint(&名们)
+            )),
+            line: Some(*行),
+            col: Some(*列),
+            underline: None,
+            fix: None,
+            trace: Vec::new(),
+            file: None,
+            cause: None,
+        };
+        return Err(crate::render_error_with(&e, 名, &|n| {
+            源.split('\n').nth((n - 1).max(0) as usize).map(|s| s.to_string())
+        }));
+    }
+    Ok(jishi_frontend::serialize::dump_json(&module))
+}
+
 pub fn load_module(json_text: &str) -> Result<VM, String> {
     解析字节码(json_text).map(VM::new)
 }
@@ -8815,7 +8874,7 @@ pub(crate) fn error_head(e: &JishiError) -> String {
 /// （不一样的话，同一个错误的渲染长度就不一致了）。
 pub(crate) const MAX_CAUSE_DEPTH: usize = 5;
 
-pub(crate) fn render_error_with(
+pub fn render_error_with(
     e: &JishiError,
     filename: &str,
     get_line: &dyn Fn(i64) -> Option<String>,

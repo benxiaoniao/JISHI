@@ -183,7 +183,10 @@ def test_渲染格式只有一份():
     """
     lib = (ROOT / "rust" / "src" / "lib.rs").read_text(encoding="utf-8")
     walk = (ROOT / "rust" / "src" / "walk.rs").read_text(encoding="utf-8")
-    assert lib.count("pub(crate) fn render_error_with") == 1, "渲染函数应当只有一份"
+    # M251：嵌入层要拿它渲染「源码在内存里」的报错 ⇒ 从 `pub(crate)` 升成 `pub`。
+    # 判据盯的是「**只有一份实现**」，不是可见性 —— 两种写法都算。
+    assert (lib.count("fn render_error_with(")
+            == 1), "渲染函数应当只有一份"
     assert "render_error_with" in lib[lib.index("pub fn run_walk"):], \
         "run_walk 没用共用的渲染函数"
     # walk.rs 不许自己拼源码框 / 调用链（排除注释，只看渲染用的精确字符串）

@@ -2129,7 +2129,16 @@ fn 执行几何(窗: u64, 操作: 几何操作) -> Result<Val, crate::JishiError
 
 /// M185：任务栏进度。**只有 Windows 真做**，其它平台报一句明确的平台错。
 fn 进度(窗号: u64, 比例: f64) -> Result<Val, crate::JishiError> {
-    #[cfg(windows)]
+    // ⚠️ **两个条件都要**：`windows` 是「这个平台有这个能力」，
+    // `native-window` 是「这次构建真的编了窗口层」。
+    // 只写 `cfg(windows)` 的话，`--no-default-features`（无窗口构建）在
+    // Windows 上会因为 `crate::native_window` 不存在而**编不过** —— M251 踩过。
+    #[cfg(not(all(windows, feature = "native-window")))]
+    {
+        let _ = (窗号, 比例);
+        return Err(没有原生窗口("任务栏进度"));
+    }
+    #[cfg(all(windows, feature = "native-window"))]
     {
         if crate::native_window::进度(窗号, 比例) {
             return Ok(Val::Bool(true));
@@ -2153,7 +2162,13 @@ fn 进度(窗号: u64, 比例: f64) -> Result<Val, crate::JishiError> {
 
 /// M185：系统提示（托盘气泡）。**只有 Windows 真做**。
 fn 提示(窗号: u64, 标题: &str, 内容: &str) -> Result<Val, crate::JishiError> {
-    #[cfg(windows)]
+    // 同 `进度`：`windows` + `native-window` 两个条件缺一不可
+    #[cfg(not(all(windows, feature = "native-window")))]
+    {
+        let _ = (窗号, 标题, 内容);
+        return Err(没有原生窗口("系统提示"));
+    }
+    #[cfg(all(windows, feature = "native-window"))]
     {
         if crate::native_window::提示(窗号, 标题, 内容) {
             return Ok(Val::Bool(true));

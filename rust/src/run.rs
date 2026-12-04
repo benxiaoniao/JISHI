@@ -193,7 +193,7 @@ pub fn main_cli(args: &[String]) -> ExitCode {
 /// （`遍历 f 在 …` 的 `f` 一边有一边没有），而「四执行器文案逐字一致」是硬约束。
 /// AST 是两端**逐字一致**的（conformance 的 `ast` 阶段已对拍 188/188），
 /// 所以扫出来的必然相同。与 Python 侧 `interpreter.py::顶层名字们` 同一口径。
-fn 顶层名字们(prog: &Node) -> Vec<String> {
+pub(crate) fn 顶层名字们(prog: &Node) -> Vec<String> {
     let mut 出: Vec<String> = Vec::new();
     let Some(J::List(body)) = prog.fields.iter().find(|(k, _)| *k == "body").map(|(_, v)| v)
     else {
@@ -240,7 +240,7 @@ fn 顶层名字们(prog: &Node) -> Vec<String> {
 }
 
 /// M242 / I2-③：把「文件里定义过的名字」拼进 hint（与 Python 侧**逐字一致**）。
-fn 名字清单hint(名们: &[String]) -> String {
+pub(crate) fn 名字清单hint(名们: &[String]) -> String {
     if 名们.is_empty() {
         return String::new();
     }

@@ -1,6 +1,110 @@
 ## [未发布]
 
-（下一版）
+### M251 · 嵌入层：把 Rust VM 包成 C ABI（2026-12-04）
+
+**一句话**：别人的程序现在能把基石当**脚本引擎**嵌进去了 —— 不是「文档说可以」，
+是 `examples/embed/c/main.c` 那个 80 行的 C 程序**真能编能跑**。
+
+```c
+JishiVm *vm = jishi_embed_new();
+jishi_embed_set_io(vm, 我的写, 我的读, 用户数据);
+if (jishi_embed_run_source(vm, src, "游戏脚本.jsh") != 0) {
+    char *e = jishi_embed_last_error(vm);   // 带源码行 + ^ + 调用链 + 修法
+    fprintf(stderr, "%s", e);
+    jishi_embed_free_string(e);
+}
+jishi_embed_free(vm);
+```
+
+九个入口：`new` / `free` / `set_io` / `run_source` / `run_bytecode` / `compile` /
+`last_error` / `free_string` / `version`。
+
+### 🔴 这一站最值钱的是「押哪个 VM」这个判断
+
+用户的原意是「VM 库化，为了嵌入式 + 驱动 Godot」。我本来以为嵌入该用 C VM
+（纯 C11、零依赖），**查完代码结论反过来了**：
+
+| 文件 | 行数 | 是什么 |
+|---|---|---|
+| `cvm/src/jsvm.c` | 2898 | **只有字节码引擎**（栈机 / 派发 / 引用计数） |
+| `oracle/jishi/cvm_bind.py` | 2173 | **语义层全在 Python 里** |
+| `rust/src/lib.rs` | 8960 | **语义自含**的完整 VM |
+
+`jsvm.h` 里 `JsHost` 的 11 个回调是 `binop` / `compare` / `getattr` / `call` /
+`getitem` / `build_list` —— **这些不是 I/O 钩子，是语义本身**。
+
+⇒ **C VM 的「零依赖」是编译期的假象**：运行时它把整个语义外包给了宿主。
+想在 Godot 里用它 = 要在 C 里重写 2173 行语义，而且**从第一天起就和 Python 侧漂移**。
+
+⇒ **Rust VM 才是「已经库化」的那个**。这一层只做包装，不改语义。
+
+**而且比预想的还轻**：`[lib] name = "jishi_ffi"` **没有 crate-type**（默认 rlib），
+**pyo3 根本不在这个 crate**（在 `core/`，那才是 `_core.pyd`）。
+⇒ 不需要「剥 pyo3」，只要加一层 `#[no_mangle] extern "C"`。
+
+### 🔴 中文路径这个坑（不在计划里，但必须记下来）
+
+第一版把 `crate-type = ["cdylib", "staticlib", "rlib"]` 直接写进 `rust/Cargo.toml`，
+**本机构建当场坏**：
+
+```
+ld.exe: cannot find ...\rustcFdSKt3\list.def: No such file or directory
+```
+
+`cargo build` 会**顺带编所有 crate-type**，而 gnu 工具链编 `cdylib` 时把
+**带中文的完整路径**交给 gcc —— 它读不了。同一个 crate 在 ASCII 的
+`CARGO_TARGET_DIR` 下编得过，证明**不是代码问题**。
+
+⇒ 拆成**独立 crate** `rust-embed/`：
+- `rust/` 保持 `rlib` ⇒ 本机日常 `cargo build --release` 不受影响；
+- `rust-embed/` 出 `cdylib` + `staticlib`，`tools/build_embed.py` **自动挑 ASCII 的
+  target-dir** 并检查 `dlltool` 在不在 PATH 里；
+- 判据里有一条**护栏**：`rust/Cargo.toml` 的 `[lib]` 里不许出现 `cdylib`
+  （否则本机构建坏，而 **CI 是 ASCII 路径、看不出来**）。
+
+### 顺手修的两个真问题
+
+**① `--no-default-features`（无窗口构建）编不过** —— `window.rs` 里
+`进度` / `提示` 只写了 `#[cfg(windows)]`，但块里用了 `crate::native_window`。
+剥掉 `native-window` 特性后那个模块不存在 ⇒ 编译失败。
+改成 `#[cfg(all(windows, feature = "native-window"))]` + 一条兜底（给「这个构建没有窗口」）。
+
+**② 嵌入场景下错误文本没有源码行** —— `render_error` 是从 `vm.module`
+**按文件名读磁盘**的，而嵌入时源码是内存里的字符串、磁盘上没有那个文件
+⇒ 用户看到「第 6 行」却看不到第 6 行是什么。改成走 `render_error_with`
+（把手上的源码行传进去）。⇒ 示例里的报错现在长这样：
+
+```
+错误 E2001：不能除以零
+  ┌─ <嵌入>:3:6
+  │
+  3 │ 打印(甲 / 乙)
+    │      ^
+```
+
+**③ 示例自己就是个 bug** —— 第一版写 `导入 文本` 然后同时用 `文本(总)` 和
+`文本.小数位(...)` ⇒ 「模块「文本」不能直接调用」（`导入 文本` 会遮蔽内建 `文本()`）。
+改成别名导入 `导入 文本 为 文本库`。**这正是「示例必须能跑」这条规矩的价值** ——
+它抓到了自己。
+
+### 明确不做
+
+- **MCU / 裸机（`no_std`）**：Rust VM 依赖 `std`（fs / thread / HashMap），
+  `no_std` 化要 2–3 站且让同一份代码分叉。**没有需求证据**（用户说的是「可能未来」）。
+- **双向传值（取返回值）**：需要一整套跨语言值系统（值有 15 个变体、字典是自定义结构），
+  那是另一个数量级的活。宿主要它干什么？多半只是「跑个脚本改个状态」。
+  真要传值，用 `输入` / 打印两边约定的文本协议。
+- **C VM 的语义层 C 化**：见上，那是重写 2173 行且**必然**漂移。
+
+### 判据
+
+`tests/test_m251_embed.py` 6 条：crate-type 护栏 / 依赖关系 / 头文件入口齐全 /
+**9 个符号真的导出** / **C 示例真编真跑且输出被宿主接管** / 示例用了别名导入。
+
+⚠️ **`test_m178_multi_window::test_点A的菜单只到A的页面` 偶发**（连跑两次一次过
+一次不过，与本次改动无关：那是 GUI 判据的老问题，我没动窗口逻辑）。
+全量两节这次通过。
+
 
 ## [0.3.8] - 2026-12-04（主菜：**可诊断 · 可被 AI 用 · 编辑器级体验**，外加两处性能）
 

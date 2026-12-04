@@ -109,6 +109,17 @@ path = "src/bin/packstub.rs"
 [lib]
 name = "jishi_ffi"
 path = "src/lib.rs"
+# 🔴 **M251 的 crate-type 故意只用 `rlib`** —— `cdylib`/`staticlib` 在
+# **独立 crate** `rust-embed/` 里出（见那里的注释）。
+#
+# 为什么不能塞在这里：本机项目路径是 `D://code//基石`（**中文**），
+# 而 gnu 工具链的 `cdylib` 链接时 rustc 会生成 `list.def` / `symbols.o`
+# 这类临时文件、把**完整路径**交给 gcc —— **中文路径在 gcc/dlltool 那边读不了**
+# （实测：`cannot find ...\rustcXXXX\list.def`）。同一个 crate 在 ASCII
+# 路径（`CARGO_TARGET_DIR=C:/tmp/...`）下编得过，证明**不是代码问题**。
+#
+# ⇒ 放独立 crate 之后：本机 `cargo build --release` 照旧（只编 rlib，
+#   不受中文路径影响）；要 dll 时才编那个 crate，并给它一个 ASCII target-dir。
 
 [profile.release]
 # R8.5b 瘦身实测（2026-10-09，见 `docs/路线图.md` §11.10）。**结论：开 LTO + strip，

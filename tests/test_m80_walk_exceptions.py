@@ -272,7 +272,7 @@ def test_报错头行走的是共用实现():
     # `run_walk`（在 lib.rs）渲染报错的地方必须走**共用的** `render_error_with`
     i = lib.index("pub fn run_walk")
     assert "render_error_with" in lib[i:i + 2000], "树遍历没用共用的报错渲染"
-    assert lib.count("pub(crate) fn render_error_with") == 1, "渲染函数应当只有一份"
+    assert lib.count("fn render_error_with(") == 1, "渲染函数应当只有一份"
     # 头行那三条规则（标题 / 空消息不括号 / 无码兜底）收在 `error_head`，只有一份
     assert lib.count("pub(crate) fn error_head") == 1, "error_head 应当只有一份"
     assert "error_head(e)" in lib, "渲染函数没走 error_head"
