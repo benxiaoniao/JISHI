@@ -9,7 +9,7 @@ rustc 会生成 `list.def` / `symbols.o` 这类临时文件，把**完整路径*
     ld.exe: cannot find ...\\rustcFdSKt3\\list.def: No such file or directory
 
 同一个 crate 在 **ASCII** 的 target-dir 下编得过 ⇒ 不是代码问题，是路径编码问题。
-（`CARGO_TARGET_DIR=C:/tmp/x` 试过，能编。）
+（把 `CARGO_TARGET_DIR` 指到一个纯 ASCII 的目录，同一个 crate 就能编。）
 
 而这个脚本要做的就是把 target-dir 定到**保证 ASCII** 的地方，然后：
 
@@ -32,7 +32,7 @@ dist/embed/
 
 ```bash
 python tools/build_embed.py              # 编 + 拷到 dist/embed/
-python tools/build_embed.py --target-dir D:/tmp/ji   # 指定 ASCII 的 target
+python tools/build_embed.py --target-dir <某个纯 ASCII 目录>
 ```
 
 ⚠️ **这个产物不进 git**（`dist/` 在 `.gitignore` 里）—— 它是构建产物，
@@ -76,9 +76,10 @@ def _选target(指定: str | None) -> Path:
                              "gnu 的 cdylib 链接处理不了中文路径")
         return p
     # 系统临时目录 —— Windows 上是 `C:\Users\...\AppData\Local\Temp`，
-    # 用户名是英文就是 ASCII；万一是中文，再退到根下的 `C:/tmp/...`。
+    # 用户名是英文就是 ASCII；万一是中文，再退到系统盘根下的临时目录。
     候选 = [Path(tempfile.gettempdir()) / "jishi-embed-build",
-            Path("C:/tmp/jishi-embed-build") if os.name == "nt"
+            Path(os.environ.get("SystemDrive", "C:") + "/tmp/jishi-embed-build")
+            if os.name == "nt"
             else Path("/tmp/jishi-embed-build")]
     for c in 候选:
         if _是ascii(str(c)):
@@ -103,11 +104,11 @@ def main() -> int:
     env = dict(os.environ)
     env["CARGO_TARGET_DIR"] = str(target)
 
-    # Windows 上 gnu 工具链的 `dlltool` 常常不在 PATH（CLion 的 mingw / msys2 里才有）。
+    # Windows 上 gnu 工具链的 `dlltool` 常常不在 PATH（它在 mingw 发行版的 bin 下）。
     # 找不到就提示 —— 不猜路径（猜错更难查）。
     if os.name == "nt" and shutil.which("dlltool") is None:
         print("⚠️  PATH 里没有 dlltool —— gnu 工具链编 cdylib 需要它。")
-        print("   放在 mingw 的 bin 下（如 `D:/msys64/mingw64/bin` 或 CLion 自带的 mingw），")
+        print("   它在 mingw 发行版的 bin 目录下（MSYS2 / 自带 mingw 的工具链都有）。")
         print("   把它加进 PATH 再跑。")
         return 2
 
