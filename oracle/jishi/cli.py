@@ -1427,8 +1427,13 @@ jishi 单文件 hello.jsh -o {name}.exe
     for 文件, _ in 文件们:
         print(f"  {target}/{文件}")
     print()
-    print(f"下一步：cd {name} && jishi hello.jsh")
-    print("          jishi 测试 .          # 跑测试")
+    # M256：下一步要**每一步都能直接粘**（不是「祝你使用愉快」那种废话）。
+    print("下一步（都能直接粘）：")
+    print(f"  cd {name}")
+    print("  jishi hello.jsh                 # 跑起来")
+    print("  jishi 测试 .                    # 跑测试")
+    print("  jishi 打包 . --出 发布          # 打成一个目录（带安装脚本）")
+    print(f"  jishi 单文件 hello.jsh -o {name}.exe   # 打成一个 exe")
     return 0
 
 

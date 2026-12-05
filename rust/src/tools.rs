@@ -153,30 +153,23 @@ pub fn run_new_package(name: &str) -> ExitCode {
 "#;
     let 测试 = r#"# {名} 的测试
 #
-# ⚠️ **这个测试是自包含的**（自家复制了一份被测函数），不是 `导入 {名}`。
-#    原因：包此刻**还没装**，`导入 {名} 从 本地包` 找不到它
-#    （Rust 版的 `jishi 测试` 目前**没有** Python 那套「把包父目录当包根」的逻辑）。
-#    ⇒ 要么这个测试依赖「先装一遍自己」（CI 上更别扭），要么自包含。
-#    选自包含 —— 代价是**测的不是真实现**，而是「同样的逻辑」。
+# ⚠️ **必须 `导入 {名} 从 本地包`** —— 测试文件是**独立的一个程序**，
+#    它看不到另一个文件里的函数（直接写 `断言(求和(...))` 会报「找不到名字」）。
 #
-#    📌 装好之后，下游是 `导入 {名}` 用的（README 里写了）。真正的端到端验证是
-#        「`jishi 安装 .` 之后，在另一个目录 `导入 {名}` 跑通」—— 那是发布前的事。
+#    而 `导入` 一个**还没装**的包能成功，靠的是 `jishi 测试` 做的一件事：
+#    跑测试时把这个包的**父目录**临时当成包根（M147 的 `_包根候选` / Rust 侧
+#    `package_root_candidates`）。⇒ 不需要「先装一遍自己再跑测试」。
+#
+#    📌 这条路径在 Rust 宿主上曾经是坏的：`jishi 测试 .` 传进来的根是 `"."`，
+#        `Path::new(".").parent()` 是**空串** ⇒ 候选全空 ⇒ 报「没有找到本地包」。
+#        M256 修的就是它（先 `canonicalize` 再取 parent）。
 
-函数 求和(数们)：
-    令 总 = 0
-    遍历 数 在 数们：
-        总 = 总 + 数
-    返回 总
+导入 {名} 从 本地包
 
-函数 平均(数们)：
-    如果 长度(数们) == 0：
-        返回 0
-    返回 求和(数们) / 长度(数们)
-
-断言(求和([1, 2, 3]) == 6, "求和")
-断言(求和([]) == 0, "空列表求和是 0")
-断言(平均([2, 4]) == 3, "平均")
-断言(平均([]) == 0, "空列表平均是 0（不是除零报错）")
+断言({名}.求和([1, 2, 3]) == 6, "求和")
+断言({名}.求和([]) == 0, "空列表求和是 0")
+断言({名}.平均([2, 4]) == 3, "平均")
+断言({名}.平均([]) == 0, "空列表平均是 0（不是除零报错）")
 打印("✓ {名} 的测试都过了")
 "#;
     let 读我 = r#"# {名}
@@ -219,8 +212,11 @@ jishi 测试 .
             ("README.md".to_string(), 换(读我)),
         ],
         &[
-            format!("下一步：cd {name} && jishi 测试 ."),
-            format!("发布：  cd {name} && jishi 发布 ."),
+            "下一步（都能直接粘）：".to_string(),
+            format!("  cd {name}"),
+            "  jishi 测试 .                    # 跑测试（会 `导入` 自己，测的是真实现）".to_string(),
+            "  jishi 安装 .                    # 装到本机，之后别处就能 `导入 {名}`".to_string(),
+            "  jishi 发布 .                    # 打包 + 生成索引条目".to_string(),
         ],
     )
 }
@@ -339,8 +335,12 @@ HTTP路由.加路由(表, "GET", "/我的页", 我的页)
             ("说明.md".to_string(), 换(说明)),
         ],
         &[
-            format!("下一步：cd {name} && jishi 服务.jsh"),
-            "          # 浏览器开 http://127.0.0.1:8000/".to_string(),
+            "下一步（都能直接粘）：".to_string(),
+            format!("  cd {name}"),
+            "  jishi 服务.jsh                  # 起服务（Ctrl-C 停）".to_string(),
+            "  # 另开一个终端：".to_string(),
+            "  curl http://127.0.0.1:8000/".to_string(),
+            "  jishi 测试 .                    # 测路由与响应构造（不起真服务）".to_string(),
         ],
     )
 }
@@ -443,8 +443,12 @@ jishi 单文件 hello.jsh -o {名}.exe
             ("说明.md".to_string(), 换(说明)),
         ],
         &[
-            format!("下一步：cd {name} && jishi hello.jsh"),
-            "          jishi 测试 .          # 跑测试".to_string(),
+            format!("下一步（都能直接粘）："),
+            format!("  cd {name}"),
+            "  jishi hello.jsh                 # 跑起来".to_string(),
+            "  jishi 测试 .                    # 跑测试".to_string(),
+            "  jishi 打包 . --出 发布          # 打成一个目录（带安装脚本）".to_string(),
+            format!("  jishi 单文件 hello.jsh -o {name}.exe   # 打成一个 exe"),
         ],
     )
 }
@@ -733,6 +737,14 @@ fn collect_tests(dir: &Path, out: &mut Vec<PathBuf>) {
 /// ⚠️ 只认 `根/包.json`、`根/*/包.json`、`根/*/*/包.json` 三种位置，
 ///    **不递归整棵树**（顺手 `测试 .` 时不该去翻 node_modules）。
 pub(crate) fn package_root_candidates(root: &Path) -> Vec<String> {
+    // 🔴 **先规范化**。`jishi 测试 .` 传来的根是 `"."`，而 `Path::new(".").parent()`
+    // 是**空串** ⇒ `canonicalize("")` 失败 ⇒ 候选全空 ⇒ 包自己的测试里
+    // `导入 自己 从 本地包` 报「没有找到本地包」。
+    // （症状很隐蔽：`jishi 测试 我改个绝对路径` 就正常，`jishi 测试 .` 才坏。）
+    let root = &match root.canonicalize() {
+        Ok(p) => p,
+        Err(_) => root.to_path_buf(),
+    };
     let mut 候选: Vec<String> = Vec::new();
     let mut 加 = |p: &Path| {
         if let Ok(abs) = p.canonicalize() {
