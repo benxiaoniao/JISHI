@@ -773,6 +773,25 @@ fn main() -> ExitCode {
             }
         };
     }
+    // ---- M255：三层脚手架 ----
+    if args[1] == "新包" || args[1] == "--new-package" || args[1] == "新建包" {
+        return match args.get(2) {
+            Some(n) if !n.starts_with('-') => jishi_ffi::tools::run_new_package(n),
+            _ => {
+                eprintln!("用法：jishi 新包 <名字>");
+                ExitCode::from(2)
+            }
+        };
+    }
+    if args[1] == "新服务" || args[1] == "--new-service" || args[1] == "新建服务" {
+        return match args.get(2) {
+            Some(n) if !n.starts_with('-') => jishi_ffi::tools::run_new_service(n),
+            _ => {
+                eprintln!("用法：jishi 新服务 <名字>");
+                ExitCode::from(2)
+            }
+        };
+    }
     if args[1] == "新项目" || args[1] == "--new" {
         match args.get(2) {
             Some(n) if !n.starts_with('-') => {

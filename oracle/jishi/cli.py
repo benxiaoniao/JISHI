@@ -1330,7 +1330,12 @@ def _cmd_selfrun(原始: "list[str]") -> int:
 
 
 def _cmd_new_project(args) -> int:
-    """`jishi 新项目 名字`：生成脚手架（M16.5）。"""
+    """`jishi 新项目 名字`：应用脚手架（M16.5；**M255 扩成三层**）。
+
+    ⚠️ **必须与 `rust/src/tools.rs::run_new_project` 逐字一致** ——
+    `tests/test_m99_tools_rust.py` 会把两边生成的**每个文件**逐字节对拍。
+    改一边不改另一边，那条判据当场红（M255 就是这么被抓住的）。
+    """
     import os
     name = args.name
     target = os.path.join(os.getcwd(), name)
@@ -1338,21 +1343,92 @@ def _cmd_new_project(args) -> int:
         print(f"目录「{name}」已存在，换个名字吧", file=sys.stderr)
         return 1
     os.makedirs(target)
-    hello = f"""# {name} —— 你的第一个基石项目
 
-令 名字 = "世界"
-打印("你好，" + 名字)
-打印(`这是 {name} 项目的第一行代码`)
+    hello = f"""# {name} —— 你的第一个基石项目
+#
+# 跑：jishi hello.jsh
+# 测：jishi 测试 .
+# 打包：jishi 打包 . --出 发布
+# 单文件：jishi 单文件 hello.jsh -o {name}.exe
+
+导入 文本 为 文本库
+
+函数 问候(名字)：
+    返回 "你好，" + 名字 + "！"
+
+令 谁 = "世界"
+打印(问候(谁))
+打印("这是「{name}」的第一行代码。")
 """
-    with open(os.path.join(target, "hello.jsh"), "w", encoding="utf-8") as f:
-        f.write(hello)
-    with open(os.path.join(target, "说明.md"), "w", encoding="utf-8") as f:
-        f.write(f"# {name}\n\n运行 `jishi hello.jsh` 查看效果。\n")
-    print(f"已创建项目「{name}」：")
-    print(f"  {target}/hello.jsh")
-    print(f"  {target}/说明.md")
+    test = f"""# {name} 的测试 —— `jishi 测试 .` 会跑这个目录下所有 `*_test.jsh`
+#
+# ⚠️ **断言失败会抛异常**（不是打印一句话就过），所以退出码能反映对错。
+
+导入 文本 为 文本库
+
+函数 问候(名字)：
+    返回 "你好，" + 名字 + "！"
+
+断言(问候("甲") == "你好，甲！", "问候要带上名字")
+断言(问候("") == "你好，！", "空名字也要能拼")
+打印("✓ {name} 的测试都过了")
+"""
+    打包 = f"""{{
+  "名字": "{name}",
+  "版本": "0.1.0",
+  "入口": "{name}.exe"
+}}
+"""
+    说明 = f"""# {name}
+
+一个基石项目。
+
+## 跑
+
+```bash
+jishi hello.jsh
+```
+
+## 测
+
+```bash
+jishi 测试 .
+```
+
+测试文件名要以 `_test.jsh` 结尾，放在这个目录（或子目录）下都行。
+
+## 打包
+
+```bash
+jishi 打包 . --出 发布
+```
+
+打包配置在 `打包.json` 里（名字 / 版本 / 入口）。
+
+## 变成一个 exe（单文件应用）
+
+```bash
+jishi 单文件 hello.jsh -o {name}.exe
+./{name}.exe
+```
+
+一个文件、双击就跑，对方不需要装基石。
+"""
+    文件们 = [
+        ("hello.jsh", hello),
+        ("hello_test.jsh", test),
+        ("打包.json", 打包),
+        ("说明.md", 说明),
+    ]
+    for 文件, 内容 in 文件们:
+        with open(os.path.join(target, 文件), "w", encoding="utf-8") as f:
+            f.write(内容)
+    print(f"已创建「{name}」：")
+    for 文件, _ in 文件们:
+        print(f"  {target}/{文件}")
     print()
     print(f"下一步：cd {name} && jishi hello.jsh")
+    print("          jishi 测试 .          # 跑测试")
     return 0
 
 

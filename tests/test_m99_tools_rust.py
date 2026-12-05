@@ -111,7 +111,8 @@ def test_对拍_新项目_含产物逐字节(tmp_path):
         f"\n--- rs stdout ---\n{ro.decode('utf-8')}")
 
     names = sorted(p.name for p in (work / "_py产物").iterdir())
-    assert names == ["hello.jsh", "说明.md"], names
+    # M255：三层脚手架把「新项目」从两个文件扩成四个（测试 + 打包配置）
+    assert names == ["hello.jsh", "hello_test.jsh", "打包.json", "说明.md"], names
     for n in names:
         a = (work / "_py产物" / n).read_bytes()
         b = (work / "我的项目" / n).read_bytes()
