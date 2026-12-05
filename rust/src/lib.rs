@@ -30,6 +30,8 @@ mod stdlib_sigs;
 /// **树遍历参考执行器**（R6 主体）：吃 AST JSON、不经过字节码 ——
 /// 与字节码 VM 互为参考实现。见它自己的文档注释。
 mod walk;
+/// **单文件应用**（M253）：把一个 `.jsh` 打进 `jishi.exe` 的副本，双击就跑。
+pub mod singlefile;
 pub mod errcodes;   // R7.1-b：错误码表 + `jishi 错误 [码]` 的渲染（工具链迁移第一件）
 pub mod checker;    // R7.1-c：源码静态检查（checker.py + scope.py 的移植）
 pub mod formatter;  // R7.1-d：代码格式化（formatter.py 的移植）

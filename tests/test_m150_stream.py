@@ -197,7 +197,11 @@ def test_只有CLI脚本那条路才开流式():
     模式 = re.compile(r"set_stream_output\([^)]*,\s*true\)")
     调用点 = sorted({p.name for p in (ROOT / "rust" / "src").rglob("*.rs")
                     if 模式.search(p.read_text(encoding="utf-8"))})
-    assert 调用点 == ["run.rs"], f"流式被打开的位置不对：{调用点}"
+    # M253：`main.rs` 里那条是**单文件应用**（双击跑内置程序）—— 它与
+    # `run.rs` 的「CLI 直接跑」是同一类：输出就是给人看的终端内容。
+    # ⇒ 登记在允许名单里。**别顺手加别的**：DAP / MCP / sandbox / 嵌入层
+    #   （`rust-embed`）都不许开 —— 它们的 stdout 是协议或由宿主接管。
+    assert 调用点 == ["main.rs", "run.rs"], f"流式被打开的位置不对：{调用点}"
     run_rs = (ROOT / "rust" / "src" / "run.rs").read_text(encoding="utf-8")
     assert run_rs.count("set_stream_output(&mut vm, true)") == 2, \
         "脚本路径与字节码路径都该打开（两条都是「CLI 直接跑」）"

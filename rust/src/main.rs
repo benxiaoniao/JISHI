@@ -355,8 +355,81 @@ fn usage() {
     eprintln!("      jishi-rs mcp               # MCP 服务器（stdio，R7.4）");
 }
 
+/// 跑尾部载荷里的字节码（M253）。
+///
+/// ⚠️ 与 `jishi 文件.jsh` 的差别只有一处：**输出直接进终端**（用户双击等的是
+/// 控制台里的结果）。错误也照常渲染 —— 单文件应用的报错要和平时一模一样，
+/// 不然用户拿着一个 exe 去问人，没人看得懂。
+fn 跑内置程序(字节码: &[u8], 源码: &[u8]) -> ExitCode {
+    let 文本 = match std::str::from_utf8(字节码) {
+        Ok(s) => s,
+        Err(_) => {
+            eprintln!("内置程序损坏（字节码不是 UTF-8）");
+            return ExitCode::from(1);
+        }
+    };
+    let mut vm = match jishi_ffi::load_module(文本) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("内置程序损坏：{e}");
+            return ExitCode::from(1);
+        }
+    };
+    #[cfg(feature = "jit")]
+    vm.设jit(true);
+    jishi_ffi::set_stream_output(&mut vm, true);
+    let 码 = match vm.run() {
+        Ok(()) => 0,
+        Err(e) => {
+            // 🔴 **源码行必须来自载荷**，不能靠磁盘。
+            //
+            // 单文件应用的意义就是「用户机器上没有那个 .jsh」（他可能压根没拿到过），
+            // 而 `render_error` 是按文件名去磁盘读的 ⇒ 拿到的是空行。
+            // 用户看到「第 3 行」却看不到第 3 行是什么 —— 那就白搭了。
+            //
+            // ⇒ 走 `render_error_with`，把**载荷里的源码**给它。
+            let 行们: Vec<&str> = std::str::from_utf8(源码)
+                .unwrap_or("")
+                .split('\n')
+                .collect();
+            eprint!("{}", jishi_ffi::render_error_with(&e, "<内置>", &|n| {
+                行们.get((n - 1).max(0) as usize).map(|s| s.to_string())
+            }));
+            1
+        }
+    };
+    // 🔴 **双击跑完窗口会闪一下就关**，用户根本看不到输出 —— 那这个功能就白做了。
+    // 但**只在真有终端**时才停：`我的程序.exe > 结果.txt` 或管道里不能卡住。
+    // （`is_terminal` 是 Rust 1.70 起的稳定 API。）
+    use std::io::{IsTerminal, Read};
+    if std::io::stdout().is_terminal() {
+        print!("\n（按回车键关闭）");
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let mut _忽略 = [0u8; 1];
+        let _ = std::io::stdin().read(&mut _忽略);
+    }
+    if 码 == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
+
+    // ---- M253：单文件应用 ----
+    // 只在**没有任何参数**时看自己尾部 —— 有参数说明用户想用 CLI
+    // （`我的程序.exe --解包` / `--version` 都得照常工作）。
+    if args.len() < 2 {
+        if let Some((字节码, 源码)) = jishi_ffi::singlefile::读自载荷() {
+            return 跑内置程序(&字节码, &源码);
+        }
+    }
+    // `--解包`：把内置的源码拿出来（用户丢了源码时的救命口）
+    if args.len() >= 2 && (args[1] == "--解包" || args[1] == "--unpack") {
+        match jishi_ffi::singlefile::解包(args.get(2).map(|s| s.as_str())) {
+            Ok(文) => { if !文.is_empty() { println!("{文}"); } return ExitCode::SUCCESS; }
+            Err(e) => { eprintln!("{e}"); return ExitCode::from(1); }
+        }
+    }
     // R8.4b：**裸命令行进 REPL**（与 Python 的 `jishi` 同行为）；只有显式 `-h/--help`
     // 才打用法。以前这里一律打用法退 2 —— 那是宿主还没有 REPL 时的权宜。
     if args.len() < 2 {
@@ -604,6 +677,57 @@ fn main() -> ExitCode {
     if args[1] == "医生" || args[1] == "--doctor" {
         let no_net = args[2..].iter().any(|a| a == "--no-net" || a == "--no_net");
         return jishi_ffi::tools::run_doctor(no_net);
+    }
+    // ---- M253：`jishi 单文件 入口.jsh -o 我的程序.exe` ----
+    // 把程序打进 `jishi.exe` 的副本，用户只拿到一个 exe，双击就跑。
+    if args[1] == "单文件" || args[1] == "--single-file" || args[1] == "打包单文件" {
+        let mut 入口: Option<String> = None;
+        let mut 输出: Option<String> = None;
+        let mut 覆盖 = false;
+        let mut i = 2;
+        while i < args.len() {
+            let a = args[i].as_str();
+            match a {
+                "-o" | "--out" | "--输出" => {
+                    i += 1;
+                    输出 = args.get(i).cloned();
+                    if 输出.is_none() {
+                        eprintln!("-o 后面要跟输出文件名");
+                        return ExitCode::from(2);
+                    }
+                }
+                "--覆盖" | "--force" => 覆盖 = true,
+                _ if !a.starts_with('-') && 入口.is_none() => 入口 = Some(a.to_string()),
+                _ => {
+                    eprintln!("认不出这个参数：{a}");
+                    return ExitCode::from(2);
+                }
+            }
+            i += 1;
+        }
+        let Some(入) = 入口 else {
+            eprintln!("用法：jishi 单文件 <入口.jsh> [-o <输出.exe>] [--覆盖]");
+            return ExitCode::from(2);
+        };
+        // 没给 `-o` 就用「入口名 + 当前平台的后缀」
+        let 出 = 输出.unwrap_or_else(|| {
+            let 基 = std::path::Path::new(&入)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("程序");
+            format!("{基}{}", if cfg!(windows) { ".exe" } else { "" })
+        });
+        return match jishi_ffi::singlefile::生成(&入, &出, 覆盖) {
+            Ok(路径) => {
+                println!("已生成单文件应用：{路径}");
+                println!("  双击即可运行；`{路径} --解包` 能取回源码");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        };
     }
     if args[1] == "新项目" || args[1] == "--new" {
         match args.get(2) {

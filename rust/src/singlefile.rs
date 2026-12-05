@@ -1,0 +1,161 @@
+//! **单文件应用**（M253）：把一个 `.jsh` 程序打进 `jishi.exe` 的副本里，
+//! 双击就跑 —— 用户只拿到**一个 exe**，不需要装基石、也不需要旁边放脚本。
+//!
+//! ## 为什么要这个
+//!
+//! 把程序交给别人的最短路径不是「下载安装包 → 装 → 找入口 → 跑」，
+//! 而是「给你一个 exe，双击」。这条路上每一步少一次，愿意用的人就多一倍。
+//!
+//! ## 载荷长什么样
+//!
+//! ```text
+//! [ jishi.exe 的字节 ][ 字节码 JSON ][ 源码字节 ][ 索引 40 字节 ][ JISHIAPP ]
+//!                                    ↑                           ↑
+//!                              两个 u64 + 两个 u64            8 字节魔数
+//! ```
+//!
+//! 索引（40 字节，小端）：
+//!
+//! ```text
+//! 字节码偏移 u64 | 字节码长度 u64 | 源码偏移 u64 | 源码长度 u64
+//! ```
+//!
+//! 最后 8 字节是魔数 `JISHIAPP` —— **从文件末尾倒着认**，不是「在文件里
+//! 搜 `{` 或 `PK`」：用户程序里随便一段字符串都可能是那类字节，正着搜会搜错。
+//! （这条经验来自 `packstub`，它踩过同样的坑。）
+//!
+//! ## 为什么**同时**存字节码和源码
+//!
+//! - **字节码**：启动直接喂 VM，不用解析（单文件应用的第一印象就是「点了多久出来」）。
+//! - **源码**：`我的程序.exe --解包` 能把它拿出来。
+//!
+//! 只存字节码的话，用户一旦丢了源码就**永远拿不回来**（那是他的程序，不是我们的）。
+//! 多存一份源码的代价是体积（通常几 KB），换的是「不会把人坑死」。
+//!
+//! ## 为什么不用 `packstub` 那套（zip 载荷）
+//!
+//! `packstub` 是**安装器**：它把 zip 解压到目录，装完就退出。
+//! 单文件应用是**自执行**：解压没意义（跑完就没了），要的是「直接跑」。
+//! 两者共用**同一个思路**（尾部索引），但载荷与动作完全不同。
+//!
+//! ## 边界（写清楚，别让人误会）
+//!
+//! - **只管一个入口文件**。`导入 别的 从 本地包` / `包.加载` 的依赖**不打包**：
+//!   单文件应用里只该有一个程序。
+//! - **不加密、不签名**：源码就在尾部，`--解包` 或随便一个十六进制编辑器都能看。
+//!   真要保密是另一个话题（而且「打进 exe 就安全」本身是错觉）。
+
+use std::fs;
+use std::io::Write;
+
+/// 尾部魔数（8 字节）。与文件头那段格式说明一致。
+const 魔数: &[u8; 8] = b"JISHIAPP";
+/// 索引长度：四个 u64（32）+ 魔数（8）。
+const 尾部长: usize = 40;
+
+/// 从一段字节里读出 `(字节码, 源码)`。不是单文件应用就 `None`。
+///
+/// ⚠️ 判据只认**文件最后 8 字节**是魔数 —— 不做「在文件里搜」。
+pub fn 拆载荷(自身: &[u8]) -> Option<(&[u8], &[u8])> {
+    if 自身.len() < 尾部长 {
+        return None;
+    }
+    let 尾 = &自身[自身.len() - 尾部长..];
+    if &尾[32..40] != 魔数 {
+        return None;
+    }
+    let 读u64 = |at: usize| -> u64 {
+        let mut b = [0u8; 8];
+        b.copy_from_slice(&尾[at..at + 8]);
+        u64::from_le_bytes(b)
+    };
+    let (码起, 码长) = (读u64(0) as usize, 读u64(8) as usize);
+    let (源起, 源长) = (读u64(16) as usize, 读u64(24) as usize);
+    // 越界就是坏了 —— 返回 None 比 panic 好（用户体验：报「不是有效程序」）
+    let 总 = 自身.len() - 尾部长;
+    if 码起.checked_add(码长)? > 总 || 源起.checked_add(源长)? > 总 {
+        return None;
+    }
+    Some((&自身[码起..码起 + 码长], &自身[源起..源起 + 源长]))
+}
+
+/// 读**自己**尾部的载荷。不是单文件应用就 `None`。
+pub fn 读自载荷() -> Option<(Vec<u8>, Vec<u8>)> {
+    let 自己 = fs::read(std::env::current_exe().ok()?).ok()?;
+    let (码, 源) = 拆载荷(&自己)?;
+    Some((码.to_vec(), 源.to_vec()))
+}
+
+/// 把 `(字节码, 源码)` 打进 `exe 字节` 的副本，返回新文件的字节。
+///
+/// 纯函数（不碰文件系统）—— 判据可以直接测它，不用真写 exe。
+pub fn 装载荷(exe: &[u8], 字节码: &[u8], 源码: &[u8]) -> Vec<u8> {
+    let mut 出 = Vec::with_capacity(exe.len() + 字节码.len() + 源码.len() + 尾部长);
+    出.extend_from_slice(exe);
+    let 码起 = 出.len() as u64;
+    出.extend_from_slice(字节码);
+    let 码长 = 字节码.len() as u64;
+    let 源起 = 出.len() as u64;
+    出.extend_from_slice(源码);
+    let 源长 = 源码.len() as u64;
+    出.extend_from_slice(&码起.to_le_bytes());
+    出.extend_from_slice(&码长.to_le_bytes());
+    出.extend_from_slice(&源起.to_le_bytes());
+    出.extend_from_slice(&源长.to_le_bytes());
+    出.extend_from_slice(魔数);
+    出
+}
+
+/// 生成单文件应用：读 `入口.jsh` → 编译 → 打进 `jishi.exe` 的副本。
+///
+/// 返回写出去的路径。
+pub fn 生成(入口: &str, 输出: &str, 越过: bool) -> Result<String, String> {
+    let 源码 = fs::read(入口).map_err(|e| format!("读不了「{入口}」：{e}"))?;
+    let 源码文本 = String::from_utf8(源码.clone())
+        .map_err(|_| format!("「{入口}」不是 UTF-8 文本（基石源码只认 UTF-8）"))?;
+
+    // 编译（复用嵌入层那条路 —— 与 `jishi --check` 同一套步骤）
+    let 字节码 = crate::编译到字节码(&源码文本, 入口)?;
+
+    // 自己的 exe 字节（复制一份，不是原地改自己）
+    let 自身 = std::env::current_exe().map_err(|e| format!("找不到自己的路径：{e}"))?;
+    // ⚠️ 如果**自己就是**一个单文件应用（二次打包），要先剥掉旧载荷 ——
+    //    否则会越滚越大，而且旧程序的源码会留在里面。
+    let 干净exe = {
+        let 全 = fs::read(&自身).map_err(|e| format!("读不了自己的可执行文件：{e}"))?;
+        match 拆载荷(&全) {
+            Some(_) => {
+                // 尾部索引的 40 字节之前、减去两个字载长，就是原始 exe
+                let 尾 = &全[全.len() - 尾部长..];
+                let 码起 = u64::from_le_bytes(尾[0..8].try_into().unwrap()) as usize;
+                (&全[..码起]).to_vec()
+            }
+            None => 全,
+        }
+    };
+
+    let 新 = 装载荷(&干净exe, 字节码.as_bytes(), &源码);
+    if std::path::Path::new(输出).exists() && !越过 {
+        return Err(format!("「{输出}」已存在（要覆盖加 `--覆盖`）"));
+    }
+    let mut f = fs::File::create(输出).map_err(|e| format!("写不了「{输出}」：{e}"))?;
+    f.write_all(&新).map_err(|e| format!("写「{输出}」失败：{e}"))?;
+    Ok(输出.to_string())
+}
+
+/// `--解包`：把单文件应用里的源码写到磁盘（或打到 stdout）。
+pub fn 解包(目标: Option<&str>) -> Result<String, String> {
+    let (_, 源码) = 读自载荷()
+        .ok_or_else(|| "这个可执行文件不是基石的单文件应用（尾部没有魔数）".to_string())?;
+    let 文本 = String::from_utf8(源码).map_err(|_| "载荷里的源码不是 UTF-8".to_string())?;
+    match 目标 {
+        Some(p) => {
+            fs::write(p, 文本.as_bytes()).map_err(|e| format!("写不了「{p}」：{e}"))?;
+            Ok(format!("源码已写到「{p}」"))
+        }
+        None => {
+            print!("{文本}");
+            Ok(String::new())
+        }
+    }
+}
