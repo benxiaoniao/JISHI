@@ -74,33 +74,44 @@ GDExtension 的 C API **没有 `print_line`**（那是 godot-cpp 的 C++ 便利�
 `variant_get_ptr_internal_getter(TYPE_STRING)` → `to_utf8_chars` 读出来就行，无所有权问题。
 ⇒ 所以这一版「收 String → 返回 int」，先跑通。
 
-### 2. 方法注册的 `arguments_info` 是空的（**试过三次，都崩**）
+### 2. 方法注册的 `arguments_info` 是空的（**试过四次，全崩**）
 
 `argument_count = 0`。运行时**能按位置传参**（GDScript 那边的类型错误由引擎兜），
 但**编辑器里看不到参数名/类型提示**，签名帮助也不显示。
 
-**我试过三条路，全部让 Godot 在 `--import` 时段错误**（`signal 11`）：
+**四次尝试，全部让 Godot 在 `--import` 时段错误**（`signal 11`）：
 
-| 试法 | 结果 |
-|---|---|
-| ① `static GDExtensionPropertyInfo 参数项们[8]`，三个方法共用 | 崩。当时以为是「引擎只存指针，第二次 `memset` 就悬空」 |
-| ② 每个方法 `malloc` 独占 + StringName 也 `malloc` | 还是崩，而且**崩在 dll 析构**（`~jishi_godot.d+19a0`） |
-| ③ 只把 `类S` / `方法S` 改 malloc（不动参数表） | 也崩 ⇒ 说明**连方法名的 StringName 都不能由 dll 自己持有** |
+| # | 试法 | 结果 |
+|---|---|---|
+| ① | `static GDExtensionPropertyInfo 参数项们[8]`，三个方法共用 | 崩 |
+| ② | 每个方法 `malloc` 独占 + StringName 也 `malloc` | 崩，且崩在 **dll 析构**（`~jishi_godot.d+19a0`） |
+| ③ | 只把**方法名**的 StringName 改 `malloc`（不动参数表） | **也崩** |
+| ④ | 参数表**只填 `type`**，`name` / `class_name` 全传 `NULL`（什么都不造） | **还是崩** |
 
-⇒ **`GDExtensionPropertyInfo` 里 `name` / `class_name` 的所有权规则我没搞对**。
-很可能它们要的是**引擎持有**的 StringName（`string_name_new_*` 会往引擎那边分配），
-而不是我在 dll 里 `calloc` 的一块裸内存 —— 但 `string_name_new` 系列到底分配在哪、
-谁释放，光看头文件看不出来。
+**第 ③ 条是关键信号**：连方法名的 StringName 都不能由 dll 自己持有。
+**第 ④ 条是决定性的**：连 `NULL` 都不接受 —— 说明问题**不在** StringName 的所有权，
+而在我对 `GDExtensionClassMethodInfo` / `GDExtensionPropertyInfo` 的**某项约定理解错了**
+（可能是 `return_value_info` 必须同时给、可能是 `arguments_metadata` 的长度语义、
+也可能是 mingw 编译出来的 ABI 与 MSVC 编的 Godot 在结构体对齐上不一致）。
 
-**我不再硬猜**：「编辑器里看不到参数提示」是可接受的降级，
-「一 `--import` 就崩」不是。**回退到能跑的版本**，把坑留在这里。
+### 🔴 结论：**C 侧手写这条路不通，别再试第五次**
 
-📌 **下一轮的正确方向**（别再从 C 侧猜）：
-读 Godot 源码里 `arguments_info` 的消费路径（`core/extension/gdextension.cpp`
-的 `_register_extension_class_internal` / `ClassDB::bind_methodfi`），
-看它**怎么对待接到的 `StringName`** —— 或者干脆用 **godot-cpp** 的 C++ 封装写这一层
-（它有 `StringName` 的 RAII，这些所有权问题自动解决）。
-C 侧「手搓 StringName」这条路本身的收益不值得再投入时间。
+不是「再调调就好」的量 —— 四次尝试覆盖了「共用/独占、有名字/没名字」的全部组合，
+每次崩在不同阶段。再猜下去只是在浪费轮次。
+
+**两条替代路线**（下一轮选一条）：
+
+1. **用 `godot-cpp` 写这一层**（推荐）。它是官方 C++ 绑定，`StringName` / `PropertyInfo`
+   都有 RAII 和正确的初始化路径 —— 这些所有权问题在它那里**根本不存在**。
+   代价：要拉 godot-cpp 的 C++ 依赖树 + SCons（本项目原则上零依赖，
+   但**这一层是唯一值得破例的地方** —— 它对付的是一整套不透明的跨语言 ABI）。
+2. **读 Godot 源码**（`core/extension/gdextension.cpp` 的
+   `_register_extension_class_internal` → `ClassDB::bind_methodfi`），
+   看它到底怎么消费 `arguments_info`，特别是**结构体对齐**和**哪个字段必须非空**。
+   代价：耗时，而且要对着具体版本读（ABI 随版本变）。
+
+⚠️ 现在的状态：**方法能调、能按位置传参、能返回值、报错带源码行** ——
+只是编辑器里没有参数元信息。这个降级是可接受的。
 
 ### 3. 退出时报 `1 ObjectDB instance was leaked`
 
