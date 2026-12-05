@@ -719,6 +719,7 @@ fn main() -> ExitCode {
         let mut 入口: Option<String> = None;
         let mut 输出: Option<String> = None;
         let mut 覆盖 = false;
+        let mut 图标: Option<String> = None;
         let mut i = 2;
         while i < args.len() {
             let a = args[i].as_str();
@@ -732,6 +733,14 @@ fn main() -> ExitCode {
                     }
                 }
                 "--覆盖" | "--force" => 覆盖 = true,
+                "--图标" | "--icon" => {
+                    i += 1;
+                    图标 = args.get(i).cloned();
+                    if 图标.is_none() {
+                        eprintln!("--图标 后面要跟一个 .ico 文件");
+                        return ExitCode::from(2);
+                    }
+                }
                 _ if !a.starts_with('-') && 入口.is_none() => 入口 = Some(a.to_string()),
                 _ => {
                     eprintln!("认不出这个参数：{a}");
@@ -752,7 +761,7 @@ fn main() -> ExitCode {
                 .unwrap_or("程序");
             format!("{基}{}", if cfg!(windows) { ".exe" } else { "" })
         });
-        return match jishi_ffi::singlefile::生成(&入, &出, 覆盖) {
+        return match jishi_ffi::singlefile::生成(&入, &出, 覆盖, 图标.as_deref()) {
             Ok(路径) => {
                 println!("已生成单文件应用：{路径}");
                 println!("  双击即可运行；`{路径} --解包` 能取回源码");

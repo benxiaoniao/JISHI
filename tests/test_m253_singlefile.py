@@ -231,3 +231,86 @@ def test_查看能报出元信息而且是语言版本(tmp_path):
                if ln.startswith("version"))
     assert f"引擎版本：{语版}" in 文, (
         f"版本不对（应当是语言版本 {语版}，不是 crate 的 0.1.0）：{文[:400]}")
+
+
+# ---------------------------------------------------------------------------
+# M254：图标
+# ---------------------------------------------------------------------------
+
+ICO = ROOT / "assets" / "基石.ico"
+
+
+def _objdump():
+    for 名 in ("objdump", "x86_64-w64-mingw32-objdump"):
+        p = shutil.which(名)
+        if p:
+            return p
+    return None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="图标目前只在 Windows 上做")
+@pytest.mark.skipif(not ICO.is_file(), reason="仓库里没有 assets/基石.ico")
+def test_带图标的exe还能跑_而且资源里真有图标(tmp_path):
+    """M254 的核心判据：**加了图标之后程序还能跑**，且资源段里真有图标。
+
+    🔴 这条盯的是我踩的两个坑：
+
+    ① **顺序**：第一版是「装载荷 → 写文件 → 塞图标」，结果 `UpdateResource`
+       重写了整个 PE，尾部索引和载荷全没了 ⇒ 打出来的 exe **不进内置程序、进 REPL**
+       （而且图标那步还报成功，很隐蔽）。
+    ② **偏移**：改成「先塞图标、再 append 载荷」之后，索引里的偏移仍然从 0 算起
+       ⇒ 读到的是 PE 头 ⇒ 「内置程序损坏（字节码不是 UTF-8）」。
+       加了「基址 = 文件真实长度」才对。
+
+    ⚠️ 资源检查用 `objdump`（PE 资源目录自己解析容易错 —— 我手写的那版就读偏了），
+    没有 objdump 就跳过那一半（但仍验「能跑」）。
+    """
+    源 = tmp_path / "i.jsh"
+    源.write_text('打印("有图标也能跑")\n', encoding="utf-8")
+    出 = tmp_path / ("i.exe" if os.name == "nt" else "i")
+    r = _跑(["单文件", str(源), "-o", str(出), "--图标", str(ICO)], tmp_path)
+    assert r.returncode == 0, (r.stdout + r.stderr)[:800]
+
+    # ① 程序还能跑（这是「不破坏二进制」的证据）
+    r2 = subprocess.run([str(出)], cwd=str(tmp_path), capture_output=True,
+                        text=True, encoding="utf-8", errors="replace", timeout=60)
+    assert r2.returncode == 0, f"加图标后跑挂了：{(r2.stdout + r2.stderr)[:600]}"
+    assert "有图标也能跑" in r2.stdout, f"输出不对：{r2.stdout[:400]}"
+    # `--查看` 也还得好使（载荷没坏）
+    r3 = subprocess.run([str(出), "--查看"], cwd=str(tmp_path), capture_output=True,
+                        text=True, encoding="utf-8", errors="replace", timeout=60)
+    assert r3.returncode == 0 and "单文件应用" in (r3.stdout + r3.stderr)
+
+    # ② 资源段里真有图标组（RT_GROUP_ICON = 14）
+    od = _objdump()
+    if not od:
+        pytest.skip("没有 objdump —— 跳过资源检查（但「能跑」已经验过）")
+    r4 = subprocess.run([od, "-p", str(出)], capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=120)
+    文 = r4.stdout
+    assert ".rsrc" in 文, f"没有资源段（图标没塞进去？）：{文[:600]}"
+    # 类型 16（RT_GROUP_ICON 的第一项类型 id 在 objdump 的输出里以十六进制出现）
+    # ⚠️ objdump 不给「类型名」，只给 id —— 所以查「图标资源目录里出现 0x00000e」
+    段 = 文.split(".rsrc Resource Directory section:", 1)
+    assert len(段) == 2, f"没找到资源目录细节：{文[:800]}"
+    细节 = 段[1][:2000].lower()
+    assert "0x00000e" in 细节 or "0x000003" in 细节, (
+        f"资源目录里没有图标类型（RT_ICON=3 / RT_GROUP_ICON=14）：{细节[:600]}")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="只在 Windows 上做")
+def test_没有图标时exe更小(tmp_path):
+    """带图标的应当比不带的大（图标数据真写进去了）。
+
+    ⚠️ 这条只是**弱证据**（体积变大也可能是别的原因），真正的证据是上面那条
+    查资源目录。写在这里是因为它**零依赖、快**，能当第一道筛子。
+    """
+    if not ICO.is_file():
+        pytest.skip("仓库里没有 assets/基石.ico")
+    源 = tmp_path / "s.jsh"
+    源.write_text('打印(1)\n', encoding="utf-8")
+    无 = tmp_path / ("a.exe" if os.name == "nt" else "a")
+    有 = tmp_path / ("b.exe" if os.name == "nt" else "b")
+    assert _跑(["单文件", str(源), "-o", str(无)], tmp_path).returncode == 0
+    assert _跑(["单文件", str(源), "-o", str(有), "--图标", str(ICO)], tmp_path).returncode == 0
+    assert 有.stat().st_size > 无.stat().st_size, "带图标的没变大 —— 图标数据没写进去？"

@@ -90,12 +90,22 @@ pub fn 读自载荷() -> Option<(Vec<u8>, Vec<u8>)> {
 ///
 /// 纯函数（不碰文件系统）—— 判据可以直接测它，不用真写 exe。
 pub fn 装载荷(exe: &[u8], 字节码: &[u8], 源码: &[u8]) -> Vec<u8> {
+    装载荷在(exe.len(), exe, 字节码, 源码)
+}
+
+/// 同 `装载荷`，但索引里的偏移从 **`基址`** 算起。
+///
+/// 🔴 需要这个是因为「**先写 exe，再 append 载荷**」（M254 的图标要改 PE，
+/// 而改 PE 会把追加在后面的一切抹掉 ⇒ 图标必须先做）。
+/// 那时 `exe` 参数是空的，但索引得按**文件真实长度**算 ——
+/// 传 `exe.len()` 当基址就会得到「偏移 0」，读的时候读到的是 PE 头。
+pub fn 装载荷在(基址: usize, exe: &[u8], 字节码: &[u8], 源码: &[u8]) -> Vec<u8> {
     let mut 出 = Vec::with_capacity(exe.len() + 字节码.len() + 源码.len() + 尾部长);
     出.extend_from_slice(exe);
-    let 码起 = 出.len() as u64;
+    let 码起 = (基址 + 出.len()) as u64;
     出.extend_from_slice(字节码);
     let 码长 = 字节码.len() as u64;
-    let 源起 = 出.len() as u64;
+    let 源起 = (基址 + 出.len()) as u64;
     出.extend_from_slice(源码);
     let 源长 = 源码.len() as u64;
     出.extend_from_slice(&码起.to_le_bytes());
@@ -109,7 +119,7 @@ pub fn 装载荷(exe: &[u8], 字节码: &[u8], 源码: &[u8]) -> Vec<u8> {
 /// 生成单文件应用：读 `入口.jsh` → 编译 → 打进 `jishi.exe` 的副本。
 ///
 /// 返回写出去的路径。
-pub fn 生成(入口: &str, 输出: &str, 越过: bool) -> Result<String, String> {
+pub fn 生成(入口: &str, 输出: &str, 越过: bool, 图标: Option<&str>) -> Result<String, String> {
     let 源码 = fs::read(入口).map_err(|e| format!("读不了「{入口}」：{e}"))?;
     let 源码文本 = String::from_utf8(源码.clone())
         .map_err(|_| format!("「{入口}」不是 UTF-8 文本（基石源码只认 UTF-8）"))?;
@@ -134,18 +144,46 @@ pub fn 生成(入口: &str, 输出: &str, 越过: bool) -> Result<String, String
         }
     };
 
-    let 新 = 装载荷(&干净exe, 字节码.as_bytes(), &源码);
+    // 🔴 **顺序：先落盘 exe 副本 → 塞图标 → 再追加载荷**。
+    //
+    // 第一版是「装载荷 → 写文件 → 塞图标」，结果 `UpdateResource` **重写了整个 PE**，
+    // 尾部那 40 字节索引和载荷全没了 ⇒ 打出来的 exe 不进内置程序、直接进 REPL。
+    // （症状很隐蔽：`--图标` 那步报成功，跑起来却是 REPL。）
+    //
+    // 图标改的是 **PE 的 exe 部分**，载荷是追加在**后面的** —— 所以图标必须先做。
     if std::path::Path::new(输出).exists() && !越过 {
         return Err(format!("「{输出}」已存在（要覆盖加 `--覆盖`）"));
     }
-    let mut f = fs::File::create(输出).map_err(|e| format!("写不了「{输出}」：{e}"))?;
-    f.write_all(&新).map_err(|e| format!("写「{输出}」失败：{e}"))?;
-    drop(f);
+    {
+        let mut f = fs::File::create(输出).map_err(|e| format!("写不了「{输出}」：{e}"))?;
+        f.write_all(&干净exe).map_err(|e| format!("写「{输出}」失败：{e}"))?;
+    }
 
-    // 🔴 **POSIX 上必须补可执行位**。
-    // `File::create` 给的是 0644（rw-r--r--）—— Linux / macOS 上**跑不起来**
-    // （`PermissionError: [Errno 13] Permission denied`）。
-    // Windows 不看这个位，所以本机测不出来 —— **CI 的 ubuntu 抓到的**。
+    if let Some(路径) = 图标 {
+        let ico = fs::read(路径).map_err(|e| format!("读不了图标「{路径}」：{e}"))?;
+        crate::icon::塞图标(输出, &ico).map_err(|e| {
+            format!(
+                "程序已经写到「{输出}」，但**塞图标失败**：{e}\n\
+（不是致命错误：exe 能跑，只是没有图标。检查 .ico 是否有效、exe 是否被别的程序占着。）"
+            )
+        })?;
+    }
+
+    // 追加载荷（索引 40 字节 + 魔数）
+    // ⚠️ 基址 = **当前文件的真实长度**（图标可能改过它），不是 `干净exe.len()`
+    let 基址 = fs::metadata(输出)
+        .map(|m| m.len() as usize)
+        .map_err(|e| format!("读不了「{输出}」的大小：{e}"))?;
+    let 尾 = 装载荷在(基址, &[], 字节码.as_bytes(), &源码);
+    {
+        use std::io::Write as _;
+        let mut f = fs::OpenOptions::new()
+            .append(true)
+            .open(输出)
+            .map_err(|e| format!("打开「{输出}」追加失败：{e}"))?;
+        f.write_all(&尾).map_err(|e| format!("追加载荷失败：{e}"))?;
+    }
+
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

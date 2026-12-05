@@ -32,6 +32,8 @@ mod stdlib_sigs;
 mod walk;
 /// **单文件应用**（M253）：把一个 `.jsh` 打进 `jishi.exe` 的副本，双击就跑。
 pub mod singlefile;
+/// **给单文件应用塞图标**（M254）：改 PE 资源段，手写 kernel32 声明。
+pub mod icon;
 pub mod errcodes;   // R7.1-b：错误码表 + `jishi 错误 [码]` 的渲染（工具链迁移第一件）
 pub mod checker;    // R7.1-c：源码静态检查（checker.py + scope.py 的移植）
 pub mod formatter;  // R7.1-d：代码格式化（formatter.py 的移植）
