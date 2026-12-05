@@ -140,6 +140,21 @@ pub fn 生成(入口: &str, 输出: &str, 越过: bool) -> Result<String, String
     }
     let mut f = fs::File::create(输出).map_err(|e| format!("写不了「{输出}」：{e}"))?;
     f.write_all(&新).map_err(|e| format!("写「{输出}」失败：{e}"))?;
+    drop(f);
+
+    // 🔴 **POSIX 上必须补可执行位**。
+    // `File::create` 给的是 0644（rw-r--r--）—— Linux / macOS 上**跑不起来**
+    // （`PermissionError: [Errno 13] Permission denied`）。
+    // Windows 不看这个位，所以本机测不出来 —— **CI 的 ubuntu 抓到的**。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let 位 = fs::metadata(&自身)
+            .map(|m| m.permissions().mode())
+            .unwrap_or(0o755);
+        fs::set_permissions(输出, fs::Permissions::from_mode(位))
+            .map_err(|e| format!("设可执行位失败（{输出}）：{e}"))?;
+    }
     Ok(输出.to_string())
 }
 
