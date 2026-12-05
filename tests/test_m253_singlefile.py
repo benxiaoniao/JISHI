@@ -167,3 +167,67 @@ def test_内置程序报错时也能看懂(tmp_path):
     assert "打印(甲 / 0)" in 文2, (
         f"🔴 源文件删掉后**看不到那行源码** —— 源码行是从磁盘读的，"
         f"而单文件应用的源码本来就不该在磁盘上：\n{文2[:600]}")
+
+
+def test_停顿只在这些档位生效(tmp_path):
+    """「双击跑完窗口闪一下就关」这条要能**验**，不能停在「应该会停」。
+
+    🔴 为什么需要这条：判据自己跑在**管道**里，`is_terminal()` 恒为 false ——
+    「自动档」在这里永远测不到。所以给了 `--停顿` / `--不停` 两个强制档：
+      · `--停顿`：**必须**等输入（判据喂一行进去，它才退出）；
+      · `--不停`：**必须**不等（管道里有残留输入也不能读）。
+    自动档的正确性靠「Windows 双击控制台程序会新开控制台 ⇒ is_terminal=true」
+    这条推理，真终端由用户双击验。
+    """
+    源 = tmp_path / "p.jsh"
+    源.write_text('打印("跑完了")\n', encoding="utf-8")
+    出 = tmp_path / ("p.exe" if os.name == "nt" else "p")
+    assert _跑(["单文件", str(源), "-o", str(出)], tmp_path).returncode == 0
+
+    # ① `--停顿`：喂一行输入，它应当**读到**那行才退出（并且打出提示语）
+    r = subprocess.run([str(出), "--停顿"], input="\n", capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=60)
+    文 = r.stdout + r.stderr
+    assert r.returncode == 0, f"--停顿 跑挂了：{文[:400]}"
+    assert "按回车键关闭" in 文, f"--停顿 没打提示语：{文[:400]}"
+
+    # ② `--不停`：同样喂输入，但**不该**打出提示语（也不该等）
+    r2 = subprocess.run([str(出), "--不停"], input="\n", capture_output=True,
+                        text=True, encoding="utf-8", errors="replace", timeout=60)
+    文2 = r2.stdout + r2.stderr
+    assert r2.returncode == 0
+    assert "按回车键关闭" not in 文2, f"--不停 不该打提示语：{文2[:400]}"
+
+    # ③ 默认档（管道里）：**不停** —— 这是「重定向到文件不会卡住」的保证
+    r3 = subprocess.run([str(出)], capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=60)
+    文3 = r3.stdout + r3.stderr
+    assert r3.returncode == 0
+    assert "按回车键关闭" not in 文3, f"默认档在管道里不该停：{文3[:400]}"
+
+
+def test_查看能报出元信息而且是语言版本(tmp_path):
+    """`--查看` 要能说清「这是谁的程序、多大」。
+
+    🔴 盯一个**具体的错**：第一版用了 `env!("CARGO_PKG_VERSION")` ——
+    那是 `rust/Cargo.toml` 里 **crate 自己**的版本（0.1.0），
+    不是**语言版本**（0.3.8）。`--查看` 打出来是「引擎版本：0.1.0」，
+    用户以为装错了。正确来源是 `langdata::LANG_VERSION`。
+    """
+    源 = tmp_path / "v.jsh"
+    源.write_text('打印("x")\n', encoding="utf-8")
+    出 = tmp_path / ("v.exe" if os.name == "nt" else "v")
+    assert _跑(["单文件", str(源), "-o", str(出)], tmp_path).returncode == 0
+
+    r = subprocess.run([str(出), "--查看"], cwd=str(tmp_path), capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=60)
+    文 = r.stdout + r.stderr
+    assert r.returncode == 0, f"--查看 跑挂了：{文[:400]}"
+    assert "单文件应用" in 文, f"没说清是什么：{文[:400]}"
+    assert "字节码：" in 文 and "源码：" in 文, f"没报大小：{文[:400]}"
+    # 版本必须是**语言版本**（从 pyproject 读，与 langdata.rs 同步）
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    语版 = next(ln.split('"')[1] for ln in pyproject.splitlines()
+               if ln.startswith("version"))
+    assert f"引擎版本：{语版}" in 文, (
+        f"版本不对（应当是语言版本 {语版}，不是 crate 的 0.1.0）：{文[:400]}")

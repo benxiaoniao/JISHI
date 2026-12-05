@@ -360,7 +360,7 @@ fn usage() {
 /// ⚠️ 与 `jishi 文件.jsh` 的差别只有一处：**输出直接进终端**（用户双击等的是
 /// 控制台里的结果）。错误也照常渲染 —— 单文件应用的报错要和平时一模一样，
 /// 不然用户拿着一个 exe 去问人，没人看得懂。
-fn 跑内置程序(字节码: &[u8], 源码: &[u8]) -> ExitCode {
+fn 跑内置程序(字节码: &[u8], 源码: &[u8], args: &[String]) -> ExitCode {
     let 文本 = match std::str::from_utf8(字节码) {
         Ok(s) => s,
         Err(_) => {
@@ -399,10 +399,27 @@ fn 跑内置程序(字节码: &[u8], 源码: &[u8]) -> ExitCode {
         }
     };
     // 🔴 **双击跑完窗口会闪一下就关**，用户根本看不到输出 —— 那这个功能就白做了。
-    // 但**只在真有终端**时才停：`我的程序.exe > 结果.txt` 或管道里不能卡住。
-    // （`is_terminal` 是 Rust 1.70 起的稳定 API。）
-    use std::io::{IsTerminal, Read};
-    if std::io::stdout().is_terminal() {
+    //
+    // 三档（M254 补了后两档）：
+    //   · 默认：**只在真有终端时**才停（`is_terminal()`）——
+    //     `我的程序.exe > 结果.txt` 或管道里不能卡住；
+    //   · `--停顿`：**强制**停（哪怕在管道里）—— 这是**判据能验的那一档**，
+    //     因为判据自己跑在管道里，`is_terminal()` 恒为 false，自动档测不出来；
+    //   · `--不停`：强制不停（双击一个跑完就该走的程序时用）。
+    //
+    // ⚠️ **为什么「自动档」是这样判的**：Windows 双击控制台程序会**新开一个控制台**，
+    // 所以 `is_terminal()` 是 true ⇒ 会停 ✓。重定向到文件时是 false ⇒ 不停 ✓。
+    // 这比「检测是不是双击」可靠得多（那件事根本没法可靠判断）。
+    let 停顿 = if args.iter().any(|a| a == "--不停" || a == "--no-pause") {
+        false
+    } else if args.iter().any(|a| a == "--停顿" || a == "--pause") {
+        true
+    } else {
+        use std::io::IsTerminal;
+        std::io::stdout().is_terminal()
+    };
+    if 停顿 {
+        use std::io::Read;
         print!("\n（按回车键关闭）");
         use std::io::Write;
         let _ = std::io::stdout().flush();
@@ -418,9 +435,27 @@ fn main() -> ExitCode {
     // ---- M253：单文件应用 ----
     // 只在**没有任何参数**时看自己尾部 —— 有参数说明用户想用 CLI
     // （`我的程序.exe --解包` / `--version` 都得照常工作）。
-    if args.len() < 2 {
+    // ⚠️ **不只看「参数个数为 0」**：`我的程序.exe --停顿` / `--不停` 也是
+    // 「想跑内置程序」，那两档只是控制「跑完停不停」。
+    //
+    // 🔴 第一版只判 `args.len() < 2` ⇒ `--停顿` 被当成 CLI 参数 ⇒ **进了 REPL**
+    // （打印「输入「退出」离开」）。单文件应用的开关必须是**它自己的**，
+    // 不能和 CLI 的参数混在一起判断。
+    //
+    // 判据：**除了这几个专属开关，别的参数一个都没有** ⇒ 跑内置程序。
+    // 带别的参数（`--version` / `格式化` / …）就老老实实当 CLI。
+    const 单文件专属开关: &[&str] = &["--停顿", "--pause", "--不停", "--no-pause"];
+    let 只有专属开关 = args.iter().skip(1).all(|a| 单文件专属开关.contains(&a.as_str()));
+    if 只有专属开关 {
         if let Some((字节码, 源码)) = jishi_ffi::singlefile::读自载荷() {
-            return 跑内置程序(&字节码, &源码);
+            return 跑内置程序(&字节码, &源码, &args);
+        }
+    }
+    // `--查看`：只打元信息，不跑程序（M254）
+    if args.len() >= 2 && (args[1] == "--查看" || args[1] == "--info") {
+        match jishi_ffi::singlefile::查看() {
+            Ok(文) => { print!("{文}"); return ExitCode::SUCCESS; }
+            Err(e) => { eprintln!("{e}"); return ExitCode::from(1); }
         }
     }
     // `--解包`：把内置的源码拿出来（用户丢了源码时的救命口）

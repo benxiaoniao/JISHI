@@ -158,6 +158,47 @@ pub fn 生成(入口: &str, 输出: &str, 越过: bool) -> Result<String, String
     Ok(输出.to_string())
 }
 
+/// `--查看`：只打印载荷的**元信息**，不跑程序（M254）。
+///
+/// 用户拿到一个 exe，想知道「这是谁给我的、多大、什么时候打的」——
+/// 现在能给前三样。**时间戳**没存（要加就得改格式，而格式一变旧 exe 就认不出来；
+/// 这一版不做，写在这里免得下次以为忘了）。
+pub fn 查看() -> Result<String, String> {
+    let (字节码, 源码) = 读自载荷()
+        .ok_or_else(|| "这个可执行文件不是基石的单文件应用（尾部没有魔数）".to_string())?;
+    let mut 出 = String::new();
+    出.push_str("这是一个基石单文件应用\n");
+    出.push_str(&format!("  引擎版本：{}\n", jishi_ffi_version()));
+    出.push_str(&format!("  字节码：{} 字节\n", 字节码.len()));
+    出.push_str(&format!("  源码：{} 字节（{}\u{884c}）\n", 源码.len(), 行数(&源码)));
+    // 源码的第一个非空行 —— 往往是个注释，能认出来是谁的程序
+    let 首行 = String::from_utf8_lossy(&源码)
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .to_string();
+    if !首行.is_empty() {
+        出.push_str(&format!("  第一行：{}\n", 首行));
+    }
+    Ok(出)
+}
+
+/// **语言版本**。
+///
+/// 🔴 **别用 `env!("CARGO_PKG_VERSION")`** —— 那是 `rust/Cargo.toml` 里
+/// **crate 自己**的版本（0.1.0），不是语言版本（0.3.8）。
+/// 第一版就这么错了， 打出来是「引擎版本：0.1.0」。
+fn jishi_ffi_version() -> &'static str {
+    crate::langdata::LANG_VERSION
+}
+
+fn 行数(b: &[u8]) -> usize {
+    if b.is_empty() {
+        return 0;
+    }
+    b.iter().filter(|c| **c == b'\n').count() + if b.ends_with(b"\n") { 0 } else { 1 }
+}
+
 /// `--解包`：把单文件应用里的源码写到磁盘（或打到 stdout）。
 pub fn 解包(目标: Option<&str>) -> Result<String, String> {
     let (_, 源码) = 读自载荷()
