@@ -673,6 +673,16 @@ fn 扫名字(n: &Node, 定义: &mut std::collections::HashSet<String>,
             if let Some(J::Str(s)) = n.get("name") {
                 定义.insert(s.clone());
             }
+            // 🔴 **D14（0.3.10 修）：基类名是「顶层立刻求值」的引用。**
+            // `类 乙类 继承 基类：` 在拼接时就要求 `基类` 已经存在 ——
+            // 以前这里直接 return，于是**纯继承依赖**仍按文件名序，
+            // 文件名序与依赖序相反时报「名字「基类」在赋值之前被用到了」。
+            // ⚠️ 与 `oracle/jishi/localpkg.py` 的 `_顶层名字` 必须同口径。
+            if let Some(J::Str(b)) = n.get("base") {
+                if !b.is_empty() {
+                    引用.insert(b.clone());
+                }
+            }
             return;
         }
         "Import" => {

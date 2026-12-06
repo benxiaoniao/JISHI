@@ -232,6 +232,13 @@ def _顶层名字(程序) -> tuple:
             return
         if isinstance(节点, A.ClassDef):
             定义.add(节点.name)
+            # 🔴 **D14（0.3.10 修）：基类名是「顶层立刻求值」的引用。**
+            # `类 乙类 继承 基类：` 在拼接时就要求 `基类` 已经存在 ——
+            # 以前这里直接 `return`，于是**纯继承依赖**仍按文件名序，
+            # 文件名序与依赖序相反时（`0_子.jsh` 依赖 `10_基.jsh`）报
+            # 「名字「基类」在赋值之前被用到了」。
+            if 节点.base:
+                引用.add(节点.base)
             return
         if isinstance(节点, A.Import):
             定义.add(节点.alias or 节点.name)

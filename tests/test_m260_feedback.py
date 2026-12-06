@@ -121,3 +121,46 @@ def test_正则分组的文档不再说含第0组():
     assert "不含第 0 组" in 文档, f"文档没说清「只有捕获组」：{文档[:200]}"
     # 实现行为不变（这条钉住「只改文档」这个决定）
     assert mod.分组(r"x(\d+)", "x42") == ["42"]
+
+
+# ---------------------------------------------------------------------------
+# D14（桌面营造）：本地包的拓扑排序要扫「基类名」
+# ---------------------------------------------------------------------------
+
+def test_本地包拓扑排序认基类依赖(tmp_path):
+    """🔴 D14：`类 乙类 继承 基类：` 在**拼接时**就要求 `基类` 已存在。
+
+    以前 `_顶层名字`（`localpkg.py`）和 `collect_top_names`（`localpkg.rs`）
+    遇到 `ClassDef` 只记 `定义`、直接 `return` —— 基类名**没被当成引用**。
+    于是**纯继承依赖**仍按文件名序拼：文件名序与依赖序相反时
+    （`0_子.jsh` 依赖 `10_基.jsh`）报「名字「基类」在赋值之前被用到了」。
+
+    ⚠️ 这条必须在**两个前端**上都对（Python 前端与 Rust 前端各有一份实现），
+    所以判据用真宿主跑一遍即可 —— 两侧的排序结果都要能跑通。
+    """
+    包 = tmp_path / ".jishi" / "packages" / "继承测"
+    包.mkdir(parents=True)
+    (包 / "包.json").write_text(
+        '{"名字": "继承测", "版本": "0.0.1", "描述": "D14", "依赖": {}}',
+        encoding="utf-8")
+    # 🔴 文件名序（0_子 < 10_基）与依赖序**相反**
+    (包 / "10_基.jsh").write_text(
+        '类 基类：\n'
+        '    函数 初始化(自身)：\n'
+        '        自身.名字 = "基"\n'
+        '    函数 谁啊(自身)：\n'
+        '        返回 自身.名字\n', encoding="utf-8")
+    (包 / "0_子.jsh").write_text(
+        '类 乙类 继承 基类：\n'
+        '    函数 初始化(自身)：\n'
+        '        超().初始化()\n'
+        '        自身.名字 = "乙"\n', encoding="utf-8")
+    (包 / "00_入口.jsh").write_text('导出的 = 真\n', encoding="utf-8")
+
+    主 = tmp_path / "主.jsh"
+    主.write_text('导入 继承测 从 本地包 为 测\n打印(新建 测.乙类().谁啊())\n',
+                  encoding="utf-8")
+    r = subprocess.run([str(RUST), str(主)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=90, cwd=str(tmp_path))
+    assert r.returncode == 0, f"排序没认基类：{(r.stdout + r.stderr)[:600]}"
+    assert r.stdout.strip() == "乙", r.stdout[:200]
