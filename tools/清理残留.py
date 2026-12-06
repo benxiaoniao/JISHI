@@ -48,12 +48,29 @@ def _跑_ps(脚本: str) -> str:
 
 
 def _进程们() -> list[dict]:
-    """所有 jishi-rs 进程：(pid, 父 pid, 命令行, 启动时间)。"""
+    """所有**可能残留**的进程：(pid, 父 pid, 命令行, 启动时间)。
+
+    🔴 **三类都要查**（2026-12-06 用户连发两张截图才补全）：
+
+    1. `jishi-rs.exe` —— 测试跑脚本时起的引擎；
+    2. `*setup.exe`（`M200自检…` 这种）—— **Inno 安装器**；
+    3. `msedgewebview2.exe` —— 安装器的 **WebView2 宿主**（实测一次泄漏 **19 个孤儿**）。
+
+    ⚠️ 第 2 类更烦：它是 **GUI 程序**，启动后**等用户点「安装」**（测试里靠
+    `JISHI_SETUP_AUTO` 注入点击）。worker 一崩，它就在任务管理器里**永远挂着**，
+    看起来就是「卡住了」—— 用户第一次看到的就是这个。
+
+    ⚠️ 第 3 类:  它拖着 user data 目录的锁；孤儿一多，**下一次安装器就起不来**
+    （症状：`test_双击向导能自己装完` 报 180 秒超时）。清掉它们之后测试才可能恢复。
+    """
     if not sys.platform.startswith("win"):
         return []
     文本 = _跑_ps(
-        "Get-CimInstance Win32_Process -Filter \"Name='jishi-rs.exe'\" "
-        "| Select-Object ProcessId,ParentProcessId,CommandLine,CreationDate "
+        "Get-CimInstance Win32_Process "
+        "| Where-Object { $_.Name -eq 'jishi-rs.exe' "
+        "-or ($_.Name -like '*.exe' -and $_.Name -like '*setup*') "
+        "-or $_.Name -eq 'msedgewebview2.exe' } "
+        "| Select-Object ProcessId,ParentProcessId,Name,CommandLine,CreationDate "
         "| ConvertTo-Json -Compress"
     )
     if not 文本:
@@ -99,7 +116,8 @@ def main() -> int:
 
     print(f"孤儿 {len(孤儿)} 个（父进程已退出）：")
     for p in 孤儿:
-        print(f"  [{p['ProcessId']}] 启动={p.get('CreationDate', '')}  {str(p.get('CommandLine'))[:70]}")
+        print(f"  [{p['ProcessId']}] {p.get('Name', '')}  启动={p.get('CreationDate', '')}")
+        print(f"          {str(p.get('CommandLine'))[:100]}")
 
     if not a.杀:
         print("\n（只列出。要真杀加 --杀）")
