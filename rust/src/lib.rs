@@ -6894,7 +6894,15 @@ pub(crate) fn get_attr(obj: Val, attr: &str, line: i64, col: i64)
         // `JishiError` 的属性、Node 侧 `getAttr` 的 `JishiError` 分支一致。
         Val::Exc(e) => match attr {
             "类型" => Ok(Val::Str(e.type_name.clone().into())),
-            "消息" => Ok(Val::Str(e.message.clone().into())),
+            // 🔴 N1（0.3.9 修）：**空则退回标题** —— 内建运行期错误（除零/索引…）
+            // 以前 `message` 是空的（「标题已经说了」），于是 `e.消息` 拿到空串，
+            // 日志里只剩 `[]`，诊断全在 `文本(e)` 的渲染里取不出来。
+            // 现在总有东西；`文本(e)` 的渲染不变（它不看这个属性）。
+            "消息" => Ok(Val::Str(if e.message.is_empty() {
+                error_title(&e.type_name).into()
+            } else {
+                e.message.clone().into()
+            })),
             // M148：`e.原因`（上一层）/ `e.根因`（链最底下），与 Python 侧同名同义
             "原因" => Ok(match &e.cause {
                 Some(c) => Val::Exc(c.clone()),

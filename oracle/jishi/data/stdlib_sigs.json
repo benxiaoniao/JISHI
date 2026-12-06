@@ -35,7 +35,7 @@
   "stdlib/日期.py": "1e6c35e5d4031ac6",
   "stdlib/时间.py": "d6fbb76b28a97062",
   "stdlib/标识.py": "0192f3b6a650d74d",
-  "stdlib/正则.py": "bc2edb2a05c20c94",
+  "stdlib/正则.py": "077b891173707420",
   "stdlib/测试.py": "ff50467ad58364de",
   "stdlib/浏览器.py": "e319b673ccc8642a",
   "stdlib/物理.py": "fa19c5c777aa46c2",
@@ -50,7 +50,7 @@
   "stdlib/编码.py": "0b5f510cb365bed5",
   "stdlib/网络.py": "78603b74fb256c23",
   "stdlib/表格.py": "57ac9ff4c40816c1",
-  "stdlib/路径.py": "058a882d5ac1e7b8",
+  "stdlib/路径.py": "f302a85d958f631f",
   "stdlib/进程.py": "23b89f161c828f31",
   "stdlib/迭代.py": "c58a89de2c78c065",
   "stdlib/通知.py": "ee0e8701af077a5b",
@@ -59,7 +59,7 @@
   "jishilib/中文.jsh": "e19f2c958bad78db",
   "jishilib/参数.jsh": "8b5549ec4e72f839",
   "jishilib/容器.jsh": "16ec44a849e424ad",
-  "jishilib/数据库.jsh": "fb7e6b8ae15293e3",
+  "jishilib/数据库.jsh": "b78f61c0277ca553",
   "jishilib/统计.jsh": "56d2b4fdd286182e",
   "jishilib/迭代.jsh": "3549313c0a16e47f"
  },
@@ -2010,7 +2010,7 @@
     {
      "name": "分组",
      "sig": "分组(模式, 文本)",
-     "doc": "搜索并返回所有分组（含第 0 组完整匹配）。找不到返回空列表。"
+     "doc": "搜索并返回所有**捕获组**（不含第 0 组完整匹配；要完整匹配请用 `查找` 的返回值）。找不到返回空列表。"
     }
    ]
   },
