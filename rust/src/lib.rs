@@ -1159,7 +1159,7 @@ pub(crate) struct Class {
     ///
     /// 📌 为什么要这个：埋点测出对象创建 65% 的时间在「建帧跑 `初始化`」上，
     /// 而那种构造器的函数体只是几次赋值 —— 不该要一个真帧。
-    pub(crate) simple_init: Option<Vec<String>>,
+    pub(crate) simple_init: Option<Vec<Rc<str>>>,
 }
 
 /// `超()` 的返回值（M56）：从**定义类的基类**起查方法，方法绑定原实例。
@@ -1265,7 +1265,16 @@ impl ExcValue {
 pub(crate) struct Instance {
     pub(crate) class: Class,
     /// 🔴 M215：同 `Class::methods` —— 属性读的热路径。
-    pub(crate) fields: fasthash::快表<String, Val>,
+    ///
+    /// 🔴 **M259b：键从 `String` 换成 `Rc<str>`。**
+    ///
+    /// 埋点测出来：20 万次创建 × 2 个字段 = **40 万次 `String` 分配**，
+    /// 全花在 `set_attr` 的 `attr.to_string()` 上。换成 `Rc<str>` 之后，
+    /// 简单构造器那条路可以直接 `Rc::clone` 类里预存的名字 —— **零分配**。
+    ///
+    /// `Rc<str>: Borrow<str>`，所以 `fields.get("x")` 这种按 `&str` 查的写法
+    /// **不用改**（哈希与相等都走 `str` 的那份）。
+    pub(crate) fields: fasthash::快表<Rc<str>, Val>,
 }
 
 // ---------------------------------------------------------------------------
@@ -4428,7 +4437,7 @@ impl VM {
     /// ⚠️ 认错的代价是**语义错**（构造器的副作用被跳过），所以宁可漏认 ——
     /// 漏认只是慢一点，认错是错的。
     fn 认简单构造器(&self, methods: &fasthash::快表<String, Val>, _n: usize)
-        -> Option<Vec<String>> {
+        -> Option<Vec<Rc<str>>> {
         let Val::Func(f) = methods.get("初始化")? else { return None };
         if f.defaults.is_some() || !f.cells.is_empty() {
             return None;              // 有默认值 / 闭包捕获 ⇒ 不认
@@ -4460,7 +4469,8 @@ impl VM {
             if ins[k + 2].op != op::SET_ATTR {
                 return None;
             }
-            let 名 = self.module.names.get(ins[k + 2].a as usize)?.clone();
+            // M259b：直接存 `Rc<str>` —— 后面每次创建都 `Rc::clone` 它（零分配）
+            let 名: Rc<str> = Rc::from(self.module.names.get(ins[k + 2].a as usize)?.as_str());
             字段.push(名);
         }
         Some(字段)
@@ -4498,7 +4508,8 @@ impl VM {
                 let mut fields = fasthash::快表::with_capacity_and_hasher(
                     字段们.len().max(1), fasthash::快哈希建造者::default());
                 for (名, v) in 字段们.iter().zip(args.iter()) {
-                    fields.insert(名.clone(), v.clone());
+                    // 🔴 **`Rc::clone` 只加计数，不分配** —— 这正是这一步的目的。
+                    fields.insert(Rc::clone(名), v.clone());
                 }
                 return Ok(Rc::new(RefCell::new(Instance {
                     class: class.clone(), fields,
@@ -6919,7 +6930,9 @@ pub(crate) fn set_attr(obj: Val, attr: &str, val: Val) -> Result<(), JishiError>
         Val::Module(_, mut attrs) => { attrs.insert(attr.to_string(), val); Ok(()) }
         // 改的是**共享**的字段表（`Rc<RefCell<…>>`），
         // 否则 `自身.字段 = 值` 只改到一份拷贝，调用方看不见（M29）
-        Val::Instance(inst) => { inst.borrow_mut().fields.insert(attr.to_string(), val); Ok(()) }
+        // M259b：`Rc::from(attr)` 与 `attr.to_string()` 一样要分配一次 ——
+        // 这条路是**慢路径**（快路径在 `make_instance` 里，直接 `Rc::clone`）。
+        Val::Instance(inst) => { inst.borrow_mut().fields.insert(Rc::from(attr), val); Ok(()) }
         // 类变量（M23.3）：`类名.计数 = 5`，也承接编译器发射的「类体里 x = 1」
         // （那走的就是 DUP_TOP + SET_ATTR）。写进共享表，实例才看得见（M34）。
         Val::Class(c) => {
