@@ -114,3 +114,69 @@ LOAD_FAST a + LOAD_FAST b + GET_ITEM   ⇒   ITEM_FF a b
 📌 **别跳过这一步直接上引用槽** —— 那要在 JIT 里管 `Val` 的引用计数，
 一次写错就是**内存泄漏或提前释放**，而 JIT 的错误在判据里很难定位
 （机器码崩了，栈回溯是空的）。
+
+---
+
+# 附：`ITEM_*` 超指令**实测无收益，已回退**（2026-12-06）
+
+## 做了什么
+
+照上面第三节的清单，**完整实现了** `ITEM_FF` / `ITEM_GF` / `ITEM_FG` / `ITEM_GG`
+四个变体（四种操作数组合），五处全改：
+
+- `oracle/jishi/opcodes.py`：`ITEM_FF = 55` … `ITEM_GG = 58` + `OP_ARITY`
+- `oracle/jishi/compiler.py`：四个组合的融合（照 `BIN_FF` 的 `_查已绑定` 口径）
+- `oracle/jishi/vm.py`：执行分支（两个槽的未绑定检查 + `get_item`）
+- `rust/src/lib.rs`：四个常量 + 分支（全局走现成的 `读全局(slot)`）
+- `frontend/src/compiler.rs` + `frontend/src/opcodes.rs`：同样的融合
+- `cvm/include/opcodes.h` + `cvm/src/jsvm.c`：`JS_OP_ITEM_FF..GG` + 分支
+
+**都跑通了**：
+- Python 侧 `--dump-bytecode` 能看到 `ITEM_GF`
+- Rust 侧能看到 `ITEM_GG`（调试打印确认走了融合）
+- **C VM 293 条判据全过**（`test_cvm`）
+- 结果正确（`idx2.jsh` 算出 `44999850000`，与改前一致）
+
+## 然后测性能 —— **一点没变**
+
+```
+下标循环 30 万次
+改前：0.137 s / 0.136 s / 0.137 s
+改后：0.138 s / 0.134 s / 0.138 s
+```
+
+**在测量噪声以内，没有提升。**
+
+## 为什么（我的推断，未验证）
+
+`ITEM_GG` 分支要做的事：
+
+1. `读全局(nbase + a)` —— `self.globals.get(slot)` + `Option` 解引用 + `Val::clone`
+2. `读全局(nbase + b)` —— 同上
+3. `get_item(obj, idx)` —— `Rc::clone` + `RefCell::borrow` + `JInt` 装箱
+
+而分开的三条（`LOAD_GLOBAL` / `LOAD_GLOBAL` / `GET_ITEM`）做的是**完全一样的四件事**，
+只多出**两次 `match ins.op`**（派发）。
+
+⇒ 省下的只是「两次 match」，而循环体总共有 8 条左右指令
+（`LOAD_GLOBAL 数们` / `LOAD_GLOBAL i` / `GET_ITEM` / `STORE_GLOBAL v` /
+`LOAD_GLOBAL 总` / `LOAD_GLOBAL v` / `BIN_OP` / `STORE_GLOBAL 总`），
+**省 2/8 的派发**在 457 ns 里只值几十 ns —— 而 `get_item` + 两次全局读的
+**实际工作**（Rc 借用、HashMap/Vec 索引、装箱）占了大头。
+
+⚠️ **这推翻了评估里「预估 2-2.5 倍」的估计** —— 那个估计是按
+「派发 185 ns/次 × 3 → × 1」算的，**默认了「剩下的都是派发」**，
+而实际上 `get_item` 和全局读本身就有实打实的成本。
+
+## 教训
+
+**M247 那句「先确认净收益再合」是对的，而且这次是反例。**
+`BIN_FF` 能有效益是因为 `binop` 走的是**寄存器里的 i64**（不碰 `Val`），
+而 `GET_ITEM` 必须碰 `Val`（Rc / RefCell / 装箱）—— **省派发省不出什么**。
+
+📌 真要提速下标循环，路只有两条：
+1. **JIT 里做**（但那要引用槽 = M261，见本文第一节）；
+2. **改 `Val` 的内存布局**（`JInt` 那层装箱去掉）—— 也是 M261。
+
+⇒ **M257 这个名字下没有便宜的路**。已回退全部改动（五处 + C VM），
+仓库回到改动前的状态。四个变体的实现记录在本文，省得下次再走一遍。
