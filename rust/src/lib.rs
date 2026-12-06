@@ -4404,6 +4404,23 @@ impl VM {
         })
     }
 
+    /// 与 `call_frame` 相同，但实参**已经含了 self**（M259）。
+    ///
+    /// 为什么需要：`make_instance` 本来就要造一个「self + 用户实参」的 Vec，
+    /// 而 `call_frame` 拿到它之后**又**造了一个同样内容的 Vec（`push(self)` +
+    /// `extend(args)`）—— 20 万次创建里这一层白复制一遍。
+    fn call_frame_prebuilt(&mut self, func: &Func, all: &[Val]) -> Result<Val, JishiError> {
+        let depth = self.frames.len();
+        let base = self.stack.len();
+        self.push_func_frame(None, func, all, &[], &[], base, (0, 0), false)?;
+        self.execute(Some(depth))?;
+        Ok(if self.stack.len() > base {
+            self.stack.pop().unwrap_or(Val::None_)
+        } else {
+            Val::None_
+        })
+    }
+
     /// 造实例：先建空对象，再调它的 `初始化`（首参是实例自己）。
     fn make_instance(&mut self, class: Class, args: &[Val]) -> Result<JInst, JishiError> {
         let inst = Rc::new(RefCell::new(Instance {
@@ -4413,7 +4430,9 @@ impl VM {
             let mut all = Vec::with_capacity(args.len() + 1);
             all.push(Val::Instance(inst.clone()));
             all.extend(args.iter().cloned());
-            self.call_value(Val::Func(f), all)?;
+            // M259：走 `call_frame_prebuilt` —— 这个 `all` 已经含 self，
+            // 而 `call_value`→`call_frame` 会**再造一个同样内容的 Vec**。
+            self.call_frame_prebuilt(&f, &all)?;
         } else if !args.is_empty() {
             return Err(err("类型错误", format!("类「{}」没有构造方法", class.name)));
         }
