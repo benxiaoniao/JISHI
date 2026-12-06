@@ -840,6 +840,10 @@ impl Walker {
             base_ids,
             base: base_obj,
             id: next_obj_id(),
+            // ⚠️ 树遍历**不做**「简单构造器」快路径（M259 只优化了字节码 VM）。
+            // 留 `None` ⇒ 行为与以前完全一样，语义不变（快路径只是省时间，
+            // 两条路算出来的对象**同一个形状**）。
+            simple_init: None,
         };
         self.assign_name(name, Val::Class(Box::new(cls)));
         Ok(())

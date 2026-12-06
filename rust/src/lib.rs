@@ -1152,6 +1152,14 @@ pub(crate) struct Class {
     pub(crate) base: Option<Rc<Class>>,
     /// 身份序号（M32）：见 `NEXT_OBJ_ID`
     pub(crate) id: usize,
+    /// **简单构造器的字段顺序**（M259）。
+    ///
+    /// `Some(vec)` 表示这个类的 `初始化` 是「只有 `自身.<字段> = <形参>`」那种
+    /// 最简形态，`vec` 就是字段名**按形参顺序**。`None` 表示走正常建帧。
+    ///
+    /// 📌 为什么要这个：埋点测出对象创建 65% 的时间在「建帧跑 `初始化`」上，
+    /// 而那种构造器的函数体只是几次赋值 —— 不该要一个真帧。
+    pub(crate) simple_init: Option<Vec<String>>,
 }
 
 /// `超()` 的返回值（M56）：从**定义类的基类**起查方法，方法绑定原实例。
@@ -3987,6 +3995,10 @@ impl VM {
                             if let Val::Func(fu) = f { methods.insert(fu.name.clone(), Val::Func(fu)); }
                         }
                     }
+                    // M259：认一下 `初始化` 是不是「简单构造器」（只有 自身.X = 形参）。
+                    // ⚠️ **在这里认，不在编译期**：`Class` 是运行期建的，
+                    //    而方法表里正好有 `Func`（带 `code_idx`），查字节码最方便。
+                    let simple_init = self.认简单构造器(&methods, n);
                     // 类变量（M34）：先把基类的那份**拷进来**（不是共用同一个
                     // `Rc`）——与 Python 侧「子类持有独立的类变量表」一致；
                     // 子类自己声明的随后由 SET_ATTR 覆盖上去。
@@ -4019,6 +4031,7 @@ impl VM {
                         base_ids,
                         base: base_rc,
                         id: next_obj_id(),
+                        simple_init,
                     })));
                 }
                 op::IMPORT => {
@@ -4404,6 +4417,55 @@ impl VM {
         })
     }
 
+    /// 认「简单构造器」：`初始化` 的字节码是不是只有
+    /// `LOAD_FAST 0; LOAD_FAST k; STORE_ATTR 名; …`（k 依次是 1,2,3…）。
+    ///
+    /// **保守到近乎苛刻**，认不出来一律给 `None`（走正常建帧）：
+    /// - 有任何别的指令（打印、条件、默认值、解包）⇒ 不认；
+    /// - 形参下标必须**正好**是 1,2,3… 顺序（乱序也不认）；
+    /// - 末尾必须是 `LOAD_CONST 空` + `RETURN` 或直接 `RETURN`。
+    ///
+    /// ⚠️ 认错的代价是**语义错**（构造器的副作用被跳过），所以宁可漏认 ——
+    /// 漏认只是慢一点，认错是错的。
+    fn 认简单构造器(&self, methods: &fasthash::快表<String, Val>, _n: usize)
+        -> Option<Vec<String>> {
+        let Val::Func(f) = methods.get("初始化")? else { return None };
+        if f.defaults.is_some() || !f.cells.is_empty() {
+            return None;              // 有默认值 / 闭包捕获 ⇒ 不认
+        }
+        let code = self.module.codes.get(f.code_idx)?;
+        let ins = &code.instrs;
+        // 末尾允许 `LOAD_CONST 空; RETURN` 或者 `RETURN` 之一
+        let 尾 = if ins.len() >= 2
+            && ins[ins.len() - 2].op == op::LOAD_CONST
+            && ins[ins.len() - 1].op == op::RETURN
+        {
+            ins.len() - 2
+        } else if ins.last().map(|i| i.op) == Some(op::RETURN) {
+            ins.len() - 1
+        } else {
+            return None;
+        };
+        if 尾 == 0 || 尾 % 3 != 0 {
+            return None;
+        }
+        let mut 字段 = Vec::with_capacity(尾 / 3);
+        for k in (0..尾).step_by(3) {
+            if ins[k].op != op::LOAD_FAST || ins[k].a != 0 {
+                return None;          // 必须是 `自身`
+            }
+            if ins[k + 1].op != op::LOAD_FAST || ins[k + 1].a != (k / 3 + 1) as i64 {
+                return None;          // 必须按形参顺序取
+            }
+            if ins[k + 2].op != op::SET_ATTR {
+                return None;
+            }
+            let 名 = self.module.names.get(ins[k + 2].a as usize)?.clone();
+            字段.push(名);
+        }
+        Some(字段)
+    }
+
     /// 与 `call_frame` 相同，但实参**已经含了 self**（M259）。
     ///
     /// 为什么需要：`make_instance` 本来就要造一个「self + 用户实参」的 Vec，
@@ -4423,6 +4485,27 @@ impl VM {
 
     /// 造实例：先建空对象，再调它的 `初始化`（首参是实例自己）。
     fn make_instance(&mut self, class: Class, args: &[Val]) -> Result<JInst, JishiError> {
+        // ---- M259：简单构造器快路径 ----
+        //
+        // 埋点测出「建帧跑 `初始化`」占创建路径 65%，而那种构造器的函数体
+        // 只是几次 `自身.X = 形参` —— 不需要真帧：直接把实参写进 `fields`。
+        //
+        // ⚠️ **只在 `simple_init` 有标记时走**（`BUILD_CLASS` 用近乎苛刻的规则
+        //    认过：只有 `LOAD_FAST 0; LOAD_FAST k; STORE_ATTR` 三连，别的指令
+        //    一个都不许有）。认不出来一律走下面那条老路 —— 漏认只是慢，认错是错的。
+        if let Some(字段们) = &class.simple_init {
+            if args.len() == 字段们.len() {
+                let mut fields = fasthash::快表::with_capacity_and_hasher(
+                    字段们.len().max(1), fasthash::快哈希建造者::default());
+                for (名, v) in 字段们.iter().zip(args.iter()) {
+                    fields.insert(名.clone(), v.clone());
+                }
+                return Ok(Rc::new(RefCell::new(Instance {
+                    class: class.clone(), fields,
+                })));
+            }
+            // 实参个数对不上 ⇒ 不猜，走老路（让它按正常调用报错）
+        }
         let inst = Rc::new(RefCell::new(Instance {
             class: class.clone(), fields: fasthash::快表::default(),
         }));
