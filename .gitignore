@@ -69,6 +69,8 @@ frontend/target/
 # ⚠️ 不写这条的话 `git add wasm/` 会把整个 `target/` 拖进来（`frontend/target/`
 # 当年就是这么差点进去的）。
 wasm/target/
+# M261：rust-embed（嵌入层示例 crate）的构建产物
+rust-embed/target/
 oracle/jishi/_core*.pyd
 oracle/jishi/_core*.so
 oracle/jishi/_core*.dylib

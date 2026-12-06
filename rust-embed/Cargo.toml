@@ -1,6 +1,6 @@
 [package]
 name = "jishi-embed"
-version = "0.3.8"
+version = "0.3.9"
 edition = "2021"
 license = "MIT-0"
 description = "基石的嵌入层：把 Rust VM 包成 C ABI 动态库（Godot / 自研引擎 / 编辑器用）"
