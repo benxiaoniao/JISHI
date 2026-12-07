@@ -127,6 +127,23 @@ fn 要文本(v: &Val, 谁: &str) -> Result<String, JishiError> {
     }
 }
 
+/// 🔴 **M268：给请求字典补 `远端`（客户端地址）**。
+///
+/// 以前只剩 `X-Forwarded-For` 一条路 —— 直连时那个头**根本不存在**，
+/// 于是「谁在访问我的服务」这件事对本地小服务来说是空的。
+/// 浏览器里跑的脚本也可能没有 socket 级的地址，所以给 `"未知"` 而不是报错。
+#[cfg(not(target_arch = "wasm32"))]
+fn 补远端(请求: &Val, 流: &std::net::TcpStream) -> Val {
+    let 地址 = match 流.peer_addr() {
+        Ok(a) => a.ip().to_string(),
+        Err(_) => "未知".to_string(),
+    };
+    if let Val::Dict(d) = 请求 {
+        crate::dict_set(&mut d.borrow_mut(), Val::Str("远端".into()), Val::Str(地址.into()));
+    }
+    请求.clone()
+}
+
 /// `主机` 参数 → 绑定地址字符串。`空` / 不给 ⇒ `127.0.0.1`（**安全默认**）。
 ///
 /// 🔴 **M266**：以前写死 `127.0.0.1`，于是「局域网演示 / 手机调试」第一步就卡住 ——
@@ -300,6 +317,15 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
         None => (目标, ""),
     };
     let mut 查询对: Vec<(Val, Val)> = Vec::new();
+    // 🔴 **M268：`?a=1&a=2` 的两个值都要能拿到**。
+    // 以前同名键只留**最后一个**（字典覆盖），于是「多选复选框 / 多标签筛选」
+    // 这类表单直接丢了数据 —— 而且丢得很安静（不报错，只是少了一个）。
+    //
+    // 口径：
+    // - `查询` 保持**老行为**（同名后值覆盖）—— 不破坏已有代码；
+    // - `查询多值` 是**新键**：`{"x": ["1", "2"], "y": ["3"]}`，**每个键都在**。
+    let mut 查询多: Vec<(Val, Val)> = Vec::new();
+    let mut 索引: Vec<(String, usize)> = Vec::new();
     for 片段 in 查询串.split('&') {
         if 片段.is_empty() {
             continue;
@@ -308,7 +334,24 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
             Some(i) => (&片段[..i], &片段[i + 1..]),
             None => (片段, ""),
         };
-        查询对.push((Val::Str(百分号解码(k).into()), Val::Str(百分号解码(v).into())));
+        let 键 = 百分号解码(k);
+        let 值 = 百分号解码(v);
+        查询对.push((Val::Str(键.clone().into()), Val::Str(值.clone().into())));
+        match 索引.iter().position(|(n, _)| n == &键) {
+            Some(i) => {
+                let 位 = 索引[i].1;
+                if let Val::List(l) = &查询多[位].1 {
+                    l.borrow_mut().push(Val::Str(值.into()));
+                }
+            }
+            None => {
+                索引.push((键.clone(), 查询多.len()));
+                查询多.push((
+                    Val::Str(键.into()),
+                    Val::List(std::rc::Rc::new(std::cell::RefCell::new(vec![Val::Str(值.into())]))),
+                ));
+            }
+        }
     }
     let mut 头对: Vec<(Val, Val)> = Vec::new();
     for 行 in 行们 {
@@ -331,6 +374,8 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
         (Val::Str("方法".into()), Val::Str(方法.into())),
         (Val::Str("路径".into()), Val::Str(百分号解码(路径).into())),
         (Val::Str("查询".into()), dict_new(查询对)),
+        // 🔴 M268：同名键的**全部**值。`查询` 是「后值覆盖」的老行为，这个是完整的。
+        (Val::Str("查询多值".into()), dict_new(查询多)),
         (Val::Str("版本".into()), Val::Str(版本.into())),
         (Val::Str("请求头".into()), dict_new(头对)),
         (Val::Str("正文".into()), Val::Str(正文.to_string().into())),
@@ -668,6 +713,8 @@ fn 起服务(
             }
             // 🔴 M263：正文取**字节**（`正文` 那个字段仍是文本，兼容老代码）。
             let 请求 = 解析请求字典(&头文本, Some(&体字节))?;
+            // 🔴 M268：补 `远端`（客户端 IP）—— 直连时 `X-Forwarded-For` 不存在
+            let 请求 = 补远端(&请求, &流);
             Ok(Some(match vm.call_value(处理函数.clone(), vec![请求]) {
                 Ok(应答) => {
                     // 🔴 M266：流式应答（`{"流": 函数}`）走 chunked —— 它**自己把响应发完**，
@@ -947,7 +994,8 @@ fn 处理一条(
         return None;
     }
     let 文本 = match 解析请求字典(&头文本, Some(&体字节)) {
-        Ok(请求) => match vm.call_value(处理函数.clone(), vec![请求]) {
+        // 🔴 M268：补 `远端`
+        Ok(请求) => match vm.call_value(处理函数.clone(), vec![补远端(&请求, &流)]) {
             Ok(应答) => match 尝试流式(&应答, &mut 流, vm) {
                 // 🔴 M266：流式应答自己把响应发完 ⇒ 这里回空（下面 write_all 写空，无害）
                 Ok(true) => Vec::new(),
