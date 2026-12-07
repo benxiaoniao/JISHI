@@ -127,6 +127,147 @@ fn 要文本(v: &Val, 谁: &str) -> Result<String, JishiError> {
     }
 }
 
+/// `主机` 参数 → 绑定地址字符串。`空` / 不给 ⇒ `127.0.0.1`（**安全默认**）。
+///
+/// 🔴 **M266**：以前写死 `127.0.0.1`，于是「局域网演示 / 手机调试」第一步就卡住 ——
+/// 用户在另一台设备上连不上，而服务端**一切正常**（最难查的那类）。
+///
+/// 认的写法：
+/// - 不给 / `空` ⇒ `127.0.0.1`（只有本机能连，**默认不变**）
+/// - `"0.0.0.0"` ⇒ 监听全部 IPv4（局域网/手机能连）
+/// - `"::"` ⇒ 监听全部 IPv6（也通常含 IPv4，取决于系统）
+/// - 其他 ⇒ 原样给 `TcpListener::bind`（写错了会得到系统的「地址不可用」）
+fn 主机参数(v: Option<&Val>) -> Result<String, JishiError> {
+    match v {
+        None | Some(Val::None_) => Ok("127.0.0.1".to_string()),
+        Some(x) => {
+            let t = 要文本(x, "「主机」")?;
+            if t.trim().is_empty() {
+                Ok("127.0.0.1".to_string())
+            } else {
+                Ok(t.trim().to_string())
+            }
+        }
+    }
+}
+
+/// 🔴 **M266：流式应答（chunked / SSE）** —— 应答字典里带 `"流": 生成函数` 时走这里。
+///
+/// ## 为什么是「拉」不是「推」
+///
+/// 写成 `{"流": 函数}`，服务端**反复调用它**，每次要一块内容；返回 `空` 就结束。
+///
+/// 为什么不给回调（`写(块)`）：那要给 VM 现造一个可调用对象，还得管它的生命周期，
+/// 而「你自己维护状态、每次产一块」用**闭包**就够了 —— M231 之后闭包各拿各的状态，
+/// 这件事已经能干净地做：
+///
+/// ```jishi
+/// 令 i = 0
+/// 函数 下一块():
+///     全局 i
+///     i += 1
+///     如果 i > 5: 返回 空
+///     返回 "data: 第" + 文本(i) + "条\n\n"
+/// 返回 {"状态": 200, "内容类型": "text/event-stream", "流": 下一块}
+/// ```
+///
+/// ## 协议
+///
+/// `Transfer-Encoding: chunked`（HTTP/1.1 的标准分块）—— 每块写成
+/// `{长度十六进制}\r\n{内容}\r\n`，最后一块是 `0\r\n\r\n`。
+/// **没有 `Content-Length`**（长度本来就不知道）。
+///
+/// ⚠️ **写失败就停**（客户端关了页面）—— 不要把它当错误往上报，
+/// 那是 SSE 最常见的正常收场（用户关标签页）。
+#[cfg(not(target_arch = "wasm32"))]
+fn 尝试流式(
+    应答: &Val,
+    流: &mut std::net::TcpStream,
+    vm: &mut dyn BuiltinHost,
+) -> Result<bool, JishiError> {
+    use std::io::Write;
+    let d = match 应答 {
+        Val::Dict(d) => d.clone(),
+        _ => return Ok(false),
+    };
+    let 生成 = {
+        let d = d.borrow();
+        match crate::dict_get(&d, &Val::Str("流".into())) {
+            Some(v) => v,
+            None => return Ok(false),
+        }
+    };
+    if !matches!(
+        生成,
+        Val::Func(_) | Val::WalkFn(_) | Val::Builtin(_) | Val::BoundMethod(_)
+    ) {
+        return Err(err("类型错误", "「流」要给一个**函数**：每次调它产一块，返回 空 表示结束"));
+    }
+    let (码, 类型, 额外头) = {
+        let d = d.borrow();
+        let 码 = match crate::dict_get(&d, &Val::Str("状态".into())) {
+            Some(v) => 要整数(&v, "状态码")?,
+            None => 200,
+        };
+        let 类型 = match crate::dict_get(&d, &Val::Str("内容类型".into())) {
+            Some(v) => 要文本(&v, "「内容类型」")?,
+            None => 默认内容类型.to_string(),
+        };
+        let 额外 = match crate::dict_get(&d, &Val::Str("头".into())) {
+            Some(v) => 头们(Some(&v))?,
+            None => Vec::new(),
+        };
+        (码, 类型, 额外)
+    };
+    if !(100..=599).contains(&码) {
+        return Err(err("值错误", format!("状态码要在 100–599 之间，现在是 {码}")));
+    }
+
+    // 头：**没有 Content-Length**，用 chunked。
+    let mut 头 = format!("HTTP/1.1 {码} {}\r\n", 原因(码));
+    头.push_str(&format!("Content-Type: {类型}\r\n"));
+    头.push_str("Transfer-Encoding: chunked\r\n");
+    头.push_str("Cache-Control: no-cache\r\n");
+    头.push_str("Connection: close\r\n");
+    for (名, 值) in 额外头 {
+        头.push_str(&format!("{名}: {值}\r\n"));
+    }
+    头.push_str("\r\n");
+    流.write_all(头.as_bytes()).map_err(|e| err("运行期错误", format!("写响应头失败：{e}")))?;
+
+    // 循环拉块，最多 100000 块（防「生成函数永远不返回空」把服务卡死）
+    for _ in 0..100_000 {
+        let 块 = match vm.call_value(生成.clone(), vec![]) {
+            Ok(v) => v,
+            // 生成函数抛错 ⇒ 收尾（不能重开一个 500，头已经发出去了）
+            Err(_) => break,
+        };
+        let 内容 = match &块 {
+            Val::None_ => break,
+            Val::Str(_) => as_text(&块).into_bytes(),
+            Val::Bytes(b) => b.as_ref().clone(),
+            _ => break,
+        };
+        if 内容.is_empty() {
+            break;
+        }
+        let 帧 = format!("{:x}\r\n", 内容.len());
+        if 流.write_all(帧.as_bytes()).is_err() {
+            return Ok(true);   // 客户端走了：正常收场
+        }
+        if 流.write_all(&内容).is_err() {
+            return Ok(true);
+        }
+        if 流.write_all(b"\r\n").is_err() {
+            return Ok(true);
+        }
+        let _ = 流.flush();
+    }
+    let _ = 流.write_all(b"0\r\n\r\n");
+    let _ = 流.flush();
+    Ok(true)
+}
+
 /// 请求文本 → 请求字典。**服务端也走这一条**（只有一份解析实现）。
 ///
 /// 🔴 **M263：`正文字节`** —— 给了就在字典里多一个 `"正文字节"`（真字节）。
@@ -496,14 +637,15 @@ fn 起服务(
     处理函数: Val,
     上限: i128,
     vm: &mut dyn BuiltinHost,
+    主机: &str,
 ) -> Result<Val, JishiError> {
     use std::net::TcpListener;
     if !(0..=65535).contains(&端口) {
         return Err(err("值错误", format!("端口要在 0–65535 之间，现在是 {端口}")));
     }
     // 只监听本机（约定 ①）
-    let 监听 = TcpListener::bind(("127.0.0.1", 端口 as u16))
-        .map_err(|e| err("运行期错误", format!("起不了服务：{e}")))?;
+    let 监听 = TcpListener::bind((主机, 端口 as u16))
+        .map_err(|e| err("运行期错误", format!("起不了服务（{主机}:{端口}）：{e}")))?;
     let 实际 = 监听
         .local_addr()
         .map_err(|e| err("运行期错误", format!("读不到端口：{e}")))?
@@ -527,7 +669,15 @@ fn 起服务(
             // 🔴 M263：正文取**字节**（`正文` 那个字段仍是文本，兼容老代码）。
             let 请求 = 解析请求字典(&头文本, Some(&体字节))?;
             Ok(Some(match vm.call_value(处理函数.clone(), vec![请求]) {
-                Ok(应答) => 把应答变字节(&应答)?,
+                Ok(应答) => {
+                    // 🔴 M266：流式应答（`{"流": 函数}`）走 chunked —— 它**自己把响应发完**，
+                    // 这里只回一个空 Vec（外层的 write_all 写空字节，无害）。
+                    if 尝试流式(&应答, &mut 流, vm)? {
+                        Vec::new()
+                    } else {
+                        把应答变字节(&应答)?
+                    }
+                }
                 // 处理函数出错 ⇒ 回 500，**服务继续**：
                 // 一条坏请求不该让整个本地服务挂掉，而且浏览器里直接看得见错在哪。
                 // ⚠️ 正文只用**第一行**（`错误 E2001：不能除以零`）——整段渲染带
@@ -631,7 +781,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
             }
         },
         "启动" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
-            need_range("启动", args, 2, 4)?;
+            need_range("启动", args, 2, 5)?;
             let 端口 = 要整数(&args[0], "端口")?;
             let 处理函数 = args[1].clone();
             if !matches!(
@@ -656,10 +806,13 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 None | Some(Val::None_) => false,
                 Some(v) => crate::truthy(v.clone()),
             };
+            // 🔴 **M266：`主机` 参数（第 5 位，默认 127.0.0.1）**。
+            // 加在最后是为了**不破坏** `启动(端口, 处理, 10)` 这种位置写法。
+            let 主机 = 主机参数(args.get(4))?;
             if 非阻塞 {
-                return 起非阻塞服务(端口, 处理函数, 上限);
+                return 起非阻塞服务(端口, 处理函数, 上限, &主机);
             }
-            起服务(端口, 处理函数, 上限, vm)
+            起服务(端口, 处理函数, 上限, vm, &主机)
         },
         // `启动非阻塞(端口=8000, 处理函数, 最多请求数=0)` —— M218 的主入口。
         //
@@ -668,7 +821,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         // `启动(端口, 处理, 10)` 这种位置写法，不能把它挪到第四位）。
         // 与其让人写 `启动(0, 处理, 空, 非阻塞=真)`，不如给个读起来顺的名字。
         "启动非阻塞" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
-            need_range("启动非阻塞", args, 2, 3)?;
+            need_range("启动非阻塞", args, 2, 4)?;
             let 端口 = 要整数(&args[0], "端口")?;
             let 处理函数 = args[1].clone();
             if !matches!(
@@ -687,7 +840,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
             if 上限 < 0 {
                 return Err(err("值错误", format!("最多请求数不能是负数，现在是 {上限}")));
             }
-            起非阻塞服务(端口, 处理函数, 上限)
+            起非阻塞服务(端口, 处理函数, 上限, &主机参数(args.get(3))?)
         },
     }
 }
@@ -794,10 +947,17 @@ fn 处理一条(
     }
     let 文本 = match 解析请求字典(&头文本, Some(&体字节)) {
         Ok(请求) => match vm.call_value(处理函数.clone(), vec![请求]) {
-            Ok(应答) => 把应答变字节(&应答).unwrap_or_else(|e| {
-                构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
-                    .unwrap_or_default()
-            }),
+            Ok(应答) => match 尝试流式(&应答, &mut 流, vm) {
+                // 🔴 M266：流式应答自己把响应发完 ⇒ 这里回空（下面 write_all 写空，无害）
+                Ok(true) => Vec::new(),
+                Ok(false) => 把应答变字节(&应答).unwrap_or_else(|e| {
+                    构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
+                        .unwrap_or_default()
+                }),
+                // 流式本身出错（比如「流」不是函数）⇒ 还没发头，可以回 500
+                Err(e) => 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
+                    .unwrap_or_default(),
+            },
             Err(e) => 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
                 .unwrap_or_default(),
         },
@@ -850,15 +1010,19 @@ static 服务方法: &[(&str, crate::NativeFn)] = &[
     ("端口", 服务_端口),
     ("请求数", 服务_请求数),
     ("关闭", 服务_关闭),
+    // 🔴 **M266：`停止` 是 `关闭` 的别名**。`关闭` 是 0.3.x 就在用的（M218 判据里写着），
+    // 而用户/框架那头很自然会说「停止」（营造框架清单第 5 条原话：「服务句柄没有 停止」）。
+    // 两个都留，成本为零。
+    ("停止", 服务_关闭),
 ];
 
 #[cfg(not(target_arch = "wasm32"))]
-fn 起非阻塞服务(端口: i128, 处理函数: Val, 上限: i128) -> Result<Val, JishiError> {
+fn 起非阻塞服务(端口: i128, 处理函数: Val, 上限: i128, 主机: &str) -> Result<Val, JishiError> {
     if !(0..=65535).contains(&端口) {
         return Err(err("值错误", format!("端口要在 0–65535 之间，现在是 {端口}")));
     }
-    let 监听 = std::net::TcpListener::bind(("127.0.0.1", 端口 as u16))
-        .map_err(|e| err("运行期错误", format!("起不了服务：{e}")))?;
+    let 监听 = std::net::TcpListener::bind((主机, 端口 as u16))
+        .map_err(|e| err("运行期错误", format!("起不了服务（{主机}:{端口}）：{e}")))?;
     let 实际 = 监听
         .local_addr()
         .map_err(|e| err("运行期错误", format!("读不到端口：{e}")))?
