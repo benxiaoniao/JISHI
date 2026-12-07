@@ -109,8 +109,19 @@ def _切段(文本: str) -> list:
     return [p for p in 清洗.split(" ") if p]
 
 
-def 解析请求(请求文本) -> dict:
+def 解析请求(请求文本, 正文字节=None) -> dict:
     """把一段**原始 HTTP 请求**文本解析成字典。纯函数，不碰 socket。
+
+    🔴 **M263：第二参 `正文字节`（可选）** —— 给了就在返回字典里多一个
+    `"正文字节"` 字段（真正的字节，**不经过 UTF-8**）。
+
+    **为什么需要**：`正文` 那个字段是**文本**，而 HTTP 的正文本来可以是任意字节
+    （上传的图片、压缩包）。以前 `解析请求` 只收文本、内部又按 UTF-8 解一遍，
+    **二进制在第一道关就被替换成 U+FFFD 了** —— 用户「传上去了」，打开却是坏的。
+
+    ⚠️ **第二参不传时，返回的字典与以前逐字节相同**（不多那个键）——
+    所以老代码一个字都不用改。`启动` / `启动非阻塞` 起的服务**会自动传**，
+    所以处理函数拿到的请求里**一定有 `正文字节`**。
 
     返回 `{"方法", "路径", "查询", "版本", "请求头", "正文"}`：
 
@@ -152,7 +163,7 @@ def 解析请求(请求文本) -> dict:
             raise RunValueError(f"请求头这一行没有冒号：「{行}」")
         名字, _, 值 = 行.partition(":")
         请求头[_去空白(名字).lower()] = _去空白(值)
-    return {
+    结果 = {
         "方法": 方法,
         "路径": _解百分号(路径),
         "查询": 查询,
@@ -160,6 +171,10 @@ def 解析请求(请求文本) -> dict:
         "请求头": 请求头,
         "正文": 正文,
     }
+    # 🔴 M263：**只在调用方给了字节时才加这个键** —— 老调用方的返回逐字节不变。
+    if 正文字节 is not None:
+        结果["正文字节"] = 正文字节
+    return 结果
 
 
 # ⚠️ 默认值写**字面量**而不是 `_默认内容类型` 那个常量：语言卡的签名是
@@ -353,8 +368,11 @@ def _读原始请求(处理) -> str:
         长度 = int(处理.headers.get("Content-Length") or "0")
     except ValueError:
         长度 = 0
-    体 = 处理.rfile.read(长度).decode("utf-8", "replace") if 长度 > 0 else ""
-    return "\r\n".join([首行] + 头行们) + "\r\n\r\n" + 体
+    # 🔴 M263：**正文原样留字节**。以前这里 `decode("utf-8", "replace")`，
+    #    二进制（上传的图片/压缩包）在第一道关就被替换成 U+FFFD 了。
+    体 = 处理.rfile.read(长度) if 长度 > 0 else b""
+    头文本 = "\r\n".join([首行] + 头行们)
+    return 头文本, 体
 
 
 def 启动(端口: int = 8000, 处理函数=None, 最多请求数: int = 0,
@@ -398,7 +416,9 @@ def 启动(端口: int = 8000, 处理函数=None, 最多请求数: int = 0,
         def _服务(self):
             from ..errors import JishiError
             try:
-                请求 = 解析请求(_读原始请求(self))
+                头文本, 体字节 = _读原始请求(self)
+                请求 = 解析请求(头文本 + "\r\n\r\n" + 体字节.decode("utf-8", "replace"),
+                                体字节)
             except JishiError as 错:
                 # 请求本身不合法 ⇒ 400（与 Rust 侧同：解析失败给 400）
                 self._写(构造响应(400, str(错.message)))
@@ -487,13 +507,14 @@ class 服务句柄:
 
         连接.settimeout(2.0)                 # 半个连接不许把整轮拖住
         try:
-            原始 = _读一条原始请求(连接)
+            头文本, 体字节 = _读一条原始请求(连接)
         except OSError:
             return None                      # 空连接 / 超时：**不算请求**
-        if not 原始:
+        if not 头文本:
             return None
         try:
-            请求 = 解析请求(原始)
+            请求 = 解析请求(头文本 + "\r\n\r\n" + 体字节.decode("utf-8", "replace"),
+                            体字节)
         except JishiError as 错:
             return 构造响应(400, str(错.message))
         try:
@@ -644,4 +665,6 @@ def _读一条原始请求(连接) -> str:
         if not 块:
             break
         体 += 块
-    return (头 + b"\r\n\r\n" + 体[:长度]).decode("utf-8", "replace")
+    # 🔴 M263：**正文留字节**（同 `_读原始请求`）。头部还是解成文本 ——
+    #    头一定是 ASCII/latin-1，不存在「二进制头」这种东西。
+    return 头.decode("utf-8", "replace"), 体[:长度]

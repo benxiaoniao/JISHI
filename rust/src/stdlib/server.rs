@@ -128,7 +128,13 @@ fn 要文本(v: &Val, 谁: &str) -> Result<String, JishiError> {
 }
 
 /// 请求文本 → 请求字典。**服务端也走这一条**（只有一份解析实现）。
-pub(crate) fn 解析请求字典(原始: &str) -> Result<Val, JishiError> {
+///
+/// 🔴 **M263：`正文字节`** —— 给了就在字典里多一个 `"正文字节"`（真字节）。
+/// 以前 `正文` 那个字段是 `String::from_utf8_lossy` 出来的，**二进制在第一道关
+/// 就被替换成 U+FFFD**（上传的图片/压缩包「存进去了」打开却是坏的）。
+///
+/// ⚠️ 给 `None` 时返回的字典**与以前逐字节相同**（不多那个键）—— 老调用方不受影响。
+pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> Result<Val, JishiError> {
     let (头部, 正文) = match 原始.find("\r\n\r\n") {
         Some(i) => (&原始[..i], &原始[i + 4..]),
         None => (原始, ""),
@@ -180,14 +186,19 @@ pub(crate) fn 解析请求字典(原始: &str) -> Result<Val, JishiError> {
             Val::Str(值.to_string().into()),
         ));
     }
-    Ok(dict_new(vec![
+    let mut 对们 = vec![
         (Val::Str("方法".into()), Val::Str(方法.into())),
         (Val::Str("路径".into()), Val::Str(百分号解码(路径).into())),
         (Val::Str("查询".into()), dict_new(查询对)),
         (Val::Str("版本".into()), Val::Str(版本.into())),
         (Val::Str("请求头".into()), dict_new(头对)),
         (Val::Str("正文".into()), Val::Str(正文.to_string().into())),
-    ]))
+    ];
+    // 🔴 M263：**只在调用方给了字节时才加这个键**（老调用方返回逐字节不变）。
+    if let Some(b) = 正文字节 {
+        对们.push((Val::Str("正文字节".into()), Val::Bytes(b.to_vec().into())));
+    }
+    Ok(dict_new(对们))
 }
 
 /// 「状态 + 正文 + 头」→ 完整响应文本。`Content-Length` 按**字节**算。
@@ -410,7 +421,7 @@ fn 把应答变字节(应答: &Val) -> Result<Vec<u8>, JishiError> {
 
 /// 从流里读出**原始请求文本**（头 + 正文）。
 #[cfg(not(target_arch = "wasm32"))]
-fn 读原始请求(流: &mut std::net::TcpStream) -> Result<String, JishiError> {
+fn 读原始请求(流: &mut std::net::TcpStream) -> Result<(String, Vec<u8>), JishiError> {
     let mut 缓冲: Vec<u8> = Vec::new();
     let mut 块 = [0u8; 4096];
     let 头末 = loop {
@@ -444,7 +455,11 @@ fn 读原始请求(流: &mut std::net::TcpStream) -> Result<String, JishiError> 
         }
         缓冲.extend_from_slice(&块[..n]);
     }
-    Ok(String::from_utf8_lossy(&缓冲).to_string())
+    // 🔴 M263：**头与正文分开返回** —— 以前整段 `from_utf8_lossy`，
+    //    二进制正文（上传的图片/压缩包）在这一行被替换成 U+FFFD。
+    let 头 = String::from_utf8_lossy(&缓冲[..头末]).to_string();
+    let 体 = 缓冲[头末..].to_vec();
+    Ok((头, 体))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -477,11 +492,12 @@ fn 起服务(
         //    不是「接受过的连接」；混起来的话探测连接会把配额吃掉，
         //    真实请求反而被拒（M115 自己踩到）。
         let 结果 = (|| -> Result<Option<Vec<u8>>, JishiError> {
-            let 原始 = 读原始请求(&mut 流)?;
-            if 原始.is_empty() {
+            let (头文本, 体字节) = 读原始请求(&mut 流)?;
+            if 头文本.is_empty() {
                 return Ok(None);
             }
-            let 请求 = 解析请求字典(&原始)?;
+            // 🔴 M263：正文取**字节**（`正文` 那个字段仍是文本，兼容老代码）。
+            let 请求 = 解析请求字典(&头文本, Some(&体字节))?;
             Ok(Some(match vm.call_value(处理函数.clone(), vec![请求]) {
                 Ok(应答) => 把应答变字节(&应答)?,
                 // 处理函数出错 ⇒ 回 500，**服务继续**：
@@ -531,9 +547,14 @@ fn 起服务(
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "HTTP服务端";
         "解析请求" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
-            need_range("解析请求", args, 1, 1)?;
+            need_range("解析请求", args, 1, 2)?;
             let 原始 = 要文本(&args[0], "「解析请求」的参数")?;
-            Ok(解析请求字典(&原始)?)
+            // M263：第二参可选 —— 真字节。给了就多一个 `正文字节` 字段。
+            let 体 = match args.get(1) {
+                None | Some(Val::None_) => None,
+                Some(v) => Some(正文字节(v, "「解析请求」的第二参")?),
+            };
+            Ok(解析请求字典(&原始, 体.as_deref())?)
         },
         "构造响应" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("构造响应", args, 0, 4)?;
@@ -736,14 +757,14 @@ fn 处理一条(
     // 半个连接不许把整轮拖住：读请求设个上限
     let _ = 流.set_read_timeout(Some(std::time::Duration::from_secs(2)));
     let mut 流 = 流;
-    let 原始 = match 读原始请求(&mut 流) {
+    let (头文本, 体字节) = match 读原始请求(&mut 流) {
         Ok(t) => t,
         Err(_) => return None,
     };
-    if 原始.is_empty() {
+    if 头文本.is_empty() {
         return None;
     }
-    let 文本 = match 解析请求字典(&原始) {
+    let 文本 = match 解析请求字典(&头文本, Some(&体字节)) {
         Ok(请求) => match vm.call_value(处理函数.clone(), vec![请求]) {
             Ok(应答) => 把应答变字节(&应答).unwrap_or_else(|e| {
                 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
