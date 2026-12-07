@@ -1458,6 +1458,7 @@ impl Walker {
                     filename: self.filename.clone(),
                     hint: None,
                     trace: Vec::new(),
+                    fix: None,
                 })))
             }
             // 类型名与提示都照 Python 的 `runtime.call_value`（E2006）——

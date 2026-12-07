@@ -1213,6 +1213,11 @@ pub(crate) struct ExcValue {
     pub(crate) hint: Option<String>,
     /// 调用链（M155）：`打印(e)` 里的「调用链（从外到内）」那一段。
     pub(crate) trace: Vec<TraceFrame>,
+    /// 机器可读的修法建议（M267）：`(旧, 新)` 对 —— `e.修正` 给出它。
+    ///
+    /// ⚠️ **为什么也放一份**：`JishiError.fix` 是**宿主内部**的，而 `e.修正`
+    /// 是**语言里能拿到的东西** —— 同 `cause` 的道理（单向「错误 → 值」）。
+    pub(crate) fix: Option<(String, String)>,
 }
 
 impl ExcValue {
@@ -1237,6 +1242,7 @@ impl ExcValue {
             filename: filename.to_string(),
             hint: e.hint.clone(),
             trace: e.trace.clone(),
+            fix: e.fix.clone(),
         }
     }
 
@@ -3790,6 +3796,7 @@ impl VM {
                                 filename: self.module.filename.clone(),
                                 hint: None,
                                 trace: Vec::new(),
+                                fix: None,
                             })));
                         }
                         // 类型名与提示都照 Python 的 `runtime.call_value`：
@@ -6915,6 +6922,58 @@ pub(crate) fn get_attr(obj: Val, attr: &str, line: i64, col: i64)
                 }
                 Ok(Val::Exc(cur))
             }
+            // 🔴 **M267：位置与修法做成结构化属性** —— 以前只能从 `文本(e)`
+            // 里解析「文件:行:列 / 调用链」那一串，调试错误页做不了**可点击的源码定位**。
+            //
+            // 命名跟 `--json-errors` 的键一致（`file`/`line`/`col`/`trace`/`fix` 的中文），
+            // 这样「拿 `e.行` 直接填进页面」和「解析 JSON」得到的是同一件事。
+            "行" => Ok(match e.line {
+                Some(n) => Val::Int(n.into()),
+                None => Val::None_,
+            }),
+            "列" => Ok(match e.col {
+                Some(n) => Val::Int(n.into()),
+                None => Val::None_,
+            }),
+            "文件" => Ok(Val::Str(e.filename.clone().into())),
+            // `e.调用链` ⇒ 列表，每项 `{"函数": …, "行": …, "列": …}`
+            // ⚠️ 空链给**空列表**（不是 `空`）：`遍历 f 在 e.调用链` 直接能用，
+            //    少一次「先判空」的分支。
+            "调用链" => {
+                let 项 = e
+                    .trace
+                    .iter()
+                    .map(|f| {
+                        dict_new(vec![
+                            (Val::Str("函数".into()), Val::Str(f.func.clone().into())),
+                            (
+                                Val::Str("行".into()),
+                                match f.line {
+                                    Some(n) => Val::Int(n.into()),
+                                    None => Val::None_,
+                                },
+                            ),
+                            (
+                                Val::Str("列".into()),
+                                match f.col {
+                                    Some(n) => Val::Int(n.into()),
+                                    None => Val::None_,
+                                },
+                            ),
+                        ])
+                    })
+                    .collect();
+                Ok(Val::List(std::rc::Rc::new(std::cell::RefCell::new(项))))
+            }
+            // `e.修正` ⇒ `{"旧": …, "新": …}`（机器可读的文本替换建议）；
+            // 没有建议时给 `空` —— 调用方一个 `如果` 就能判。
+            "修正" => Ok(match &e.fix {
+                Some((旧, 新)) => dict_new(vec![
+                    (Val::Str("旧".into()), Val::Str(旧.clone().into())),
+                    (Val::Str("新".into()), Val::Str(新.clone().into())),
+                ]),
+                None => Val::None_,
+            }),
             other => Err(err("类型错误", format!("「异常」没有属性「{other}」"))),
         },
         Val::Str(s) => str_method(attr, Val::Str(s), line, col),

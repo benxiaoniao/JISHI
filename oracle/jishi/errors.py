@@ -132,6 +132,51 @@ class JishiError(Exception):
         #: 见 `render`（链会一起印出来）与 `原因` / `根因`（给程序读）。
         self.cause = cause
 
+    # ------------------------------------------------------------------
+    # 🔴 **M267：给「语言里能拿到的属性」取中文名**
+    #
+    # 以前脚本里只能 `文本(e)` 拿到渲染好的**字符串**，想取「第几行」就得
+    # 正则解析「文件:行:列」那一串 —— 调试错误页做不成可点击的源码定位。
+    #
+    # 命名跟 `--json-errors` 的键对齐（file/line/col/trace/fix 的中文），
+    # 于是「拿 `e.行` 直接填进页面」与「解析 JSON」得到的是同一件事。
+    #
+    # ⚠️ 与 Rust 侧 `Val::Exc(e) => match attr` 的五个名字**必须逐字一致**。
+    # ------------------------------------------------------------------
+    @property
+    def 行(self):
+        """出错行号（1 起）；没有位置时给 `空`。"""
+        return self.line
+
+    @property
+    def 列(self):
+        """出错列号（1 起）；没有位置时给 `空`。"""
+        return self.col
+
+    @property
+    def 文件(self):
+        """出错所在文件名。"""
+        return self.filename
+
+    @property
+    def 调用链(self):
+        """从外到内的调用帧列表：每项 `{"函数": …, "行": …, "列": …}`。
+
+        ⚠️ 没有链时给**空列表**（不是 `空`）—— `遍历 f 在 e.调用链` 直接能用，
+        少一次「先判空」的分支。与 Rust 侧同口径。
+        """
+        return [
+            {"函数": f.func, "行": f.line, "列": f.col}
+            for f in (self.trace or [])
+        ]
+
+    @property
+    def 修正(self):
+        """机器可读的修法建议 `{"旧": …, "新": …}`；没有时给 `空`。"""
+        if not self.fix:
+            return None
+        return {"旧": self.fix.get("old"), "新": self.fix.get("new")}
+
     def render(self, *, color: bool = False) -> str:
         """把错误渲染成带源码行与 ``^`` 指示的多行文本，**带上整条「起因」链**（M148）。
 
