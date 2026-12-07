@@ -713,6 +713,7 @@ fn 起服务(
     _处理函数: Val,
     _上限: i128,
     _vm: &mut dyn BuiltinHost,
+    _主机: &str,
 ) -> Result<Val, JishiError> {
     Err(crate::err_with_hint(
         "运行期错误",
@@ -1046,7 +1047,7 @@ fn 起非阻塞服务(端口: i128, 处理函数: Val, 上限: i128, 主机: &st
 }
 
 #[cfg(target_arch = "wasm32")]
-fn 起非阻塞服务(_端口: i128, _处理函数: Val, _上限: i128) -> Result<Val, JishiError> {
+fn 起非阻塞服务(_端口: i128, _处理函数: Val, _上限: i128, _主机: &str) -> Result<Val, JishiError> {
     Err(crate::err_with_hint(
         "运行期错误",
         "浏览器（wasm）里起不了本地服务：这里没有 socket",
