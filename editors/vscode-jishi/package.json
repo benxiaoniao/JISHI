@@ -2,7 +2,7 @@
   "name": "vscode-jishi",
   "displayName": "基石语言（jishi）",
   "description": "基石 —— 一门像 Python 一样简单易用的中文编程语言：语法高亮、代码片段、实时诊断、补全、格式化、重命名、快速修复、语义高亮",
-  "version": "0.4.18",
+  "version": "0.4.19",
   "publisher": "jishi-lang",
   "engines": {
     "vscode": "^1.80.0"
@@ -148,6 +148,21 @@
     "configuration": {
       "title": "基石语言",
       "properties": {
+        "jishi.invisible.标出全角空格": {
+          "type": "boolean",
+          "default": true,
+          "description": "在行首缩进里把**全角空格**（U+3000）标出来（红框）。正文和字符串里的不算 —— 那是内容。"
+        },
+        "jishi.invisible.标出零宽字符": {
+          "type": "boolean",
+          "default": true,
+          "description": "把**零宽字符**（U+200B/200C/200D）与 BOM（U+FEFF）标出来（橙底）。它们肉眼完全看不见，却会让字符串比较、拼接出怪事。"
+        },
+        "jishi.invisible.保存时转半角": {
+          "type": "boolean",
+          "default": true,
+          "description": "保存时把**行首缩进里**的全角空格自动换成半角（1 个全角 → 2 个半角，按视觉宽度）。不用切输入法，存盘就对了。"
+        },
         "jishi.server.command": {
           "type": "string",
           "default": "jishi",

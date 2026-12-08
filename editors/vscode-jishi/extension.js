@@ -546,6 +546,107 @@ function registerDebugger(context) {
  *    用户要的是**终端**（能 copy、能再输入、能改）。`createTerminal` + `sendText`
  *    还顺带把「命令是什么」明明白白写在那儿，出了问题用户自己就能接着敲。
  */
+// ---------------------------------------------------------------------------
+// M273 · 不可见字符可见化
+//
+// 来由（用户 2026-12-08 提的「全角空格能不能当缩进」）：中文输入时切半角麻烦。
+// 但**编译期静默等价**会把「看起来对齐、实际层级不同」的代码放进来（见路线图 19.7），
+// 所以那件事没做。做的是**让它看得见 + 一键修**：
+//
+//   ① 编辑时把「行首缩进里的全角空格」「零宽字符」标出来（红框 + 提示）
+//   ② 保存时自动把全角空格换成半角（不用切输入法）
+//
+// ⚠️ **只碰「行首缩进」**：字符串里的 `　` 是**内容**，动了就是改语义。
+// ---------------------------------------------------------------------------
+
+/// 行首缩进里的全角空格、零宽字符。
+/// ⚠️ 正则只匹配 `^[ \t\u3000]*` 这一段 —— 正文里的同样字符**不算问题**。
+const 缩进里的坏字符 = /^[ \t\u3000]*\u3000/;
+const 零宽字符 = /[\u200b\u200c\u200d\ufeff]/g;
+const 行首空白 = /^[ \t\u3000]+/;
+
+function registerInvisibleChars(context) {
+  const 配置 = () => vscode.workspace.getConfiguration('jishi.invisible');
+
+  // 全角空格：**红底 + 波浪下划线**（做不到「看不见的字符」那种低调，就是要显眼）
+  const 全角装饰 = vscode.window.createTextEditorDecorationType({
+    backgroundColor: 'rgba(255, 80, 80, 0.28)',
+    border: '1px solid rgba(220, 40, 40, 0.9)',
+    overviewRulerColor: 'rgba(220, 40, 40, 0.9)',
+    overviewRulerLane: vscode.OverviewRulerLane.Right,
+  });
+  // 零宽字符 / BOM：**换一种颜色**（成因不同，处理也不同）
+  const 零宽装饰 = vscode.window.createTextEditorDecorationType({
+    backgroundColor: 'rgba(255, 170, 0, 0.30)',
+    border: '1px dashed rgba(200, 120, 0, 0.9)',
+  });
+
+  const 刷新 = (编辑器) => {
+    if (!编辑器 || 编辑器.document.languageId !== 'jishi') return;
+    const 文档 = 编辑器.document;
+    const 全角们 = [];
+    const 零宽们 = [];
+    for (let i = 0; i < 文档.lineCount; i++) {
+      const 行 = 文档.lineAt(i).text;
+      if (配置().标出全角空格 !== false && 缩进里的坏字符.test(行)) {
+        // 只标**前导那一段**：正文里的全角空格是内容，不该被标
+        const 前导 = (行.match(行首空白) || [''])[0];
+        let 起 = 0;
+        while (起 < 前导.length && 前导[起] === '\u3000') {
+          // 找到连续全角空格的区间
+          let 终 = 起;
+          while (终 < 前导.length && 前导[终] === '\u3000') 终++;
+          全角们.push({ range: new vscode.Range(i, 起, i, 终) });
+          起 = 终;
+        }
+      }
+      if (配置().标出零宽字符 !== false) {
+        for (const m of 行.matchAll(零宽字符)) {
+          零宽们.push({ range: new vscode.Range(i, m.index, i, m.index + 1) });
+        }
+      }
+    }
+    编辑器.setDecorations(全角装饰, 全角们);
+    编辑器.setDecorations(零宽装饰, 零宽们);
+  };
+
+  const 刷全部 = () => vscode.window.visibleTextEditors.forEach(刷新);
+
+  context.subscriptions.push(
+    全角装饰, 零宽装饰,
+    vscode.window.onDidChangeVisibleTextEditors(刷全部),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      // 只刷受影响的那个编辑器（全量刷会在打字时卡）
+      for (const 编辑器 of vscode.window.visibleTextEditors) {
+        if (编辑器.document === e.document) 刷新(编辑器);
+      }
+    }),
+    // ② **保存时自动转**（只转行首缩进里的全角空格）
+    vscode.workspace.onWillSaveTextDocument((e) => {
+      if (e.document.languageId !== 'jishi') return;
+      if (配置().保存时转半角 === false) return;
+      const 编辑们 = [];
+      for (let i = 0; i < e.document.lineCount; i++) {
+        const 行 = e.document.lineAt(i).text;
+        if (!缩进里的坏字符.test(行)) continue;
+        const 前导 = (行.match(行首空白) || [''])[0];
+        // 🔴 **1 个全角 → 2 个半角**（按**视觉宽度**，不是 1:1）。
+        //    全角空格在等宽字体里占两格，1:1 会让用户觉得「缩进变少了」。
+        const 新前导 = 前导.replace(/\u3000/g, '  ');
+        if (新前导 === 前导) continue;
+        编辑们.push(vscode.TextEdit.replace(
+          new vscode.Range(i, 0, i, 前导.length), 新前导));
+      }
+      if (编辑们.length) e.waitUntil(Promise.resolve(编辑们));
+    }),
+  );
+
+  // 打开已有的文件也要立刻标（不然要等第一次改才亮）
+  vscode.window.visibleTextEditors.forEach(刷新);
+  vscode.workspace.textDocuments.forEach(() => {});
+  if (vscode.window.activeTextEditor) 刷新(vscode.window.activeTextEditor);
+}
+
 function registerRun(context) {
   const 跑 = (每次新终端) => async (uri) => {
     const 编辑器 = vscode.window.activeTextEditor;
@@ -625,6 +726,7 @@ async function activate(context) {
   );
 
   registerSync(context);
+  registerInvisibleChars(context);
   registerRun(context);
   registerDebugger(context);
   await restartServer(context);

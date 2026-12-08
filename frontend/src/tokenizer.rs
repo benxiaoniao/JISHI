@@ -531,7 +531,13 @@ fn measure_indent(raw: &[char], src: usize, line_no: usize)
             i += 1;
         } else if ch == '\u{3000}' {
             bad.push(LexErr::new(
-                "E0103", "行首缩进里不能用全角空格（U+3000），请改用半角空格",
+                // 🔴 **必须与 `oracle/jishi/tokenizer.py` 逐字节一致**
+                //    （`test_m59` 逐字比两侧的报错文本）。
+                "E0103",
+                // ⚠️ **Rust 没有「相邻字面量隐式拼接」**（Python 有）——
+                //    写成三行会报 `expected one of ) , . ?`。要么一个长字符串，
+                //    要么 `concat!`，这里选前者（与 Python 那份逐字对齐，好比）。
+                "行首缩进里的「　」是全角空格（U+3000），不是半角空格。多半是输入法开了「全角模式」；`jishi 格式化 文件.jsh -w` 能一键改成半角。",
                 line_no, i + 1, Some(src)));
             i += 1;                      // 继续测量，收集全部错误
         } else {

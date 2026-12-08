@@ -247,7 +247,43 @@ class _打印:
         return (repr(v), 原子)
 
     def _e_Str(self, n: A.Str):
-        return (repr(n.value), 原子)   # repr 选最合适的引号并转义
+        r"""字符串字面量 —— 🔴 **不能用 `repr`**（M273 踩到的）。
+
+        `repr` 会按 Python 的规矩转义「非打印字符」，其中就包括**全角空格**：
+
+        ```python
+        repr("甲　乙")   # -> "'甲\\u3000乙'"   ← 六个字面字符
+        ```
+
+        而**基石不认 `\u` 转义**（`长度("\u3000")` 是 6，不是 1）。于是
+        `jishi 格式化` 会把一个全角空格变成六个字符 —— **字符串内容被改了**。
+
+        ⚠️ M270 的硬闸门没抓到，因为**语料里的字符串里没有全角空格**。
+        这就是「闸门覆盖不到的地方还得靠人来想」的例子。
+
+        ⇒ 只转义**语法上必须转义的**（反斜杠、引号、换行、回车、Tab），
+        其余**一律原样**（全角空格、中文引号、emoji 都原样留着）。
+        """
+        文 = n.value
+        if "'" not in 文 and '"' in 文:
+            引 = "'"          # 里面有双引号 ⇒ 用单引号包，省得转义
+        else:
+            引 = '"'
+        出 = []
+        for ch in 文:
+            if ch == "\\":
+                出.append("\\\\")
+            elif ch == 引:
+                出.append("\\" + 引)
+            elif ch == "\n":
+                出.append("\\n")
+            elif ch == "\r":
+                出.append("\\r")
+            elif ch == "\t":
+                出.append("\\t")
+            else:
+                出.append(ch)
+        return (引 + "".join(出) + 引, 原子)
 
     def _e_Name(self, n: A.Name):
         return (n.id, 原子)
