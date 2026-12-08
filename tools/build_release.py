@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -54,61 +55,93 @@ def _dll_name() -> str:
     return "libjsvm.so"
 
 
-def _find_iscc() -> "Path | None":
-    r"""定位 Inno Setup 编译器 ISCC.exe（Windows 安装程序用）。
-
-    覆盖三种常见安装位置：系统级 Program Files（Inno Setup 6/7）、
-    用户级 %LOCALAPPDATA%\Programs（`/CURRENTUSER` 安装）、以及 PATH。
-    优先用较新版本（7 优于 6）。
-    """
-    if sys.platform != "win32":
-        return None
-    cands: list[Path] = []
-    for pf in (os.environ.get("ProgramFiles(x86)"),
-               os.environ.get("ProgramFiles")):
-        if pf:
-            for ver in ("Inno Setup 7", "Inno Setup 6"):
-                cands.append(Path(pf) / ver / "ISCC.exe")
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        for ver in ("Inno Setup 7", "Inno Setup 6"):
-            cands.append(Path(local) / "Programs" / ver / "ISCC.exe")
-    for c in cands:
-        if c.exists():
-            return c
-    exe = shutil.which("ISCC") or shutil.which("iscc")
-    return Path(exe) if exe else None
-
-
 def _build_installer(out: Path, dist: Path) -> "Path | None":
-    """用 Inno Setup 编译 Windows 安装程序；找不到 ISCC 则跳过并提示。
+    """生成 Windows 安装程序 —— 🔴 **M272：改用 `jishi 打包` 的自研安装器**。
 
-    M19.1：把「压缩包」升级为真正的安装程序（开始菜单 / PATH / 卸载）。
+    ## 以前是什么样（M19.1 起）
+
+    `choco install innosetup` + 调 `ISCC.exe` 编译 `tools/installer.iss`。
+    而 `jishi 打包` 从 M200 起**默认就用自研安装器**（版本判定 / 升级只删旧清单里
+    的文件 / 失败整目录回滚 / 单实例 / 日志 / 向导 / 桌面+PATH / 进度条 / 图标 /
+    NoModify / EstimatedSize 全有）。
+
+    ⇒ **两套安装器并存**：用户自己打包走自研，正式发版走 Inno。
+    两套的行为迟早会漂（装到哪、卸载删什么、升级怎么判），而**只有一套被测过**。
+
+    ## 现在
+
+    直接调 `jishi 打包`，用**和用户完全一样的那条路**产 setup.exe。
+    好处不只是「少一个依赖」：**发版跑的就是用户跑的那套**，
+    自研安装器的 bug 会在发版时暴露，而不是等用户装坏了才知道。
+
+    ⚠️ **装到哪**：自研安装器写 `%LOCALAPPDATA%/Programs/jishi`
+    （见 `rust/src/selfupdate.rs`），与 Inno 模板的 `DefaultDirName` **一致** ——
+    所以已经装过旧版的用户，升级后不会被装到第二个地方。
+
+    ⚠️ **找不到引擎就跳过**（不硬失败）：发版的主体是压缩包 + 校验和，
+    安装包是加分项。缺了要**说清楚**，不能让整个发版红掉。
     """
     if sys.platform != "win32":
         return None
-    iscc = _find_iscc()
-    if iscc is None:
-        print("  跳过 Windows 安装程序：未找到 Inno Setup（ISCC.exe）。\n"
-              "    安装后可自动启用：winget install -e --id JRSoftware.InnoSetup")
+    引擎 = ROOT / "rust" / "target" / "release" / "jishi-rs.exe"
+    if not 引擎.is_file():
+        print("  跳过 Windows 安装程序：找不到 rust/target/release/jishi-rs.exe。\n"
+              "    先 cargo build --release（或用 build_release.py 的默认引擎）。")
         return None
-    iss = ROOT / "tools" / "installer.iss"
-    print("  编译 Windows 安装程序（Inno Setup）...")
-    args = [str(iscc),
-            f"/DSourceDir={out}",
-            f"/DAppVersion={VERSION}",
-            f"/DOutputDir={dist}"]
-    # 图标路径由编译期确定（SetupIconFile），所以这里传**绝对路径**：.iss 自身
-    # 的编码在英文 Windows 上可能被当成 ANSI，中文相对路径会变乱码导致编译失败。
+
+    print("  生成 Windows 安装程序（jishi 打包 · 自研安装器）...")
+    # 🔴 **入口名要探测，不能写死**：发行包把可执行文件**改名成 `jishi.exe`**
+    #    （用户看到的是 `jishi`，不是 `jishi-rs`），而开发目录里是 `jishi-rs.exe`。
+    #    我第一版写死了 `bin/jishi-rs.exe`，发版时直接报「入口不在目录里」。
+    入口 = None
+    for 候选 in ("bin/jishi.exe", "bin/jishi-rs.exe"):
+        if (out / 候选).is_file():
+            入口 = 候选
+            break
+    if 入口 is None:
+        print("  跳过 Windows 安装程序：`bin/` 下既没有 jishi.exe 也没有 "
+              "jishi-rs.exe。")
+        return None
+    配置 = {
+        "名字": "jishi",
+        "版本": VERSION,
+        # 子路径入口：发版目录把可执行文件放在 `bin/`（wasm 素材也在那儿，
+        # `窗口` 靠它找）。`打包` 的 `入口` 支持子路径。
+        "入口": 入口,
+    }
     if ICON_WIN.exists():
-        args.append(f"/DMyIconFile={ICON_WIN}")
-    args.append(str(iss))
-    subprocess.run(args, cwd=str(ROOT), check=True)
+        配置["图标"] = str(ICON_WIN)
+    # 🔴 **必须写进 `out/`（源目录），不是 `dist/`（--出）**：
+    #    `jishi 打包` 读的是**源目录**里的 `打包.json`。我第一版写到了 `--出`
+    #    那边，于是它读不到配置、退回默认值 —— 产物变成
+    #    `jishi-0.3.9-windows-x64-0.0.0-windows-x64-setup.exe`（目录名当名字、
+    #    版本 0.0.0），而代码里按 `jishi-{VERSION}-...` 去找，自然「找不到」。
+    配置路径 = out / "打包.json"
+    配置路径.write_text(json.dumps(配置, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+    try:
+        r = subprocess.run(
+            [str(引擎), "打包", str(out), "--出", str(dist),
+             "--目标", "安装包"],
+            cwd=str(ROOT), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=900)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"  警告：安装程序生成失败（{e}）—— 发版继续")
+        return None
+    finally:
+        # 中间配置不该留在发行目录里（它只是给这一趟用的）
+        try:
+            配置路径.unlink()
+        except OSError:
+            pass
+    if r.returncode != 0:
+        print("  警告：安装程序生成失败 —— 发版继续\n" + (r.stdout + r.stderr)[:600])
+        return None
     inst = dist / f"jishi-{VERSION}-windows-x64-setup.exe"
     if inst.exists():
         print(f"  已生成安装程序：{inst.name}")
         return inst
-    print("  警告：安装程序似乎未生成，请检查 Inno Setup 输出")
+    print("  警告：安装程序似乎未生成（`jishi 打包` 没报错但产物不在）")
     return None
 
 

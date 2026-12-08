@@ -85,10 +85,10 @@ jobs:
         shell: bash
         run: gcc --version | head -1
 
-      # Inno Setup 生成真正的 Windows 安装程序（M19.1）
-      - name: 安装 Inno Setup（Windows）
-        if: runner.os == 'Windows'
-        run: choco install innosetup -y --no-progress --timeout 600
+      # 🔴 **M272：不再装 Inno Setup**。
+      #    安装程序改由 `jishi 打包` 的**自研安装器**生成（见
+      #    `tools/build_release.py::_build_installer`）—— 发版走的就是
+      #    用户自己 `jishi 打包` 的那条路，两套安装器并存的状态到此结束。
 
       - name: 构建 C 虚拟机
         run: python cvm/build.py
@@ -230,7 +230,7 @@ jobs:
 
       # R8.3：发行物 = **cargo 单二进制**（`rust/`），不再走 PyInstaller。
       # ⚠️ 仍用 Python 跑的只有**构建脚本**本身（生成语言卡 / 站点资源），运行时零依赖。
-      # Windows 上会自动尝试调用 ISCC 生成 setup.exe
+      # Windows 安装程序由 `jishi 打包` 的自研安装器生成（M272 去掉了 Inno）
       - name: 构建发行包（cargo）
         run: python tools/build_release.py --engine rust
 

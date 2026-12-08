@@ -1,5 +1,79 @@
 ## [未发布]
 
+### M272 · 发版去 Inno（2026-12-08）
+
+**两套安装器并存的状态结束。** 正式发版改用 `jishi 打包` 的**自研安装器**。
+
+### 以前
+
+| 谁 | 用什么 |
+|---|---|
+| 用户自己打包 | `jishi 打包` → **自研安装器**（M200 起默认） |
+| **正式发版** | `choco install innosetup` + `ISCC.exe` 编译 `tools/installer.iss` |
+
+两套的行为迟早会漂（装到哪、卸载删什么、升级怎么判），而**只有一套被测过**。
+
+### 现在
+
+`tools/build_release.py` 直接调 `jishi 打包 --目标 安装包`，
+走**和用户完全一样的那条路**。
+
+这不只是「少一个依赖」：**发版跑的就是用户跑的那套** ——
+自研安装器的 bug 会在发版时暴露，而不是等用户装坏了才知道。
+
+- `.github/workflows/release.yml` 删掉 `choco install innosetup`；
+- `tools/build_release.py` 删掉 `_find_iscc()`；
+- `tools/installer.iss`（Inno 的整份脚本）**删除**；
+- `--安装器 inno` 这个**可选**路径保留（`packcmd` 用的是
+  `tools/installer_user.iss` 模板，那份**留着**）。
+
+⚠️ **装到哪没变**：自研安装器写 `%LOCALAPPDATA%/Programs/jishi`
+（`rust/src/selfupdate.rs`），与 Inno 模板的 `DefaultDirName` **一致** ——
+已经装过旧版的用户升级后不会被装到第二个地方。
+
+### 🔴 真跑发版时踩到的两个坑（都是「代码看起来对、跑起来不对」）
+
+**① `打包.json` 写错了地方**
+
+我写到了 `--出` 目录（`dist/`），而 `jishi 打包` 读的是**源目录**里的配置。
+于是它读不到配置、退回默认值 —— 产物变成
+`jishi-0.3.9-windows-x64-0.0.0-windows-x64-setup.exe`（**目录名当名字、版本 0.0.0**），
+而代码按 `jishi-{VERSION}-...` 去找，自然「找不到」，还**不报错**。
+
+**② 入口名写死成 `bin/jishi-rs.exe`**
+
+发行包把可执行文件**改名成 `jishi.exe`**（用户看到的是 `jishi`，不是 `jishi-rs`），
+而开发目录里是 `jishi-rs.exe`。写死就报「入口不在目录里」。
+现在**探测**（先找 `bin/jishi.exe`，再退 `bin/jishi-rs.exe`），都不在才跳过。
+
+⇒ **这两个坑只有「真跑一次发版」才抓得到** —— 单测里我用的都是临时目录，
+名字和入口都是我随手写的，正好绕开了真实发行包的结构。
+
+### 判据
+
+`tests/test_m35_robustness.py` 改了三条（都是给 Inno 写的）：
+
+| 原判据 | 现在验什么 |
+|---|---|
+| `test_installer_iss_is_utf8_with_bom` | `installer_user.iss` **纯 UTF-8 无 BOM**（它要被 `include_str!` 编进 Rust） |
+| `test_build_release_passes_icon_abs_path` | 图标以**绝对路径**写进 `打包.json` 的 `图标` 键 |
+| `test_installer_iss_really_compiles` | 🔴 **真跑一次 `jishi 打包 --目标 安装包`** —— 保留「只查字符串抓不到错」的教训 |
+
+⚠️ 第三条的教训值得留着：M35 当年 `.iss` 里多一个引号，而测试只做字符串断言，
+全绿通过，是本机真跑构建才炸出来的。**「文件里有没有这几个字」不等于「它能跑」。**
+
+### 验证
+
+真跑了一次完整发版（`--engine rust`）：
+
+```
+  已生成安装程序：jishi-0.3.9-windows-x64-setup.exe    ← 14.4 MB
+  已生成 SHA256SUMS
+✅ 发行包生成完成
+```
+
+`SHA256SUMS` 里含 setup.exe，中间配置（`打包.json`）已清理，不留进发行目录。
+
 ### M271 · 文档与示例三篇（2026-12-08）
 
 0.3.9 原 M261 的活，被收口挤掉，这一版补上。三篇**用户视角**的指南，
