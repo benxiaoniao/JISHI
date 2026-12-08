@@ -112,17 +112,35 @@ def test_fix带行列长度(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_fmt规范化(tmp_path):
+    """M270 起走**真 printer**（AST → 源码），所以期望变了：
+
+    · **空行不再保留** —— 以前文本层会留一个，现在按 AST 结构重新排版
+      （`令 甲 = 1` 和 `打印(甲)` 是两条独立语句，不留空行）；
+    · 行尾空白、tab 缩进照旧被规整掉。
+
+    ⚠️ 旧期望是 `'令 甲 = 1\n\n打印(甲)\n'` —— 那是**文本层**的行为。
+    M270 有意改了它，这条判据跟着改，不是「放宽」。
+    """
     原 = '令 甲 = 1\t\n\n\n\n打印(甲)   \n'
     r = _跑(原, tmp_path, "fmt1", "--fmt")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert r.stdout == '令 甲 = 1\n\n打印(甲)\n', repr(r.stdout)
+    assert r.stdout == '令 甲 = 1\n打印(甲)\n', repr(r.stdout)
 
 
 def test_fmt不碰行内tab(tmp_path):
-    """只换**前导**的 tab —— 字符串里的 tab 是内容，不能动。"""
+    """字符串里的 tab 是**内容**，不能被换成空格，也不能被吃掉。
+
+    ⚠️ M270 起 printer 会把它写成**转义形式** `'甲\\t乙'`（`repr` 的选择）——
+    屏幕上看到的是两个字符 `\\` + `t`，但**值还是那个 tab 字符**。
+    所以这条判据验的是「tab 还在」，两种形态都算：
+      · 真 tab：`"\t" in 输出`（文本层的老行为）
+      · 转义：`"\\\\t" in 输出`（printer 的行为）
+    """
     r = _跑('打印("甲\t乙")\n', tmp_path, "fmt2", "--fmt")
     assert r.returncode == 0
-    assert "\t" in r.stdout, repr(r.stdout)
+    assert "\t" in r.stdout or "\\t" in r.stdout, repr(r.stdout)
+    # 但**绝不能**变成空格（那才是真丢内容）
+    assert "甲 乙" not in r.stdout, repr(r.stdout)
 
 
 def test_fmt写回(tmp_path):

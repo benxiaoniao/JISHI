@@ -270,9 +270,36 @@ def run_file(path: str, show_ast: bool = False,
     lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
     if fmt or fmt_write:
-        # M241 / H6：`--fmt` 在**解析之前**处理 —— 格式化是文本层的活，
-        # 不该因为文件有语法错就拒绝（那样反而最需要它）。
-        规整 = _格式化源码(source)
+        # 🔴 **M270：先试「真 printer」**（AST → 源码），不行再退回文本层。
+        #
+        # 为什么不无条件用 printer：
+        #   ① **有注释就退回** —— printer 现在还**不回填注释**，硬跑会把用户的
+        #      注释删光。宁可不动（文本层至少不破坏），也不删。
+        #   ② **解析失败也退回** —— 文件本来就有语法错时，文本层仍能规整空白；
+        #      这正是「最需要格式化」的时候，不该因为解析不了就什么都不做。
+        #   ③ **printer 不认识某个节点**（`NotImplementedError`）同样退回。
+        #
+        # ⇒ 结果是「**能力只增不减**」：以前能做的照旧，能做的更多一层。
+        规整 = None
+        try:
+            from .fmt_printer import 打印程序, 有注释 as _有注释
+        except Exception:
+            _有注释 = lambda _s: True      # 导不进来就保守地当成「有注释」
+        if not _有注释(source):
+            try:
+                # 🔴 **必须用别名**：在函数体里 `from .parser import parse_source`
+                #    会让 `parse_source` 变成**这个函数的局部变量**，于是函数后面
+                #    正常的 `parse_source(source, filename)` 报
+                #    `UnboundLocalError`（局部变量在赋值前被引用）。
+                #    `--json-errors` 当场崩 —— 这个坑不写清楚还会再踩一次。
+                from .parser import parse_source as _解析
+                规整 = 打印程序(_解析(source, path if not stdin else "<输入>"))
+            except NotImplementedError:
+                规整 = None      # printer 还不认识的语法 — 别动它
+            except Exception:
+                规整 = None      # 有语法错 — 交给文本层（它不需要能解析）
+        if 规整 is None:
+            规整 = _格式化源码(source)
         if fmt_write:
             if stdin:
                 print("--fmt-写回 只能用于真实文件（stdin 没有「原文件」可写）",
