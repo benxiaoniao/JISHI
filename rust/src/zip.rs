@@ -447,6 +447,17 @@ pub(crate) fn gunzip(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// `Val` → 字节。**文本按 UTF-8，字节原样**（与 `server::正文字节` 同口径，
+/// 但那个模块是私有的，这里要一份小的）。
+fn 转字节(v: &Val) -> Result<Vec<u8>, JishiError> {
+    match v {
+        Val::None_ => Ok(Vec::new()),
+        Val::Bytes(b) => Ok(b.as_ref().clone()),
+        Val::Str(s) => Ok(s.to_string().into_bytes()),
+        other => Ok(as_text(other).into_bytes()),
+    }
+}
+
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "压缩";
         //: **可复现**的打包（M171）：同一个目录打两次，字节完全相同。
@@ -655,6 +666,27 @@ pub(crate) fn module() -> HashMap<String, Val> {
             fs::write(&gz_path, &bytes)
                 .map_err(|e| err("运行错误", format!("压缩到「{gz_path}」失败：{e}")))?;
             Ok(Val::Str(gz_path.into()))
+        },
+        // 🔴 **M269：内存里的 gzip** —— 以前只能落临时文件再读回来。
+        //
+        // `压缩文件`/`解压文件` 是**文件对文件**；想把「一段字节压一下存进数据库 /
+        // 塞进响应 / 发给别的进程」，以前只能先写临时文件。临时文件要清理、
+        // 会被并发踩、失败时留垃圾 —— 三件都不该由用户操心。
+        //
+        // ⚠️ `解压字节` **返回字节，不是文本** —— 与 `解压文件`（返回文本）刻意不同：
+        //    内存版的主要用途就是二进制（图片、wasm、压缩包套压缩包）。
+        //    要文本自己 `编码.字节文本`。
+        "压缩字节" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("压缩字节", args, 1, 1)?;
+            let data = 转字节(&args[0])?;
+            Ok(Val::Bytes(gzip_stored(&data).into()))
+        },
+        "解压字节" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("解压字节", args, 1, 1)?;
+            let data = 转字节(&args[0])?;
+            let out = gunzip(&data)
+                .map_err(|e| err("运行错误", format!("解压失败：{e}")))?;
+            Ok(Val::Bytes(out.into()))
         },
         "解压文件" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("解压文件", args, 1)?;

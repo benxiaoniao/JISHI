@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import csv as _py_csv
 
-from ..errors import RunFileError, RunTypeError
+from ..errors import RunFileError, RunTypeError, RunValueError
 from ..runtime import jishi_repr
 from .文本 import 显示宽度
 
 __all__ = [
+    # M269：内存版（不碰文件）
+    "从行列表",
     "读表格", "写表格", "写字典表格", "读字典表格", "追加",
     "从记录", "转记录",
     "表头", "数据行", "挑选", "筛选", "排序按", "汇总", "分组汇总", "连接", "转置",
@@ -58,6 +60,33 @@ def _column_index(t: _Table, 列名) -> int:
 
 
 # -- 读写 ------------------------------------------------------------------
+
+def 从行列表(行列表: list, 表头=None) -> _Table:
+    """从**内存里的行列表**造一张表（**不碰文件**）。
+
+    以前只能「先 `写表格` 到 CSV、再 `读表格` 读回来」—— 多余的文件往返：
+    写盘、读盘、还要清理。而内存里明明已经有 `[[表头...], [行...], ...]`
+    （从 JSON 解出来的、从接口拿到的）。
+
+    口径与 `读表格` 一致：**不给表头时，第一行就是表头**。
+
+    ```jishi
+    令 表 = 表格.从行列表([["姓名", "分数"], ["甲", 90], ["乙", 85]])
+    打印(表格.表头(表))        # ['姓名', '分数']
+    打印(长度(表格.数据行(表)))  # 2
+    ```
+    """
+    行们 = list(行列表)
+    if not 行们:
+        raise RunValueError("「从行列表」的行列表是空的，没有表头")
+    if 表头 is None:
+        头 = list(行们[0])
+        数据 = [list(r) for r in 行们[1:]]
+    else:
+        头 = list(表头)
+        数据 = [list(r) for r in 行们]
+    return _Table(头, 数据)
+
 
 def 读表格(路径) -> _Table:
     """读取带表头的 CSV 文件，返回表格对象。

@@ -409,6 +409,32 @@ fn 聚合(
 
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "表格";
+        // 🔴 **M269：从内存里的行列表造表** —— 以前只能「先写 CSV 再读表格」。
+        //
+        // 那是个**多余的文件往返**：写盘、读盘、还要清理；而内存里明明已经有
+        // 一个 `[[表头...], [行...], ...]`（比如从 JSON 解出来的、从接口拿到的）。
+        //
+        // 口径与 `读表格` 一致：**不给表头时，第一行就是表头**。
+        "从行列表" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("从行列表", args, 1, 2)?;
+            let 行们 = to_vec(&args[0])?;
+            if 行们.is_empty() {
+                return Err(err("值错误", "「从行列表」的行列表是空的，没有表头"));
+            }
+            // 给了表头就用它，行全部当数据；没给就把第一行当表头（与 `读表格` 同）
+            let (表头, 数据行) = match args.get(1) {
+                None | Some(Val::None_) => {
+                    let 头 = to_vec(&行们[0])?;
+                    (头, 行们[1..].to_vec())
+                }
+                Some(h) => (to_vec(h)?, 行们.clone()),
+            };
+            let 数据: Vec<Vec<Val>> = 数据行
+                .iter()
+                .map(|r| to_vec(r))
+                .collect::<Result<_, _>>()?;
+            Ok(table_new(表头, 数据))
+        },
         "读表格" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("读表格", args, 1)?;
             let p = as_text(&args[0]);

@@ -19,6 +19,8 @@ from ..runtime import jishi_repr, JishiBytes
 
 __all__ = [
     "打包", "打包确定", "解压", "列出内容", "压缩文件", "解压文件", "解压成员",
+    # M269：内存版（不落文件）
+    "压缩字节", "解压字节",
 ]
 
 
@@ -234,6 +236,51 @@ def 压缩文件(gz路径, 内容) -> str:
     except OSError as e:
         raise RunError(f"压缩到「{gz路径}」失败：{e}")
     return 目标
+
+
+def 压缩字节(内容) -> JishiBytes:
+    """把**一段内容**压成 gzip 字节（**不落文件**），返回字节。
+
+    与 `压缩文件` 的分工：那个是「文件对文件」，这个是「内存对内存」——
+    想把一段数据压一下**存进数据库 / 塞进响应 / 发给别的进程**时用它。
+    以前只能先写临时文件再读回来：临时文件要清理、会被并发踩、失败时留垃圾。
+
+    ⚠️ 产物**确定性**（与 `压缩文件` 同口径）：`mtime=0` + 不写原始文件名 ⇒
+    同一份内容每次压出来的字节**完全相同**。
+    """
+    import io as _io
+    if isinstance(内容, JishiBytes):
+        数据 = 内容.value
+    elif isinstance(内容, (bytes, bytearray)):
+        数据 = bytes(内容)
+    else:
+        数据 = str(内容).encode("utf-8")
+    缓冲 = _io.BytesIO()
+    with _py_gzip.GzipFile(filename="", fileobj=缓冲, mode="wb", mtime=0) as gz:
+        gz.write(数据)
+    return JishiBytes(缓冲.getvalue())
+
+
+def 解压字节(内容) -> JishiBytes:
+    """把 gzip **字节**解开，返回字节（**不落文件、不转文本**）。
+
+    🔴 **返回字节而不是文本** —— 与 `解压文件`（返回文本）刻意不同：
+    内存版的主要用途就是二进制（图片、wasm、压缩包套压缩包）。
+    要文本自己 `编码.字节文本`。
+    """
+    import io as _io
+    if isinstance(内容, JishiBytes):
+        数据 = 内容.value
+    elif isinstance(内容, (bytes, bytearray)):
+        数据 = bytes(内容)
+    else:
+        raise RunValueError("「解压字节」要字节，得到的是文本")
+    try:
+        with _py_gzip.GzipFile(fileobj=_io.BytesIO(数据), mode="rb") as gz:
+            出 = gz.read()
+    except (OSError, EOFError) as e:
+        raise RunError(f"解压失败：{e}")
+    return JishiBytes(出)
 
 
 def 解压文件(gz路径) -> str:
