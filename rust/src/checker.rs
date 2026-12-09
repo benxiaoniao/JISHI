@@ -419,12 +419,186 @@ fn self_compare(prog: &Node) -> Vec<Issue> {
 // ---------------------------------------------------------------------------
 
 /// 对一棵已解析的 AST 跑全部检查，按位置排序返回。
+/// `模块.成员` 里那个成员不存在（M277 / 磐石 IDE 的 O-13）。
+///
+/// **以前根本不查**：`路径.目录名("D:/a/b")` 能让静态检查全绿
+/// （`{"ok": true, "issues": []}`），**跑到那一行才 E0302**。
+/// 内置模块的成员表**编译期就有**（`stdlib_sigs::模块函数们`），所以能提前报。
+///
+/// 🔴 **与 `oracle/jishi/checker.py::_未知模块成员` 逐条对齐** —— 两个实现
+/// 给出的 `issue` 必须一样（`test_m86_checker_rust` 在同批文件上比对）。
+///
+/// ⚠️ **三条克制**（宁可漏报，不可误报；误报会让用户关掉检查）：
+/// ① 只查标准库（`from python` / `本地包` 的成员表编译期不可靠）；
+/// ② 只查 `X.成员` 这一段（`a.b.c` 的中间那截类型编译期不知道）；
+/// ③ 模块名被重新绑定过就不查（`令 路径 = [1,2]` 之后 `路径.长度` 是列表方法）。
+fn unknown_module_member(prog: &Node) -> Vec<Issue> {
+    let 节点们 = walk_nodes(prog);
+
+    // ⚠️ **必须分两轮**：`walk_nodes` 是**栈序遍历**，顺序不保证「先父后子」。
+    //    一轮搞定的话，赋值可能先被看到 ⇒ 那时 `模块名` 还空 ⇒ `令 路径 = [1,2]`
+    //    之后会误报（Python 侧踩过同一个坑，见那边的注释）。
+    let mut 模块名: Vec<String> = Vec::new();
+    for node in &节点们 {
+        if node.kind != "Import" {
+            continue;
+        }
+        let flag = |k: &str| -> bool {
+            node.fields.iter().find(|(kk, _)| *kk == k)
+                .map(|(_, v)| matches!(v, J::Bool(true)))
+                .unwrap_or(false)
+        };
+        if flag("from_python") || flag("from_local") {
+            continue;
+        }
+        let name = node.fields.iter().find(|(k, _)| *k == "name")
+            .and_then(|(_, v)| str_at(v)).unwrap_or_default();
+        let alias = node.fields.iter().find(|(k, _)| *k == "alias")
+            .and_then(|(_, v)| str_at(v)).unwrap_or_default();
+        let 绑 = if alias.is_empty() { name } else { alias };
+        if !绑.is_empty() {
+            模块名.push(绑);
+        }
+    }
+    if 模块名.is_empty() {
+        return Vec::new();
+    }
+
+    let mut 被遮: Vec<String> = Vec::new();
+    for node in &节点们 {
+        if node.kind != "Assign" {
+            continue;
+        }
+        let Some(target) = node.fields.iter().find(|(k, _)| *k == "target")
+            .and_then(|(_, v)| as_node(v)) else { continue };
+        // 赋值目标可能是 `TargetList`（`令 甲, 乙 = …`）⇒ 用 `name_id` 拿名字前
+        // 先看看这东西本身是不是 Name；TargetList 交给下面的递归展开。
+        let mut 栈: Vec<&Node> = vec![target];
+        while let Some(t) = 栈.pop() {
+            if t.kind == "Name" {
+                if let Some(id) = name_id(t) {
+                    if 模块名.iter().any(|m| *m == id) {
+                        被遮.push(id);
+                    }
+                }
+            } else if t.kind == "TargetList" {
+                if let Some(J::List(items)) =
+                    t.fields.iter().find(|(k, _)| *k == "names").map(|(_, v)| v) {
+                    栈.extend(items.iter().filter_map(as_node));
+                }
+            }
+        }
+    }
+
+    // 🔴 **只查「被调用」的成员**（`模块.成员(...)`），不查「当值用」的（`模块.常量`）。
+    //
+    // 模块里除了函数还有**常量**（`数学.圆周率`），而成员表
+    // （`stdlib_sigs::模块函数们`）**只收函数**。第一版查了所有 `X.成员` ⇒
+    // 全语料立刻报了 2 处 `数学.圆周率` 假警报（Python 侧同样踩到）。
+    //
+    // ⚠️ 代价：`令 f = 模块.写错的名字`（不调用）查不出来 —— **有意的**，
+    //    「宁可漏报，不可误报」。
+    let mut 被调的: Vec<*const Node> = Vec::new();
+    for node in &节点们 {
+        if node.kind != "Call" {
+            continue;
+        }
+        if let Some(f) = node.fields.iter().find(|(k, _)| *k == "func")
+            .and_then(|(_, v)| as_node(v)) {
+            if f.kind == "Attr" {
+                被调的.push(f as *const Node);
+            }
+        }
+    }
+
+    let mut out: Vec<Issue> = Vec::new();
+    for node in &节点们 {
+        if node.kind != "Attr" {
+            continue;
+        }
+        if !被调的.iter().any(|p| *p == *node as *const Node) {
+            continue;
+        }
+        let Some(obj) = node.fields.iter().find(|(k, _)| *k == "obj")
+            .and_then(|(_, v)| as_node(v)) else { continue };
+        if obj.kind != "Name" {
+            continue;                       // ② 只看 `X.成员` 这一段
+        }
+        let Some(名) = name_id(obj) else { continue };
+        if !模块名.iter().any(|m| *m == 名) || 被遮.iter().any(|m| *m == 名) {
+            continue;
+        }
+        let Some(成员们) = crate::stdlib_sigs::模块函数们(&名) else { continue };
+        let Some(成员) = node.fields.iter().find(|(k, _)| *k == "attr")
+            .and_then(|(_, v)| str_at(v)) else { continue };
+        if 成员们.contains(&成员.as_str()) {
+            continue;
+        }
+        // 位置优先用 `attr_line`/`attr_col`（M246 起 Attr 自带，指到 `.` 后面那个词）
+        let 行 = node.fields.iter().find(|(k, _)| *k == "attr_line")
+            .map(|(_, v)| match v { J::Int(n) => *n as i64, _ => 0 })
+            .filter(|n| *n > 0)
+            .unwrap_or_else(|| node_line_col(node).0);
+        let 列 = node.fields.iter().find(|(k, _)| *k == "attr_col")
+            .map(|(_, v)| match v { J::Int(n) => *n as i64, _ => 0 })
+            .filter(|n| *n > 0)
+            .unwrap_or_else(|| node_line_col(node).1);
+        out.push(Issue {
+            code: "module.unknown_member".to_string(),
+            level: LEVEL_ERROR,
+            line: 行,
+            col: 列,
+            message: format!("模块「{名}」里没有「{成员}」"),
+            hint: 成员提示(&名, 成员们, &成员),
+            name: format!("{名}.{成员}"),
+        });
+    }
+    out
+}
+
+/// `模块.名字` 找不到时给一句**能照做**的话（M277，**逐字对齐**
+/// `oracle/jishi/runtime.py::_模块没有这个的提示`）。
+///
+/// 两种情况，顺序有意义：
+///
+/// 1. **这个名字其实是某个类型的方法**（`文本.去空白` / `容器.追加`）⇒ **点出来**。
+///    这是最坑的一类错：函数确实「存在」，只是不能这么调；
+/// 2. 真的没有 ⇒ 把模块里**有的**列出来（**前 20 个 + 总数**，排序）。
+///
+/// ⚠️ 这个函数的输出会被 `test_m86_checker_rust` **逐字比对** ——
+/// 差一个顿号都会红（M277 第一次就是这里不一致：Python 给了「是列表的方法」，
+/// Rust 只列了候选）。
+fn 成员提示(模块: &str, 成员们: &[&str], 查: &str) -> String {
+    // ① 是不是某个类型的方法？
+    for (类型, 方法们) in crate::langdata::METHODS {
+        if 方法们.contains(&查) {
+            return format!("「{查}」是{类型}的方法，不是模块函数 —— 要写在值后面：`你的{类型}.{查}(...)`");
+        }
+    }
+    // ② 列出来（排序、前 20、带总数 —— 与 Python 同一个口径）
+    let mut 全部: Vec<&str> = 成员们.iter().copied()
+        .filter(|x| !x.starts_with('_')).collect();
+    全部.sort_unstable();
+    if 全部.is_empty() {
+        return String::new();
+    }
+    let 头 = 全部.iter().take(20).copied().collect::<Vec<_>>().join("、");
+    let 尾 = if 全部.len() > 20 {
+        format!(" 等 {} 个", 全部.len())
+    } else {
+        String::new()
+    };
+    format!("模块「{模块}」里有：{头}{尾}")
+}
+
 pub fn check_program(prog: &Node, sym: &Symbols) -> Vec<Issue> {
     let mut issues: Vec<Issue> = Vec::new();
     issues.extend(undefined_names(prog, sym));
     issues.extend(shadow_builtin(prog, sym));
     issues.extend(unused_vars(prog));
     issues.extend(self_compare(prog));
+    // M277：模块成员拼错 —— 这条以前**根本不查**，所以静态检查对它是全绿
+    issues.extend(unknown_module_member(prog));
     issues.sort_by(|a, b| {
         (a.line, a.col, a.code.as_str()).cmp(&(b.line, b.col, b.code.as_str()))
     });

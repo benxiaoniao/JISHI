@@ -284,6 +284,31 @@ def _collect_stmt(st: A.Node, scope: _Scope,
         pass        # 三种都没有子语句/子表达式 —— 显式写出来，免得下次又漏
 
 
+#: 🔴 **M277**：`{模块: frozenset(成员名)}` —— 编译期查「未知成员」用。
+#:
+#: ⚠️ **进程内只算一次**：LSP / REPL / 判据会在一个进程里编译几百次，
+#: 每次重扫 56 个模块的源码会把「提前报错」的收益全吃掉。
+_成员表缓存: dict[str, frozenset] | None = None
+
+
+def _模块成员表() -> dict:
+    """内置模块的成员名集合（来自 `stdlib_sigs.json` / 现扫）。"""
+    global _成员表缓存
+    if _成员表缓存 is not None:
+        return _成员表缓存
+    from .ai import _stdlib_api
+    表 = {}
+    for 模块 in _stdlib_api():
+        名 = 模块.get("module")
+        if not 名:
+            continue
+        表[名] = frozenset(
+            f.get("name") for f in (模块.get("functions") or []) if f.get("name")
+        )
+    _成员表缓存 = 表
+    return 表
+
+
 def _collect_expr(e: A.Node, scope: _Scope, func_scopes: dict[int, _Scope]):
     if isinstance(e, A.Name):
         scope.used.add(e.id)
@@ -413,6 +438,12 @@ class _Emitter:
         #: Node/Rust 宿主不认识这条指令，给它们发就是「未知指令」。
         #: 关闭时照旧发 `GET_ATTR` + `CALL`，语义完全相同、只是慢一点。
         self.fuse_method_call = fuse_method_call
+        #: 🔴 **M277**：本文件里 `导入` 进来的**标准库模块名**。
+        #: 供 `_检查模块成员` 判断「这名字是模块」——只有是模块才查成员表。
+        self.模块名们: set[str] = set()
+        #: 导入之后**又被重新绑定**的模块名（`令 路径 = [1,2]`）——
+        #: 那种名字已经不是模块了，成员检查要放过（否则误报）。
+        self._被遮的模块: set[str] = set()
         self._const_cache: dict[tuple, int] = {}
         self._name_cache: dict[str, int] = {}
         self._tmp_seq = 0
@@ -519,6 +550,11 @@ class _Emitter:
         return self.emit(O.Op.LOAD_GLOBAL, node, self.name_idx(name))
 
     def store_name(self, name: str, node: A.Node) -> int:
+        # 🔴 **M277**：导入之后再绑同名 ⇒ 这名字不再是模块（见 `_检查模块成员` ③）。
+        #    ⚠️ `_c_import` 里是**先 store_name 再进 `模块名们`**，所以
+        #    导入自己那一次不会跑到这儿。
+        if name in getattr(self, "模块名们", ()):
+            self._被遮的模块.add(name)
         scope = self.scope
         # 🔴 **M231**：外层重新 `令` 了这个名字 ⇒ 它不再「只在循环体里有效」。
         # 例子：`遍历 条目 在 …` 之后又 `令 条目 = 空`，那之后的 `条目` 当然能读。
@@ -1031,6 +1067,49 @@ class _Emitter:
             src_start=getattr(st, "__src_start", 0) or 0,
         )
 
+    def _检查模块成员(self, e: "A.Attr"):
+        """编译期查「已知模块的未知成员」（M277 / O-13）。
+
+        `路径.目录名("…")`（`目录名` 不存在）以前能过静态检查、跑到那行才报。
+        内置模块的成员表**编译期就有**（`stdlib_sigs.json`），所以能提前报。
+
+        **三条克制的理由**：这是「宁可漏报不可误报」的场合。
+        误报会让用户把检查关掉，那比没有检查更糟。
+
+        ① **只查标准库**：`from python` 的模块要看装没装、`本地包` 要展开依赖链，
+           编译期都不可靠；
+        ② **只查 `X.成员` 这种一段的形态**：`a.b.c` 的中间那截是什么类型，
+           编译期不知道（`a.b` 可能是字典、也可能是类的实例）；
+        ③ **模块名被用户重新绑定过就不查**：`令 路径 = [1,2]` 之后 `路径.追加` 是列表方法。
+           判据是「这个名字在本作用域链上被 `bound` 了」——`导入` 自己也会 bound，
+           所以看的是**后来有没有再绑定**（用 `_导入过的` 记下导入那一刻的位置）。
+        """
+        obj = e.obj
+        if not isinstance(obj, A.Name):
+            return
+        名 = obj.id
+        if 名 not in self.模块名们:
+            return
+        # ③ 被重新绑定过 ⇒ 不是模块了
+        if 名 in self._被遮的模块:
+            return
+        表 = _模块成员表()
+        成员们 = 表.get(名)
+        if 成员们 is None:      # 表里没有这个模块（不该发生，保守放行）
+            return
+        if e.attr in 成员们:
+            return
+        # 报错：**和运行时同一句话**（用户看到的两处必须一致）
+        from .errors import SemanticFuncError
+        from .runtime import _模块没有这个的提示
+        raise SemanticFuncError(
+            f"模块「{名}」里没有「{e.attr}」",
+            line=getattr(e, "attr_line", None) or getattr(e, "line", 1),
+            col=getattr(e, "attr_col", None) or getattr(e, "col", 1),
+            filename=getattr(self.cmod, "filename", None),
+            hint=_模块没有这个的提示(名, 成员们, e.attr),
+        )
+
     def _c_import(self, st: A.Import):
         alias_i = -1
         if st.alias:
@@ -1038,7 +1117,14 @@ class _Emitter:
         # b 编码导入来源：0=标准库 1=python 2=本地包
         src = 1 if st.from_python else (2 if st.from_local else 0)
         self.emit(O.Op.IMPORT, st, self.name_idx(st.name), src, alias_i)
-        self.store_name(st.alias or st.name, st)
+        名 = st.alias or st.name
+        self.store_name(名, st)
+        # 🔴 **M277：记下「这个名字是模块」**，供 `A.Attr` 做成员检查。
+        #
+        # ⚠️ **只记标准库**（`src == 0`）：Python 模块 / 本地包的成员表在编译期
+        #    不可靠（`from python` 要看装了没、本地包要展开依赖链），查它们会误报。
+        if src == 0:
+            self.模块名们.add(名)
 
     # 尝试 / 捕获 / 最终（M5a）
     #
@@ -1235,6 +1321,18 @@ class _Emitter:
         elif isinstance(e, A.Call):
             self._c_call(e)
         elif isinstance(e, A.Attr):
+            # 🔴 **M277 / 磐石 IDE 的 O-13：编译期查「已知模块的未知成员」。**
+            #
+            # 以前 `路径.目录名("D:/a/b")`（`目录名` 不存在）能过静态检查
+            # （`{"ok": true, "issues": []}`），**跑到那一行才报 E0302**。
+            # 而内置模块的成员表**编译期就有**（`stdlib_sigs.json`）——
+            # 模块成员拼错是最常见的手滑，反馈延迟不该是「跑到那行」。
+            #
+            # 三条克制（宁可漏报，不可误报 —— 误报会让用户关掉检查）：
+            #   ① **只查标准库模块**（`from python` / `本地包` 的成员表编译期不可靠）；
+            #   ② **只查「名字直接是模块」**的形态（`X.成员`），不查 `a.b.c` 那种链；
+            #   ③ **模块名被用户重新绑定时不查**（`令 路径 = [1,2]` 之后 `路径.追加` 是列表方法）。
+            self._检查模块成员(e)
             self.compile_expr(e.obj)
             self.emit(O.Op.GET_ATTR, e, self.name_idx(e.attr))
         elif isinstance(e, A.Slice):

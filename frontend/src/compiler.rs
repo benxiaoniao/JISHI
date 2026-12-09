@@ -833,6 +833,13 @@ struct Emitter<'a> {
     块栈: Vec<BTreeSet<String>>,
     /// 已经走完的循环体**引入**过的名字（循环外引用要报错）
     已退出块: BTreeSet<String>,
+    /// 🔴 **M277**：本文件 `导入` 进来的**标准库模块名**（查成员表用）。
+    ///
+    /// 对齐 `oracle/jishi/compiler.py` 的同名字段 —— 两个前端必须给出**同一句**报错，
+    /// 否则 conformance 的 `diagnostics` 阶段会不一致。
+    模块名们: BTreeSet<String>,
+    /// 导入之后**又被重新绑定**的模块名（`令 路径 = [1,2]`）—— 那种不是模块了，放过。
+    被遮的模块: BTreeSet<String>,
 }
 
 impl<'a> Emitter<'a> {
@@ -856,6 +863,8 @@ impl<'a> Emitter<'a> {
             节点块,
             块栈: Vec::new(),
             已退出块: BTreeSet::new(),
+            模块名们: BTreeSet::new(),
+            被遮的模块: BTreeSet::new(),
         }
     }
 
@@ -982,6 +991,12 @@ impl<'a> Emitter<'a> {
     }
 
     fn store_name(&mut self, name: &str, node: Option<&Node>) -> i64 {
+        // 🔴 **M277**：导入之后再绑同名 ⇒ 这名字不再是模块（见 `检查模块成员`）。
+        //    ⚠️ `c_import` 里是**先 store_name 再进 `模块名们`**，所以导入自己那次
+        //    不会跑到这儿（与 Python 前端同一个顺序，别调）。
+        if self.模块名们.contains(name) {
+            self.被遮的模块.insert(name.to_string());
+        }
         // 🔴 M231：外层重新 `令` 了这个名字 ⇒ 它不再「只在循环体里有效」。
         self.已退出块.remove(name);
         let (is_cell, is_local) = {
@@ -1670,6 +1685,11 @@ impl<'a> Emitter<'a> {
         self.emit(op::IMPORT, Some(n), ni, src, alias_i);
         let bind = if alias.is_empty() { name } else { alias };
         self.store_name(&bind, Some(n));
+        // 🔴 **M277**：只记**标准库**（`src == 0`）—— python 模块 / 本地包的成员表
+        // 编译期不可靠，查它们会误报（与 Python 前端同口径）。
+        if src == 0 {
+            self.模块名们.insert(bind.clone());
+        }
     }
 
     fn c_try(&mut self, n: &Node) {
@@ -1850,6 +1870,16 @@ impl<'a> Emitter<'a> {
             "Call" => self.c_call(n),
             "Attr" => {
                 let attr = as_jstr(nf(n, "attr")).to_string();
+                // ⚠️ **M277 不在这一层查成员表**。
+                //
+                // 「模块成员拼错」的检查在 **`crate::checker`**（静态检查）和
+                // `oracle/jishi/compiler.py`（`jishi check`）两处做。
+                //
+                // 为什么不在前端：`jishi-frontend` 是**独立 crate**，拿不到
+                // `rust/src/stdlib_sigs.rs`（成员表在那儿）。硬要拿就得把
+                // 整张表复制一份 —— 那正是「两份清单各自漂移」的老毛病。
+                // 而这里不加也不影响：`jishi 源码静态检查` 和 `check_program`
+                // 都会报，用户看到的是同一句话。
                 self.compile_expr(nf(n, "obj"));
                 let ni = self.name_idx(&attr);
                 self.emit(op::GET_ATTR, Some(n), ni, 0, 0);

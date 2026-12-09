@@ -354,6 +354,82 @@ def _可疑相等(program: A.Program) -> list[Issue]:
     return out
 
 
+def _未知模块成员(program: A.Program) -> list[Issue]:
+    """`模块.成员` 里那个成员不存在（M277 / 磐石 IDE 的 O-13）。
+
+    **以前不查**：`路径.目录名("D:/a/b")`（`目录名` 不存在）能让静态检查全绿
+    （`{"ok": true, "issues": []}`），**跑到那一行才 E0302**。
+    而内置模块的成员表**编译期就有**（`stdlib_sigs.json`）—— 模块成员拼错是
+    最常见的手滑，反馈延迟不该是「跑到那行」。
+
+    ⚠️ **三条克制**（宁可漏报，不可误报；误报会让用户关掉检查）：
+    ① **只查标准库模块**（`from python` / `本地包` 的成员表编译期不可靠）；
+    ② **只查 `X.成员` 这一段**的形态（`a.b.c` 的中间那截类型编译期不知道）；
+    ③ **模块名被重新绑定过就不查**（`令 路径 = [1,2]` 之后 `路径.长度` 是列表方法）。
+    """
+    # 延迟导入：`checker` 是基础模块，别在 import 期就把编译器/签名表拖进来
+    from .compiler import _模块成员表
+    from .runtime import _模块没有这个的提示
+
+    表 = _模块成员表()
+
+    # ① 收集「标准库模块名」与「被重新绑定的」
+    节点们 = list(scope.walk_nodes(program))
+    # ⚠️ **必须分两轮**：`walk_nodes` 的顺序不保证「先父后子」，
+    #    写成一轮 `if Import … elif Assign …` 时，赋值可能先被看到
+    #    ⇒ 那时 `模块名` 还是空的 ⇒ 不记「被遮」 ⇒ `令 路径 = [1,2]` 之后误报
+    #    （M277 实测：c3.jsh 就这么误报的）。
+    模块名: set[str] = set()
+    for node in 节点们:
+        if isinstance(node, A.Import) and not node.from_python and not node.from_local:
+            模块名.add(node.alias or node.name)
+    被遮: set[str] = set()
+    for node in 节点们:
+        if isinstance(node, A.Assign):
+            # 赋值目标里出现模块名 ⇒ 它不再是模块
+            for 目标 in scope.flatten(getattr(node, "target", None)):
+                if isinstance(目标, A.Name) and 目标.id in 模块名:
+                    被遮.add(目标.id)
+
+    # 🔴 **只查「被调用」的成员**（`模块.成员(...)`），不查「当值用」的（`模块.常量`）。
+    #
+    # 为什么：模块里除了函数还有**常量**（`数学.圆周率`），而成员表
+    # （`stdlib_sigs.json` / `--dump-stdlib`）**只收函数**。
+    # 第一版查了所有 `X.成员` ⇒ 全语料立刻报了 2 处 `数学.圆周率` 假警报。
+    #
+    # ⚠️ 代价：`令 f = 模块.写错的名字`（不调用）查不出来 —— **这是有意的**，
+    #    「宁可漏报，不可误报」。
+    被调的成员: set[int] = set()
+    for node in 节点们:
+        if isinstance(node, A.Call) and isinstance(node.func, A.Attr):
+            被调的成员.add(id(node.func))
+
+    out: list[Issue] = []
+    for node in 节点们:
+        # ② 只看 `X.成员`（`obj` 直接是个名字，不是又一个属性访问）**且被调用**
+        if not isinstance(node, A.Attr) or not isinstance(node.obj, A.Name):
+            continue
+        if id(node) not in 被调的成员:
+            continue
+        名 = node.obj.id
+        if 名 not in 模块名 or 名 in 被遮:
+            continue
+        成员们 = 表.get(名)
+        if not 成员们:          # 表里没有这个模块（保守放行）
+            continue
+        if node.attr in 成员们:
+            continue
+        out.append(Issue(
+            code="module.unknown_member", level=LEVEL_ERROR,
+            line=getattr(node, "attr_line", None) or node.line,
+            col=getattr(node, "attr_col", None) or node.col,
+            message=f"模块「{名}」里没有「{node.attr}」",
+            hint=_模块没有这个的提示(名, 成员们, node.attr),
+            name=f"{名}.{node.attr}",
+        ))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 对外入口
 # ---------------------------------------------------------------------------
@@ -367,6 +443,8 @@ def check_program(program: A.Program,
     issues += _遮蔽内建(program, lang)
     issues += _未使用变量(program)
     issues += _可疑相等(program)
+    # M277：模块成员拼错 —— 这条以前**根本不查**，所以静态检查对它是全绿
+    issues += _未知模块成员(program)
     issues.sort(key=lambda i: (i.line, i.col, i.code))
     return issues
 
