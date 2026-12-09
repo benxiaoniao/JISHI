@@ -642,16 +642,59 @@ pub fn 等(
         }
     }
 
+    // 🔴 **M275：最后一个窗口关掉后，先别急着 `Exit`。**
+    //
+    // 症状：程序退出时 stderr 多一行
+    //   `[ERROR:ui\gfx\win\window_impl.cc:172] Failed to unregister class
+    //    Chrome_WidgetWin_0. Error = 1411`
+    // 1411 是 `ERROR_CLASS_DOES_NOT_EXIST` —— **WebView2 想注销自己的窗口类，
+    // 但那个类已经没了**。
+    //
+    // 原因：WebView2 的 `Close()` 是**异步**的（wry 的 `Drop` 只是发起关闭），
+    // 真正收尾要靠**消息循环继续转**。而 `ControlFlow::Exit` 让 `run_return`
+    // 立刻返回、循环停住 ⇒ WebView2 的清理只能拖到进程退出时做，
+    // 那时 Chromium 的类注册表已经失效 ⇒ 注销失败、打这一行。
+    //
+    // ⇒ 关掉最后一个窗口后**再转一小会儿**（最多 150 ms）把消息派发掉，
+    // 让 WebView2 把收尾做完，然后才 `Exit`。
+    // ⚠️ 用户感觉不到：这 150 ms 是**上限**，WebView2 收完就不再等。
+    let mut 收尾期限: Option<std::time::Instant> = None;
+
     循环.run_return(|事件, _, 控制| {
-        *控制 = ControlFlow::Wait;
+        // 收尾期间用 `Poll` 让循环快速转（`MainEventsCleared` 才会不断来），
+        // 平时还是 `Wait`（不空转、不烧 CPU）。
+        *控制 = if 收尾期限.is_some() {
+            ControlFlow::Poll
+        } else {
+            ControlFlow::Wait
+        };
         match 事件 {
+            // 收尾窗口：到了期限就真退。这一支**必须**在 `Poll` 下才会频繁触发。
+            Event::MainEventsCleared => {
+                if let Some(期限) = 收尾期限 {
+                    // 保险：收尾这 150ms 里如果**又有窗口开了**（页面的 IPC 处理器
+                    // 回调宿主代码、宿主代码又 `窗口.打开` 一个），就不能退 ——
+                    // 「所有窗口关掉才退出」这条契约不能被收尾机制带偏。
+                    if 有窗口() {
+                        调试("收尾期间又开了窗口，取消退出");
+                        收尾期限 = None;
+                    } else if std::time::Instant::now() >= 期限 {
+                        调试("收尾窗口到了，退出消息循环");
+                        *控制 = ControlFlow::Exit;
+                    }
+                }
+            }
             Event::UserEvent(事件::关窗(窗号, 强制)) => {
                 let 号 = 解析号(窗号);
                 // M221：关窗请求也要过「关到托盘 / 询问关闭」这道闸 ——
                 // 页面的 `窗口.关闭()` 和点 × 是同一个意思。
                 if 尝试关(号, 强制) {
                     if !有窗口() {
-                        *控制 = ControlFlow::Exit;
+                        // M275：不是立刻 Exit —— 留 150ms 给 WebView2 收尾
+                        // （见 `收尾期限` 那段注释）。
+                        收尾期限 = Some(
+                            std::time::Instant::now() + std::time::Duration::from_millis(150),
+                        );
                     }
                 }
             }
@@ -703,7 +746,10 @@ pub fn 等(
                 if let Some(窗号) = 号由tao(window_id) {
                     // 点 × 永远走完整闸门（关到托盘 / 询问关闭）。
                     if 尝试关(窗号, false) && !有窗口() {
-                        *控制 = ControlFlow::Exit;
+                        // M275：同上，留 150ms 给 WebView2 收尾。
+                        收尾期限 = Some(
+                            std::time::Instant::now() + std::time::Duration::from_millis(150),
+                        );
                     }
                 }
             }

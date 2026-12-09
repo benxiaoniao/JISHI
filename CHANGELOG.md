@@ -1,5 +1,60 @@
 ## [未发布]
 
+### M275 · 窗口收尾：退出时不再刷 `Failed to unregister class … Error = 1411`
+
+**症状**：原生窗口**正常**退出时，stderr 多一行
+
+```
+[ERROR:ui\gfx\win\window_impl.cc:172]
+Failed to unregister class Chrome_WidgetWin_0. Error = 1411
+```
+
+`1411` = `ERROR_CLASS_DOES_NOT_EXIST` —— WebView2 要注销自己的窗口类，**但类已经没了**。
+
+### 根因：`Exit` 停掉了消息循环，WebView2 的收尾没处可跑
+
+`wry` 的 `WebView` drop 只**发起**关闭（Windows 上调 `ICoreWebView2Controller::Close()`，
+**异步**）。真正收尾要靠**消息循环继续转**。
+
+而我们的退出是这么写的：
+
+```rust
+if 尝试关(窗号, 强制) && !有窗口() {
+    *控制 = ControlFlow::Exit;      // ← 循环当场停
+}
+```
+
+`run_return` 立刻返回、循环停住 ⇒ WebView2 的清理拖到**进程退出**时做 ——
+那时 Chromium 的类注册表已经失效 ⇒ 注销失败。
+
+⚠️ **不是「我们忘了 `UnregisterClass`」**：那个类我们**从来没注册过**
+（`native_window.rs` 里的 `RegisterClassW` 是给通知窗用的）。
+`Chrome_WidgetWin_*` 是 WebView2 内部的。
+
+### 修法：关掉最后一个窗口后，再转 150ms
+
+`ControlFlow::Poll` 把循环转起来，让 WebView2 把收尾消息派发掉，然后才 `Exit`。
+
+三条保险：
+
+1. **只在最后一个窗口**关掉时启动收尾（还有窗口就照常转）；
+2. 收尾期间**又开了窗口** ⇒ **取消退出**（「所有窗口关掉才退」这条契约不能被收尾机制带偏）；
+3. 150 ms 是**上限**，不是固定等待 —— WebView2 收完就不再等。
+
+判据 `tests/test_m275_window_teardown.py` **6 条**，其中最关键的一条是
+「`ControlFlow::Exit` 全文件只准出现 1 次，且必须在 `MainEventsCleared` 那一支」——
+谁把「关窗当场退」加回来，它立刻红。
+
+### ⚠️ 这一条**没在本地验证**
+
+真开原生窗口要桌面 + WebView2。这台机器上 `test_原生窗口能开能自动关`
+**180 秒超时**（WebView2 起不来）；CI 上 `JISHI_NO_GUI=1` 跳过。
+
+⇒ 判据只能钉**结构**。**行为要人工验一次**：
+开一个原生窗口、让它自己关掉、看 stderr 里还有没有那行 ERROR。
+
+**跳过不等于验过** —— 这条明确记在这里。
+
 ### M274 · 内置数据库升 0.7.0（落后 6 个版本 ⇒ 追平）（2026-12-09）
 
 0.3.9 的决策是「不合并，只搬 bug 修复」，于是内置停在 `基石数据库` 的 **0.1.0**，
