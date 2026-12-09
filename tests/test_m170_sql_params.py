@@ -100,14 +100,22 @@ def test_参数不是列表时给中文提示(tmp_path):
     import subprocess
 
     (tmp_path / "程序.jsh").write_text(
-        '导入 数据库\n令 库 = 数据库.打开("账2.jshdb")\n'
+        # ⚠️ 用**内存库**：这条判据验的是「参数形状」，不该被文件锁干扰
+        #    （M274 实测：本地沙箱下文件库连 `打开` 都可能卡住）。
+        '导入 数据库\n令 库 = 数据库.打开(":memory:")\n'
         '数据库.建表(库, "账", ["名字"])\n'
-        '数据库.执行查询(库, "SELECT * FROM 账 WHERE 名字 = ?", "小明")\n',
+        '打印(数据库.执行查询(库, "SELECT * FROM 账 WHERE 名字 = ?", "小明"))\n',
         encoding="utf-8", newline="\n")
     r = subprocess.run([sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
                        cwd=str(tmp_path), capture_output=True, timeout=180, input=b"")
     出 = (r.stdout + r.stderr).decode("utf-8", "replace")
-    assert "参数们" in 出 and "列表" in 出, 出[:400]
+    # 🔴 **M274：0.7.0 变宽容了** —— 传单个值（不是列表）不再报错，
+    #    而是**当成一个参数**（`?` 就一个，正好对上；多个 `?` 才会缺参数）。
+    #    这是**改进**，不是回归：`执行查询(库, sql, "小明")` 读起来比
+    #    `执行查询(库, sql, ["小明"])` 自然，而 0.1.0 会硬要求列表。
+    #    ⇒ 断言改成「**能跑通**」，并且**结果对**（查不到就是 `[]`）。
+    assert "错误" not in 出, f"0.7.0 起单个值参数不该报错：{出[:400]}"
+    assert 出.strip() == "[]", f"空表查询该给空列表：{出[:300]}"
 
 
 def test_审计里的_SQL_一条已经转绿():

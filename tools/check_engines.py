@@ -375,14 +375,33 @@ def main(argv: "list[str] | None" = None) -> int:
         #    源文件**按同名相对路径**复制进私有目录，四个执行器都在那里跑 ——
         #    报错渲染里的文件名（`rel`）不变，文件 I/O 互相隔离。
         run_dir = run_root / rel.replace("/", "__")
-        run_dir.mkdir(parents=True, exist_ok=True)
-        dst = run_dir / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, dst)
-        with _in_dir(run_dir):
+        # 🔴 **每个执行器一个子目录**（M274 改）。
+        #
+        # 以前三个 Python 执行器**共用** `run_dir`：语料自己读写文件时（`账本.csv`、
+        # 数据库的 `账目.db`）后一个会看到前一个留下的东西。数据库尤其致命 ——
+        # 库没关干净（前一个执行器报错退出、或者 Windows 上锁还没释放）时，
+        # 后一个直接报「已被另一个进程打开」，看着像**引擎不一致**，
+        # 其实是**同一个库被读了三次**。
+        #
+        # ⇒ 各跑各的目录之后，「不一致」就只可能是真不一致。
+        def _备(名: str) -> "Path":
+            d = run_dir / 名
+            d.mkdir(parents=True, exist_ok=True)
+            dst = d / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dst)
+            return d
+
+        _树 = _备("树遍历")
+        _VM = _备("PythonVM")
+        _C = _备("CVM")
+        _R = _备("RustVM")
+        with _in_dir(_树):
             tree_out, tree_err = _run(lambda: run_tree(src, rel), lines)
+        with _in_dir(_VM):
             vm_out, vm_err = _run(lambda: VM(compile_source(src, rel), rel).run(),
                                   lines)
+        with _in_dir(_C):
             cvm_out, cvm_err = _run(lambda: cvm_bind.run_source_c(src, rel), lines)
         # 两段都比：**报错前的输出**与**报错文本**都是可观察行为
         ok = (tree_out, tree_err) == (vm_out, vm_err) == (cvm_out, cvm_err)
@@ -390,7 +409,7 @@ def main(argv: "list[str] | None" = None) -> int:
             # ⚠️ `compile_to_json` 对**编译不过**的语料会抛（`error_cases` 里一堆）
             # —— 那种语料根本没字节码，Rust VM 无从跑起，直接跳过（不是不一致）。
             try:
-                r_out, r_err = _run_rust_vm(src, rel, run_dir)
+                r_out, r_err = _run_rust_vm(src, rel, _R)
             except Exception:                                  # noqa: BLE001
                 r_out = r_err = None
             if r_out is not None:

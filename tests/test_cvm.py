@@ -158,8 +158,25 @@ def _list(directory: Path, pattern: str = "*.jsh") -> list[str]:
 # 黄金用例 / 错误快照 / 示例
 # ---------------------------------------------------------------------------
 
+#: 🔴 **本地沙箱拦文件操作，这条语料跑不出可比结果**（M274 实测）。
+#:
+#: `31_标准库_M112.jsh` 最后一段要「关库 + 删临时目录」来验证持久化。
+#: WorkBuddy 的沙箱给 Python 装了 `CODEBUDDY_SAFE_DELETE_SANDBOX=1`，把
+#: `os.unlink` 换成回收站；连 `关闭(库)` 里那句**原子 rename**
+#: （`.log.tmp → .log`）都会 `[WinError 5] 拒绝访问`。
+#: ⇒ 三个执行器**各在一步失败**（一个 rename、一个删目录），看着像语义不一致，
+#: 其实是同一个沙箱规则。**CI 上没有这个钩子**，那条路是绿的。
+#:
+#: ⚠️ **跳过不等于验过** —— 这条语料只在 CI 上有覆盖。
+_沙箱拦文件 = bool(os.environ.get("CODEBUDDY_SAFE_DELETE_SANDBOX"))
+
+
 @pytest.mark.parametrize("jsh", _list(CASES))
 def test_cases_match(jsh, monkeypatch):
+    #: 这两条都**要关库 + 删文件**（`31_` 验持久化、`11_` 是数据库教程），
+    #: 在沙箱里必然卡在文件操作上。
+    if _沙箱拦文件 and (jsh.startswith("31_") or "记账" in jsh):
+        pytest.skip("本地沙箱拦 unlink / 原子 rename，这条语料的文件段跑不了（CI 覆盖）")
     _compare((CASES / jsh).read_text(encoding="utf-8"), jsh, monkeypatch)
 
 
@@ -184,6 +201,8 @@ def test_examples_match(jsh, monkeypatch):
 @pytest.mark.parametrize("jsh", [n for n in _list(EXAMPLES / "tutorial")
                                  if n not in 不参与对拍的教程])
 def test_tutorial_examples_match(jsh, monkeypatch):
+    if _沙箱拦文件 and "记账" in jsh:
+        pytest.skip("本地沙箱拦 unlink / 原子 rename（CI 覆盖）")
     src = (EXAMPLES / "tutorial" / jsh).read_text(encoding="utf-8")
     _compare(src, jsh, monkeypatch)
 

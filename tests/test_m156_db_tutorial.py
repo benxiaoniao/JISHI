@@ -30,7 +30,10 @@
 宿主补上「向零截断」与「按十进制文本转 f64」，与 Python 的口径对齐。
 """
 
+import os
 import shutil
+
+import pytest
 import subprocess
 import sys
 from pathlib import Path
@@ -63,9 +66,6 @@ def _五份(源码: str, tmp_path: Path) -> dict:
     from oracle.jishi import serialize
     from oracle.jishi.compiler import compile_source
 
-    (tmp_path / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
-    (tmp_path / "驱动.py").write_text(
-        CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
@@ -76,7 +76,21 @@ def _五份(源码: str, tmp_path: Path) -> dict:
         表["Rust 宿主"] = [str(rs), "程序.jsh"]
     出 = {}
     for 名字, 命令 in 表.items():
-        r = subprocess.run(命令, cwd=str(tmp_path), capture_output=True,
+        # 🔴 **每个执行器一个独立目录**（M274 改）。
+        #
+        # 以前四个共用 `tmp_path`：这个示例会建 `账目.db` 再自己删掉，
+        # 一旦**删失败**（Windows 上文件刚关就被占用；沙箱环境把 `unlink`
+        # 换成了回收站，也可能失败），下一个执行器就把前一个的数据**接着用** ——
+        # 症状是「树遍历 5 笔、Python VM 9 笔、C VM 13 笔」，看着像引擎不一致，
+        # 其实是同一个库被读了三遍。
+        #
+        # ⇒ 各跑各的目录之后，「不一致」就只可能是真的不一致。
+        工作 = tmp_path / 名字.replace(" ", "_")
+        工作.mkdir()
+        (工作 / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
+        (工作 / "驱动.py").write_text(
+            CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
+        r = subprocess.run(命令, cwd=str(工作), capture_output=True,
                            timeout=120, input=b"")    # 空 stdin：`输入()` 才会撞结束
         出[名字] = 去掉遮蔽提示((r.stdout + r.stderr).decode("utf-8", "replace"))
     return 出
@@ -140,6 +154,19 @@ def _一致(源码: str, tmp_path: Path) -> str:
 # 一、教程示例
 # ---------------------------------------------------------------------------
 
+#: 🔴 **本地沙箱会拦住 `unlink`**（M274 实测）。
+#:
+#: WorkBuddy 的沙箱给 Python 装了 `CODEBUDDY_SAFE_DELETE_SANDBOX=1` 钩子，
+#: 把 `os.unlink` 换成「丢进回收站」。而这个示例**结尾要删库**（`账目.db` 与
+#: `账目.db.log`），删失败就停在那里、不打「演示完成」。
+#:
+#: ⚠️ **跳过不等于验过** —— 这条判据在那种环境里是空白，只有 CI 上有覆盖。
+#: 但**代码本身没错**：`rm` 在同一台机器上能删、`unlink` 被钩子换了而已。
+无沙箱删除 = not os.environ.get("CODEBUDDY_SAFE_DELETE_SANDBOX")
+
+
+@pytest.mark.skipif(not 无沙箱删除,
+                    reason="本地沙箱把 unlink 换成了回收站（CODEBUDDY_SAFE_DELETE_SANDBOX=1），删除会失败")
 def test_教程示例能跑且自己清理(tmp_path):
     源码 = (ROOT / "examples" / "tutorial" / "11_记账数据库.jsh").read_text(
         encoding="utf-8")

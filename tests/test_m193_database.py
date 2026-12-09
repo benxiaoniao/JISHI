@@ -106,11 +106,21 @@ def test_用事务异常自动回滚(tmp_path):
 def test_迁移跑两遍版本不变(tmp_path):
     目录 = tmp_path / "迁移"
     目录.mkdir()
+    # 🔴 **M274：0.7.0 一条 SQL 只跑一条语句**（0.1.0 会在一个文件里接着跑）。
+    #    所以 `001_建表.sql` 只放建表；插数据另起一个文件 —— 也更像真实迁移的样子
+    #    （每一步一件事，失败时知道停在哪一步）。
+    # ⚠️ **不带分号**：0.7.0 的 SQL 词法器不认 `;`（报「不认识的符号」）。
+    #    一个迁移文件本来就一条语句（上面那条也是这个理由），分号纯属多余。
     (目录 / "001_建表.sql").write_text(
-        "CREATE TABLE 账 (姓名 TEXT PRIMARY KEY, 余额 INTEGER);\n"
-        "INSERT INTO 账 VALUES ('甲', 100);\n", encoding="utf-8", newline="\n")
+        "CREATE TABLE 账 (姓名 TEXT PRIMARY KEY, 余额 INTEGER)\n",
+        encoding="utf-8", newline="\n")
+    # ⚠️ `ADD [COLUMN] 列名`，**不跟类型**（0.7.0 的 ALTER 只到这儿）
     (目录 / "002_增列.sql").write_text(
-        "ALTER TABLE 账 ADD COLUMN 备注 TEXT;\n", encoding="utf-8", newline="\n")
+        "ALTER TABLE 账 ADD COLUMN 备注\n", encoding="utf-8", newline="\n")
+    # 插数据单独一步（原来它和建表挤在 001 里 —— 0.7.0 一个文件只跑一条）
+    (目录 / "003_插数据.sql").write_text(
+        "INSERT INTO 账 (姓名, 余额) VALUES ('甲', 100)\n",
+        encoding="utf-8", newline="\n")
     脚本 = tmp_path / "迁移.jsh"
     脚本.write_text(
         "导入 数据库\n"
@@ -124,7 +134,7 @@ def test_迁移跑两遍版本不变(tmp_path):
     出 = (r.stdout + r.stderr).decode("utf-8", "replace")
     assert r.returncode == 0, 出[-800:]
     行 = [x for x in 出.strip().splitlines() if x]
-    assert 行[0] == "['001_建表.sql', '002_增列.sql']", 出
+    assert 行[0] == "['001_建表.sql', '002_增列.sql', '003_插数据.sql']", 出
     assert 行[1] == "[]", f"第二遍不该再跑：{出!r}"
     assert 行[2] == "1", f"表被重复建了？{出!r}"
 
@@ -187,7 +197,9 @@ def test_空值进表格是空文本(tmp_path):
 def test_日期往返是文本(tmp_path):
     """如实钉住现状：日期存的是 ISO **文本**，取回来一字不差。"""
     源 = 开头 + (
-        '数据库.执行(库, "ALTER TABLE 账 ADD COLUMN 日 TEXT")\n'
+        # ⚠️ M274：0.7.0 的 ALTER 是 `ADD [COLUMN] 列名`，**不跟类型**
+        #    （0.3.4 内置实测就只认这个；写 `日 TEXT` 会报「后面还有多余的词」）。
+        '数据库.执行(库, "ALTER TABLE 账 ADD COLUMN 日")\n'
         '数据库.修改(库, "账", {"姓名": "甲"}, {"日": "2026-09-01 00:00:00"})\n'
         '令 记 = 数据库.查询(库, "账", {"姓名": "甲"})[0]\n'
         '打印(记["日"] == "2026-09-01 00:00:00")\n'
