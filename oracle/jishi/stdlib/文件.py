@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os as _py_os
+import time as _py_time
 import shutil as _py_shutil
 import tempfile as _py_tempfile
 from pathlib import Path as _py_Path, PurePosixPath as _py_PurePosixPath
@@ -242,7 +243,30 @@ def 原子写(路径, 内容: str) -> None:
     try:
         with _py_os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(值)
-        _py_os.replace(临时, str(p))
+        # 🔴 **`os.replace` 在 Windows 上会偶发 `[WinError 5] Access is denied`**
+        #    （M274 实测：`关闭(库)` 里把日志临时文件 rename 成 `.log` 时踩到，
+        #    CI 的 windows-latest 上一样）。
+        #
+        #    原因是**另一个句柄还没释放完**（Windows 删/改名要等所有句柄关掉，
+        #    而 POSIX 不要求）。典型场景：刚刚 `.关闭()` 过这个文件，
+        #    或者杀毒/索引服务正短暂持有它。
+        #
+        #    ⇒ **退避重试几次**（10/20/40ms，总共不到 0.1 秒）。这是
+        #    「等对方松手」，不是「掩盖错误」：真没权限时重试完照样抛。
+        #    ⚠️ 只对 `PermissionError`（WinError 5/32）重试 —— 别的 OSError
+        #    （路径不存在、磁盘满）重试也没用，直接抛。
+        上次 = None
+        for 等 in (0.0, 0.02, 0.05, 0.1, 0.2, 0.3):
+            if 等:
+                _py_time.sleep(等)
+            try:
+                _py_os.replace(临时, str(p))
+                上次 = None
+                break
+            except PermissionError as e:
+                上次 = e
+        if 上次 is not None:
+            raise 上次
     except OSError as e:
         try:
             _py_os.unlink(临时)

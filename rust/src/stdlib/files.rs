@@ -299,8 +299,45 @@ pub(crate) fn module() -> HashMap<String, Val> {
             let 临时 = dir.join(format!("{本名}.{}.tmp", super::path::唯一名()));
             fs::write(&临时, as_text(&args[1]).as_bytes())
                 .map_err(|e| err("文件错误", format!("写「{p}」失败：{e}")))?;
+            // 🔴 **Windows 上 `fs::rename` 不能覆盖已存在的文件**（POSIX 可以）。
+            //    以前这里直接 `rename` ⇒ 「原子写一个已存在的文件」在 Windows 上
+            //    **必失败**（`[WinError 5]`）。数据库 `关闭` 时要把日志临时文件
+            //    rename 成 `.log`，而 `.log` 早就存在 —— 于是 Windows 上关库必崩。
+            //    （Python 侧用的是 `os.replace`，它能覆盖，所以两边行为不一致。）
+            //
+            // ⇒ 先试 `rename`（POSIX 一步到位）；失败且目标已存在时，
+            //    **先删目标再 rename**。删+rename 之间不是原子的（进程崩会丢那个文件），
+            //    但这是 Windows 的固有限制 —— 而且"临时文件还在"比"半个文件"安全得多。
             match fs::rename(&临时, &p) {
                 Ok(()) => Ok(Val::None_),
+                Err(_) if path.exists() => {
+                    // 再试几次：目标可能刚被别的句柄释放（Windows 有延迟）
+                    let mut 上次 = None;
+                    for i in 0..6u32 {
+                        if i > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(20 * (1 << i.min(4))));
+                        }
+                        match fs::remove_file(&p) {
+                            Ok(()) => {}
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(e) => {
+                                上次 = Some(e);
+                                continue;
+                            }
+                        }
+                        match fs::rename(&临时, &p) {
+                            Ok(()) => return Ok(Val::None_),
+                            Err(e) => 上次 = Some(e),
+                        }
+                    }
+                    let _ = fs::remove_file(&临时);
+                    Err(err(
+                        "文件错误",
+                        format!("写「{p}」失败：{}", 上次
+                            .map(|e| e.to_string())
+                            .unwrap_or_else(|| "重试 4 次仍未成功".to_string())),
+                    ))
+                }
                 Err(e) => {
                     let _ = fs::remove_file(&临时); // 出错清掉临时文件
                     Err(err("文件错误", format!("写「{p}」失败：{e}")))
