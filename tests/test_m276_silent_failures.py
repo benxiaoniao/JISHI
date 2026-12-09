@@ -270,3 +270,110 @@ def test_没窗口时调用页面给出可操作的错(tmp_path):
     assert "窗口" in 出 and "句柄" in 出, (
         f"报错消息没指出「窗口句柄」这个具体原因，用户没法照着查：{出[:400]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# ③ O-18：`网络.获取` 抓二进制会静默损坏
+# ---------------------------------------------------------------------------
+
+def test_获取二进制要报错并指路(tmp_path):
+    """🔴 **M276 / IDE 的 O-18**：抓二进制**不能**静默给一段坏文本。
+
+    实测（修之前）：`网络.获取("…/bytes/32")` 返回**文本**、`长度` 是 **30** ——
+    32 个字节里有 2 个不是合法 UTF-8，被 `errors="replace"` 换掉了。
+    用户写 `文件.写文本(落, 网络.获取(址))` 得到的**不是原包**，
+    **而且不报错**，直到解压/校验才炸。
+
+    ⚠️ **本地起服务**，不依赖外网（CI 上外网可能不通，判据不能靠它）。
+    """
+    import http.server
+    import threading
+
+    #: 一段**确定不是合法 UTF-8** 的字节（含 NUL 和孤立的 0xFF）
+    二进制 = bytes([0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF, 0xFE, 0x00, 0x01, 0x02])
+
+    class 手(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):                      # noqa: N802
+            self.send_response(200)
+            # 故意标成 octet-stream（真实 CDN 就是这样）
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(二进制)))
+            self.end_headers()
+            self.wfile.write(二进制)
+
+        def log_message(self, *a):              # 别往 stderr 刷
+            pass
+
+    服 = http.server.HTTPServer(("127.0.0.1", 0), 手)
+    端口 = 服.server_address[1]
+    t = threading.Thread(target=服.serve_forever, daemon=True)
+    t.start()
+    try:
+        (tmp_path / "程序.jsh").write_text(
+            "导入 网络\n"
+            "尝试：\n"
+            f'    令 文 = 网络.获取("http://127.0.0.1:{端口}/x.png")\n'
+            '    打印("拿到了:", 长度(文))\n'
+            "捕获 异常 为 e：\n"
+            '    打印("报错:", e.消息)\n',
+            encoding="utf-8", newline="\n",
+        )
+        r = subprocess.run(
+            [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
+            cwd=str(tmp_path), capture_output=True, text=True,
+            encoding="utf-8", timeout=120,
+        )
+        出 = (r.stdout + r.stderr).replace("\r\n", "\n")
+        assert "拿到了" not in 出, (
+            f"二进制被当成文本静默返回了（O-18 复发）：{出[:500]}"
+        )
+        assert "报错:" in 出, f"没有报错（可能 panic 了）：{出[:500]}"
+        # 报错要给下一步 —— 这是 §0.5 核心二「报错必须可操作」
+        assert "下载" in 出, f"报错没指出路（该提「网络.下载」）：{出[:500]}"
+        assert "二进制" in 出, f"报错没说是二进制：{出[:500]}"
+    finally:
+        服.shutdown()
+        服.server_close()
+
+
+def test_获取纯文本照旧能用(tmp_path):
+    """**误报**比漏报更糟 —— 正常的文本接口必须照旧能取。
+
+    ⚠️ 判据宽松的底线在这条：`text/plain` + 纯 ASCII 必须放行。
+    """
+    import http.server
+    import threading
+
+    正文 = "你好，世界\n第二行\n".encode("utf-8")
+
+    class 手(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):                      # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(正文)))
+            self.end_headers()
+            self.wfile.write(正文)
+
+        def log_message(self, *a):
+            pass
+
+    服 = http.server.HTTPServer(("127.0.0.1", 0), 手)
+    端口 = 服.server_address[1]
+    threading.Thread(target=服.serve_forever, daemon=True).start()
+    try:
+        (tmp_path / "程序.jsh").write_text(
+            "导入 网络\n"
+            f'打印(网络.获取("http://127.0.0.1:{端口}/t.txt"))\n',
+            encoding="utf-8", newline="\n",
+        )
+        r = subprocess.run(
+            [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
+            cwd=str(tmp_path), capture_output=True, text=True,
+            encoding="utf-8", timeout=120,
+        )
+        出 = (r.stdout + r.stderr).replace("\r\n", "\n")
+        assert "你好，世界" in 出, f"正常文本接口被误伤了：{出[:500]}"
+        assert "二进制" not in 出, f"纯文本被当成了二进制：{出[:500]}"
+    finally:
+        服.shutdown()
+        服.server_close()

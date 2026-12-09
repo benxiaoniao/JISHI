@@ -360,6 +360,13 @@ def _发(网址, 方法: str, 体, 超时, 请求头, 动作: str, 解码: bool 
                 "状态": 状态,
                 "响应头": 小写头(),
                 "正文": 正文.decode("utf-8", errors="replace") if 解码 else 正文,
+                # 🔴 **M276：原始字节也留着**。
+                #
+                # `正文` 是 `decode(errors="replace")` 之后的 —— **坏字节已经被换成
+                # U+FFFD 了**，拿它判断「是不是二进制」已经来不及（看不出原来是什么）。
+                # 判据要有得比，就得留住解码前的这一份。
+                # ⚠️ 只在 `解码=真`（文本路径）时有意义；落盘那条是 `b""` 无所谓。
+                "字节们": 正文,
                 "字节数": len(正文),
             }
 
@@ -386,8 +393,86 @@ def 获取(网址, 超时: float = _DEFAULT_TIMEOUT, 请求头=None, 选项=None
     "允许降级": 布尔, "代理": "http://…", "解压": 布尔}`。
     非 2xx 会报错（要看状态码用 `获取详情`）。
     """
-    结果 = _发(网址, "GET", None, 超时, 请求头, "访问", 选项=选项)
-    return _要成功(结果, 网址, "访问")["正文"]
+    结果 = _要成功(_发(网址, "GET", None, 超时, 请求头, "访问", 选项=选项),
+                   网址, "访问")
+    _拒二进制(结果, 网址, "获取")
+    return 结果["正文"]
+
+
+#: 明确是**文本**的 `Content-Type` 开头（放行）。
+#: ⚠️ 判据要**宽松**：宁可漏报也不能误伤 —— 漏了顶多是以前的行为（静默），
+#: 误伤了是「本来能跑的代码跑不了了」，那更糟。
+_文本类型前缀 = (
+    "text/",
+    "application/json",
+    "application/xml",
+    "application/javascript",
+    "application/x-javascript",
+    "application/x-www-form-urlencoded",
+    "application/ld+json",
+    "image/svg+xml",          # SVG 是文本（而且很常见）
+)
+
+#: 明确是**二进制**的（报错）。**只列这些**，其余一律放行。
+_二进制类型前缀 = (
+    "image/",                 # png/jpeg/gif/webp/... （svg 上面已经放行了）
+    "audio/",
+    "video/",
+    "font/",
+    "application/zip",
+    "application/gzip",
+    "application/x-gzip",
+    "application/x-tar",
+    "application/pdf",
+    "application/x-msdownload",
+    # ⚠️ **`application/octet-stream` 故意不在这里**：
+    #    它是「我不知道是什么」的兜底类型，而很多**纯文本**的下载接口也这么标
+    #    （M206 的判据就是拿它回 5000 个 ASCII 字节）。把它当二进制会**误伤正常代码**
+    #    ⇒ 交给正文的 `\0` 检测去判。
+    "application/wasm",
+)
+
+
+def _拒二进制(结果: dict, 网址, 动作: str) -> None:
+    """🔴 **M276 / 磐石 IDE 的 O-18**：`获取` 拿到二进制会**静默损坏**。
+
+    实测：`网络.获取("…/bytes/32")` 返回**文本**，`长度` 是 **30** ——
+    32 个字节里有 2 个不是合法 UTF-8，被 `errors="replace"` 换掉了。
+    用户写 `文件.写文本(落, 网络.获取(址))` 得到的**不是原包**，
+    **而且不报错**，直到解压/校验才炸（那时已经离现场很远了）。
+
+    ⇒ 在这两个信号上**报错并指路**：
+
+    1. `Content-Type` 明确是二进制（`image/` `application/zip` `application/octet-stream` …）；
+    2. 正文里有 `\0`（伪装成 `text/plain` 的二进制也逃不掉）。
+
+    ⚠️ **不猜太狠**：认不出的 `Content-Type` 一律放行。
+    漏报的后果是「还是以前那样」（等于没修），误报的后果是「本来能跑的不能跑了」
+    —— 后者严重得多。
+    """
+    原 = 结果.get("字节们") or b""
+    类型 = ""
+    头们 = 结果.get("响应头") or {}
+    if isinstance(头们, dict):
+        类型 = str(头们.get("content-type") or "").strip().lower()
+
+    理由 = ""
+    if b"\0" in 原:
+        理由 = "正文里有 NUL 字节（`\\0`）"
+    elif 类型:
+        主 = 类型.split(";")[0].strip()
+        if 主.startswith(_二进制类型前缀) and not 主.startswith(_文本类型前缀):
+            理由 = f"Content-Type 是「{主}」"
+
+    if not 理由:
+        return
+
+    raise RunTypeError(
+        f"「{动作}」拿到的是**二进制**，不是文本（{理由}，共 {len(原)} 字节）。\n"
+        f"  它只取文本，硬解码会把字节改掉（**而且不报错**）—— 你拿到的东西不是原样。\n"
+        f"  要原始字节：`网络.下载(网址, 路径)`（直接落盘），"
+        f"或者 `网络.获取详情(网址)[\"字节们\"]`。"
+    )
 
 
 def 提交(网址, 数据="", 超时: float = _DEFAULT_TIMEOUT, 请求头=None, 选项=None) -> str:
