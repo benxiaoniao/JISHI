@@ -356,6 +356,14 @@ def run_file(path: str, show_ast: bool = False,
         # 检查的是**编译期**那一层：分词 / 语法 / 收集 / 作用域解析 / 字节码生成。
         # 运行期错误（类型不对、找不到文件）**不在这里报** —— 那要真跑才知道，
         # 这也是「check 通过 ≠ 程序对」的边界，写进 `--help` 里说清。
+        # 🔴 **M277**：编译之后再跑一遍**静态检查**，把 error 级的一起报出来。
+        #
+        # 为什么：`模块.成员(...)` 的成员检查放在 `checker`（不放在编译器里 ——
+        # 那会让两个前端的字节码不一致，`test_m62` 会红）。但 `jishi check`
+        # 走的是编译器 ⇒ 不加这一句，命令行就发现不了 `路径.目录名` 这种拼错。
+        #
+        # ⚠️ **只报 `level == "error"`**：`check` 的语义是「能不能过」，
+        #    warning（未使用变量之类）不该让它失败。
         try:
             from .compiler import compile_source
             compile_source(source, filename)
@@ -365,6 +373,21 @@ def run_file(path: str, show_ast: bool = False,
                 _print_json_error(e)
             else:
                 print(e.render(), file=sys.stderr)
+            return 1
+        # M277：静态检查的 error 级问题（成员拼错、名字未定义…）
+        try:
+            from . import checker as _ck
+            _prog = _ck.parse_source(source, filename)
+            _错们 = [x for x in _ck.check_program(_prog) if x.level == "error"]
+        except Exception:
+            _错们 = []          # 检查器自己崩了不该让 `check` 失败（它只是附加层）
+        if _错们:
+            if json_errors:
+                print(json.dumps({"ok": False, "errors": [x.to_dict() for x in _错们]},
+                                 ensure_ascii=False))
+            else:
+                for x in _错们:
+                    print(x.format(filename), file=sys.stderr)
             return 1
         if json_errors:
             print(json.dumps({"ok": True, "errors": []}, ensure_ascii=False))

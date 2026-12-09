@@ -1067,64 +1067,7 @@ class _Emitter:
             src_start=getattr(st, "__src_start", 0) or 0,
         )
 
-    def _检查模块成员(self, e: "A.Attr"):
-        """编译期查「已知模块的未知成员」（M277 / O-13）。
-
-        `路径.目录名("…")`（`目录名` 不存在）以前能过静态检查、跑到那行才报。
-        内置模块的成员表**编译期就有**（`stdlib_sigs.json`），所以能提前报。
-
-        **三条克制的理由**：这是「宁可漏报不可误报」的场合。
-        误报会让用户把检查关掉，那比没有检查更糟。
-
-        ① **只查标准库**：`from python` 的模块要看装没装、`本地包` 要展开依赖链，
-           编译期都不可靠；
-        ② **只查 `X.成员` 这种一段的形态**：`a.b.c` 的中间那截是什么类型，
-           编译期不知道（`a.b` 可能是字典、也可能是类的实例）；
-        ③ **模块名被用户重新绑定过就不查**：`令 路径 = [1,2]` 之后 `路径.追加` 是列表方法。
-           判据是「这个名字在本作用域链上被 `bound` 了」——`导入` 自己也会 bound，
-           所以看的是**后来有没有再绑定**（用 `_导入过的` 记下导入那一刻的位置）。
-        """
-        obj = e.obj
-        if not isinstance(obj, A.Name):
-            return
-        # 🔴 **跳过标准库/本地包展开出来的合成节点**（M277 实测踩到）。
-        #
-        # `导入 文件` 会把 `数据库.jsh` 的源码**拼进来**（行号带 `1_000_000` 偏移）。
-        # 而 `数据库.jsh` 里有一行**探测性代码**：
-        #     `尝试：_值库_开箱["开"] = 文件.打开` / `捕获：… 内建.打开`
-        # —— 它故意试一个**可能不存在**的能力，失败就退回。
-        #
-        # 用户级检查去报标准库自己的探测，是**误报**：用户没写那行，也不该改它。
-        # ⇒ 行号落在 `库层行号带` 之上的，一律放过。
-        #
-        # ⚠️ 这也是「宁可漏报」的一次应用：标准库内部写错成员我们**查不到**，
-        #    但那是 `--dump-stdlib` / `audit_ai_card` 该管的事，不是这里。
-        from .errors import 库层行号带
-        if getattr(e, "line", 0) >= 库层行号带:
-            return
-        名 = obj.id
-        if 名 not in self.模块名们:
-            return
-        # ③ 被重新绑定过 ⇒ 不是模块了
-        if 名 in self._被遮的模块:
-            return
-        表 = _模块成员表()
-        成员们 = 表.get(名)
-        if 成员们 is None:      # 表里没有这个模块（不该发生，保守放行）
-            return
-        if e.attr in 成员们:
-            return
-        # 报错：**和运行时同一句话**（用户看到的两处必须一致）
-        from .errors import SemanticFuncError
-        from .runtime import _模块没有这个的提示
-        raise SemanticFuncError(
-            f"模块「{名}」里没有「{e.attr}」",
-            line=getattr(e, "attr_line", None) or getattr(e, "line", 1),
-            col=getattr(e, "attr_col", None) or getattr(e, "col", 1),
-            filename=getattr(self.cmod, "filename", None),
-            hint=_模块没有这个的提示(名, 成员们, e.attr),
-        )
-
+    # ⚠️ **M277 的成员检查不在这里** —— 它在 `oracle/jishi/checker.py`\n    #    （`_未知模块成员`）和 `rust/src/checker.rs`。\n    #    放在编译器里会让两个前端的字节码不一致（`test_m62` 逐字节比）。\n    #    本文件只保留 `_模块成员表()` 给 checker 用。\n
     def _c_import(self, st: A.Import):
         alias_i = -1
         if st.alias:
@@ -1459,11 +1402,15 @@ class _Emitter:
         return sorted({x for x in 出 if not x.startswith("_")})[:12]
 
     def _c_call(self, e: A.Call):
-        # 🔴 **M277 / O-13**：`模块.成员(...)` 的成员不存在 ⇒ 编译期报。
-        # **只查「被调用」的形态**：`模块.常量`（`数学.圆周率`）不查 ——
-        # 成员表只收函数，查常量会误报（实测：`02_两向量夹角.jsh` 立刻红）。
-        if isinstance(e.func, A.Attr):
-            self._检查模块成员(e.func)
+        # ⚠️ **M277 的成员检查不在这一层。**
+        #
+        # 原因：`test_m62` 要求**两个前端（Python / Rust）的字节码逐字节一致**。
+        # 在这一层抛 E0302 会让 Python 前端「不产出字节码」，而 Rust 前端没有
+        # 成员表（`frontend` 是独立 crate）⇒ 两边产物立刻不一致
+        # （实测：`tests/error_cases/78_模块_名字压根不存在.jsh` 一红一串）。
+        #
+        # ⇒ 检查放在 **`checker.py` / `checker.rs`**（静态检查），两处都给同一句话。
+        #   `jishi check` 另外调一遍 `check_program`（见 cli.py），所以命令行也报得到。
         # 🔴 M240 / W8：`是实例(值, 字典)` —— 第二参如果是**内建类型名**且这个名字
         # 当前**没有绑定**（用户没定义同名变量），就编成字符串常量，等价
         # `是实例(值, "字典")`。`营造框架`（W8）里大家就是这么写的。
