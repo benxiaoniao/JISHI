@@ -265,6 +265,15 @@ def test_自动提交的库打开不退回去(tmp_path):
 _沙箱拦文件 = bool(os.environ.get("CODEBUDDY_SAFE_DELETE_SANDBOX"))
 
 
+#: 🔴 **M274：这条要打 `计时`（= 进串行节）。**
+#:
+#: 它建**两万行**的库，然后**三个宿主各跑一遍**。CI 的 Windows runner 上实测
+#: Python 那一侧**中途退出（returncode 200）** —— 并行节里四个 worker 抢 CPU，
+#: 两万行 × 三宿主把它压垮了。
+#:
+#: 📌 这正是 `AGENTS.md` §1 第 3 条说的第二种情况：「CPU 太重、会拖垮并行」
+#:    （那个标记名叫 `计时`，但真意是「进串行节」）。
+@pytest.mark.计时
 @pytest.mark.skipif(_沙箱拦文件,
                     reason="本地沙箱拦 unlink / 原子 rename，两万行库写不进去（CI 覆盖）")
 def test_两万行库在三个宿主上数据一致(tmp_path):
