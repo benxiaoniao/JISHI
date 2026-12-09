@@ -13,4 +13,3 @@
 # 现在只有 1 条，而且是有明确说法的边界：
 
 jishi-rs | 13_从python导入.jsh | Rust 引擎不支持「从 python」导入（`从 本地包` 已经在 M145 支持了：编译期展开）（那条 .err 记的是 Python 参考实现的说法：「Python 里没有模块「量子计算」」）。这是 Rust 侧宣称过的边界，不是本版新出的 bug。
-jishi-rs | 31_标准库_M112.jsh | 这条语料最后要「关库 + 删临时目录」验持久化。⚠️ 本地 WorkBuddy 沙箱把 `os.unlink` 换成回收站（`CODEBUDDY_SAFE_DELETE_SANDBOX=1`），`关闭(库)` 里那句原子 rename 也会 `[WinError 5] 拒绝访问` ⇒ 卡在文件操作。**不是引擎差异**：CI 上（没这个钩子）它能过；本地 `test_cvm` 的同一条也按环境跳过了。M274 记。
