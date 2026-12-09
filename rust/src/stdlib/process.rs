@@ -216,8 +216,18 @@ fn 文本(v: &Val, 名: &str) -> Result<String, JishiError> {
     }
 }
 
-fn 超时(args: &[Val], 名: &str) -> Result<Option<f64>, JishiError> {
-    match args.get(1) {
+/// 从 `args[位]` 取超时（秒）。`位` 默认 1。
+///
+/// 🔴 **`位` 这个参数是 M276 加的，因为踩过一次**：
+///    原来这里硬编码 `args.get(1)`，而 `读块(句柄, 最多, 超时)` 的**第 2 个参数
+///    是「最多几个字节」** —— 于是 `读块(p, 4096, 0.05)` 的超时被当成 **4096 秒**。
+///    表现是「语言服务卡死几秒」，看起来像"小数被截断成 0"（磐石 IDE 就这么记的），
+///    实际是**读错了参数位置**。
+///
+///    ⚠️ 这个坑的教训：**同一个辅助函数服务多个签名不同的内建时，位置必须显式传**。
+///    默认值 1 保住了 `读行 / 读错误行 / 等待`（它们都是 `(句柄, 超时)`）。
+fn 超时(args: &[Val], 名: &str, 位: usize) -> Result<Option<f64>, JishiError> {
+    match args.get(位) {
         None | Some(Val::None_) => Ok(None),
         Some(v) => {
             let 秒 = crate::stdlib::as_num(v).map_err(|_| {
@@ -501,7 +511,7 @@ fn 写(args: &[Val], 补换行: bool) -> R {
 fn 读(args: &[Val], 读错误: bool) -> R {
     let 名 = if 读错误 { "读错误行" } else { "读行" };
     let obj = 句柄(&args[0], 名)?;
-    let 限 = 超时(args, 名)?;
+    let 限 = 超时(args, 名, 1)?;
     let st = 借(&obj);
     let 线 = if 读错误 { st.错.clone() } else { st.出.clone() };
     drop(st);
@@ -543,7 +553,7 @@ fn 读块(args: &[Val]) -> R {
             ))
         }
     };
-    let 限 = 超时(args, "读块")?;
+    let 限 = 超时(args, "读块", 2)?;
     let 线 = {
         let st = 借(&obj);
         st.出.clone()
@@ -605,7 +615,7 @@ fn 终止(args: &[Val]) -> R {
 #[cfg(not(target_arch = "wasm32"))]
 fn 等待(args: &[Val]) -> R {
     let obj = 句柄(&args[0], "等待")?;
-    let 限 = 超时(args, "等待")?;
+    let 限 = 超时(args, "等待", 1)?;
     let st = 借(&obj);
     let mut 子 = st.子.lock().unwrap_or_else(|e| e.into_inner());
     match 限 {
