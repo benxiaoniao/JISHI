@@ -302,7 +302,7 @@ pub(crate) fn module() -> std::collections::HashMap<String, Val> {
         // 🔴 **M278**：stderr 的「按字节读」—— 与 `读块` 同签名，只是换条管线。
         "读错误块" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("读错误块", args, 1, 3)?;
-            读块通用(args, true)
+            读错误块(args)
         },
         "在运行" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("在运行", args, 1)?;
@@ -587,6 +587,12 @@ fn 读块(args: &[Val]) -> R {
     读块通用(args, false)
 }
 
+/// **M278**：stderr 的按字节读（`读块` 的同签名版，换条管线）。
+#[cfg(not(target_arch = "wasm32"))]
+fn 读错误块(args: &[Val]) -> R {
+    读块通用(args, true)
+}
+
 /// `读块` / `读错误块` 的共用体。`读错误 = true` 时走 stderr 那条管线。
 ///
 /// 🔴 **M278 / P-4**：为什么要有 `读错误块` ——
@@ -596,6 +602,9 @@ fn 读块(args: &[Val]) -> R {
 ///
 /// ⚠️ **一个句柄只用一种读法**（`读错误行` 和 `读错误块` 混用会各看到一遍）——
 /// 与 `读行`/`读块` 同一条纪律，模块头写明了。
+// ⚠️ **wasm 上也要有同名函数**（分派表里的闭包照样过类型检查）——
+// 与 `读块` 同理，见下面 wasm 分支那两条。
+#[cfg(not(target_arch = "wasm32"))]
 fn 读块通用(args: &[Val], 读错误: bool) -> R {
     let 名 = if 读错误 { "读错误块" } else { "读块" };
     let obj = 句柄(&args[0], 名)?;
@@ -821,6 +830,11 @@ fn 读(_args: &[Val], _读错误: bool) -> R {
 // 少了这两个就是「wasm 构建失败」（而本机 native 构建是绿的，最容易漏）。
 #[cfg(target_arch = "wasm32")]
 fn 读块(_args: &[Val]) -> R {
+    Err(平台不支持())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn 读错误块(_args: &[Val]) -> R {
     Err(平台不支持())
 }
 #[cfg(target_arch = "wasm32")]
