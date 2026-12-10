@@ -26,6 +26,18 @@ IDE 实测：8ms 拍 ⇒ p50 10.5ms 但**空闲 CPU 2.8%**。延迟和功耗只�
 ⚠️ **只等第一个连接**：拿到一个之后立刻回到非阻塞模式，把这一轮该收的收完。
 否则 `最多=10` 又只来了 1 个，会白等到超时。
 
+## ⚠️ 这个文件里断言**墙上时间**的用例必须打 `@pytest.mark.计时`
+
+移进串行节（`-m 计时`）是 AGENTS §1 第 3 条的规矩：
+
+> `计时` 断言的是**墙上时间**，共享 runner 的负载能把同一份代码抬到 2~3 倍 ——
+> 绝对耗时阈值**在 CI 上没有判别力**，只会假红挡发版。
+> **墙上护栏的判据是「本机串行跑」**。
+
+实测（M279 第一次 CI）：本机 `等 50ms` = 0.079 秒，CI Windows 上是 **0.421 秒**；
+`30ms vs 200ms` 在 CI 上被抬成 `0.162 vs 0.219`，比例判据直接失效。
+⇒ 这几条**只能本机跑**，CI 上是空白（这一点在 CHANGELOG 里写了）。
+
 ## ⚠️ Rust 侧为什么用 sleep 轮询而不是 select
 
 `std` 没有 `select`/`poll`；引 `libc` / `socket2` 只为了这一处**不值** ——
@@ -84,6 +96,7 @@ def _跑(引擎: str, tmp: Path, 源码: str, 超时=120) -> tuple:
     return 结, 出, 墙
 
 
+@pytest.mark.计时
 @pytest.mark.parametrize("引擎", ["py", "rs"])
 def test_不等待时立刻返回(引擎, tmp_path):
     """**回归护栏**：`处理一轮()` 不传第二个参数 ⇒ 立刻返回（与 M279 之前逐字相同）。
@@ -95,6 +108,7 @@ def test_不等待时立刻返回(引擎, tmp_path):
     assert float(结["耗"]) < 0.05, f"[{引擎}] 不等待却花了 {结['耗']} 秒：{出[:4]}"
 
 
+@pytest.mark.计时
 @pytest.mark.parametrize("引擎", ["py", "rs"])
 def test_等50毫秒真的等(引擎, tmp_path):
     """🔴 **核心**：`处理一轮(1, 50)` 在没有请求时要**等满 50ms**，然后返回 0。
@@ -108,6 +122,7 @@ def test_等50毫秒真的等(引擎, tmp_path):
     assert 结.get("次") == "0", f"[{引擎}] 没请求却处理了 {结.get('次')} 个：{出[:4]}"
 
 
+@pytest.mark.计时
 @pytest.mark.parametrize("引擎", ["py", "rs"])
 def test_等待按比例生效_不是碰巧(引擎, tmp_path):
     """两条不同的等待，耗时必须**跟着变** —— 这才说明参数真的被读了。
@@ -121,6 +136,7 @@ def test_等待按比例生效_不是碰巧(引擎, tmp_path):
     assert 长 > 短 * 2, f"[{引擎}] 200ms（{长}s）没明显比 30ms（{短}s）长"
 
 
+@pytest.mark.计时
 @pytest.mark.parametrize("引擎", ["py", "rs"])
 def test_有请求时立刻醒_不等到超时(引擎, tmp_path):
     """🔴 **这才是这一站的价值**：给了 1000ms 的等待，但请求在 200ms 时就到了
@@ -196,6 +212,7 @@ def test_等待给负数要报错(引擎, tmp_path):
     )
 
 
+@pytest.mark.计时
 @pytest.mark.skipif(sys.platform.startswith("win"),
                     reason="Windows 没有 resource.RUSAGE_CHILDREN")
 def test_空闲时的CPU远低于空转(tmp_path):
