@@ -25,7 +25,7 @@
   "stdlib/容器.py": "51e9b168b006cf56",
   "stdlib/对比.py": "819f8da189f016f1",
   "stdlib/并发.py": "cb66b001a0ffd783",
-  "stdlib/打包.py": "9e04d029df06f0a1",
+  "stdlib/打包.py": "68dbc2e5cf8519ed",
   "stdlib/托盘.py": "f0dbdc251eddd132",
   "stdlib/操控.py": "0d8e87b99a348489",
   "stdlib/数学.py": "1c8b1297f5eaa509",
@@ -42,7 +42,7 @@
   "stdlib/瓦片.py": "213c7be24f79a2b7",
   "stdlib/矩阵.py": "3e09051d37dfe062",
   "stdlib/窗口.py": "43b6dc7623fc0009",
-  "stdlib/站点.py": "46decd5e3c8df1b4",
+  "stdlib/站点.py": "05a31840fc69e4a6",
   "stdlib/粒子.py": "3fe05ef2591a3f2b",
   "stdlib/精灵.py": "9f61a1624d4567a9",
   "stdlib/系统.py": "d25508576c867da1",
@@ -2561,6 +2561,11 @@
      "name": "资源指纹",
      "sig": "资源指纹(内容)",
      "doc": "算内容指纹：**8 位小写十六进制**（FNV-1a 32 位，按 UTF-8 字节算）。"
+    },
+    {
+     "name": "从Markdown",
+     "sig": "从Markdown(文本)",
+     "doc": "把 **Markdown 文本**转成 HTML 片段（可直接当 `页面` 的 `正文`）。"
     },
     {
      "name": "渲染",

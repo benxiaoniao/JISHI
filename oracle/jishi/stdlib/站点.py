@@ -49,7 +49,7 @@ from ..errors import RunTypeError
 from .html import 转义
 
 __all__ = [
-    "布局", "导航", "页面", "资源指纹", "渲染", "sitemap", "写站",
+    "布局", "导航", "页面", "资源指纹", "渲染", "sitemap", "写站", "从Markdown",
 ]
 
 #: 默认样式表。够写一篇文章、一张表、一段代码 —— 不追求好看，追求「开箱不丑」。
@@ -255,6 +255,246 @@ def 资源指纹(内容) -> str:
             希 = 希 ^ 字节
             希 = (希 * 16777619) & 0xFFFFFFFF
     return f"{希:08x}"
+
+
+# ---------------------------------------------------------------------------
+# M281 / P-5：`从Markdown(文本) -> HTML 片段`
+# ---------------------------------------------------------------------------
+#
+# 为什么它该内建：**「用基石写文档站」要成为常见路径**，而写文档站的第一件事
+# 就是把 Markdown 变成 HTML。磐石 IDE 为这件事自己写了 90 行（L-16）——
+# 那不是用户该干的事，也不是每个用户都干得出来的事。
+#
+# 🔴 **范围划死**（写进 docstring，也写进语言卡）：
+#   做：标题 / 段落 / 代码块 / 行内代码 / 粗体斜体 / 有序无序列表 / 链接 / 表格 / 引用 / 分隔线
+#   不做：脚注、HTML 内嵌（`<div>` 原样穿过去会让「转义」这件事说不清）、数学公式
+#         —— 这三样要么要一整套解析器，要么会打开 XSS 的口子。
+#
+# ⚠️ **输出一律经过 `html.转义`**（`html` 模块，`.py` 与 Rust 各一份，逐字一致）。
+#    代码块里的内容也转义 —— Markdown 的语义就是「代码里的东西原样显示」，
+#    而不是「当 HTML 执行」。
+
+
+def _md_行内(文: str) -> str:
+    """行内：先转义，再处理 `代码` / **粗** / *斜* / [文字](地址)。
+
+    🔴 **顺序很重要**：必须**先整体转义**，再逐段还原标记。
+    反过来（先解析再转义）会把用户写的 `<b>` 当标签放出去。
+
+    ⚠️ 行内代码要**先抽出来**再处理其余标记：否则 `**` 出现在代码里会被当成粗体。
+    """
+    from .html import 转义 as _转义
+    import re as _re
+
+    占位 = []
+
+    def _抽(m):
+        占位.append(m.group(1))
+        return f"\x00{len(占位) - 1}\x00"
+
+    # ① 先把行内代码抽走（内容原样，最后转义）
+    文 = _re.sub(r"`([^`]+)`", _抽, 文)
+    # ② 整体转义
+    文 = _转义(文)
+    # ③ 粗体、斜体（** 必须先于 *）
+    文 = _re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", 文)
+    文 = _re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", 文)
+    # ④ 链接（地址已经转过义，安全）
+    文 = _re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)",
+                 r'<a href="\2">\1</a>', 文)
+    # ⑤ 把行内代码放回去（内容也转义 —— 代码里的 `<` 要显示成 `&lt;`）
+    def _放(m):
+        return f"<code>{_转义(占位[int(m.group(1))])}</code>"
+
+    return _re.sub("\x00(\\d+)\x00", _放, 文)
+
+
+def 从Markdown(文本: str) -> str:
+    """把 **Markdown 文本**转成 HTML 片段（可直接当 `页面` 的 `正文`）。
+
+    ```jishi
+    导入 站点
+    令 正文 = 站点.从Markdown(文件.读文本("README.md"))
+    文件.写文本("index.html", 站点.页面({"标题": "首页", "路径": "index.html",
+                                         "正文": 正文}, 站点.布局()))
+    ```
+
+    ## 认什么
+
+    | 语法 | 输出 |
+    |---|---|
+    | `# 标题` ~ `######` | `<h1>` ~ `<h6>` |
+    | 空行分隔的段落 | `<p>` |
+    | ```` ``` ```` 围栏代码块 | `<pre><code class="语言">` |
+    | 缩进 4 空格 | 同上（老式写法也认） |
+    | `` `行内` `` | `<code>` |
+    | `**粗**` / `*斜*` | `<strong>` / `<em>` |
+    | `- 项` / `1. 项` | `<ul><li>` / `<ol><li>`（**支持两层嵌套**） |
+    | `[文字](地址)` | `<a href>` |
+    | `| 甲 | 乙 |` + 分隔行 | `<table>` |
+    | `> 引用` | `<blockquote>` |
+    | `---` | `<hr>` |
+
+    ## 不认什么（**有意的**）
+
+    - **脚注** `[^1]`：要一整套引用解析，收益配不上复杂度；
+    - **HTML 内嵌**（`<div>` 原样穿过去）：一旦允许，用户就很难说清
+      「哪些是我写的标签、哪些是数据里的尖括号」—— 这正是 XSS 的来源。
+      要拼 HTML 请直接用 `站点.页面`（它本来就要 HTML 片段）；
+    - **数学公式** `$…$`：那要 LaTeX 渲染器。
+
+    ⚠️ **所有内容都经过转义**，包括代码块里的 —— Markdown 的语义是
+    「代码里的东西原样**显示**」，不是「当 HTML 执行」。
+    """
+    from .html import 转义 as _转义
+    import re as _re
+
+    if 文本 is None:
+        return ""
+    文 = str(文本).replace("\r\n", "\n").replace("\r", "\n")
+    行们 = 文.split("\n")
+    出: list[str] = []
+    i = 0
+    n = len(行们)
+
+    def _是表格分隔(行: str) -> bool:
+        t = 行.strip()
+        return bool(t) and "-" in t and set(t) <= set("|-: ")
+
+    while i < n:
+        行 = 行们[i]
+        条 = 行.strip()
+
+        # ① 空行
+        if not 条:
+            i += 1
+            continue
+
+        # ② 围栏代码块
+        if 条.startswith("```"):
+            语言 = 条[3:].strip()
+            i += 1
+            块 = []
+            while i < n and not 行们[i].strip().startswith("```"):
+                块.append(行们[i])
+                i += 1
+            i += 1                                    # 跳过收尾围栏
+            类 = f' class="{_转义(语言)}"' if 语言 else ""
+            出.append(f"<pre><code{类}>" + _转义("\n".join(块)) + "</code></pre>")
+            continue
+
+        # ③ 标题
+        m = _re.match(r"^(#{1,6})\s+(.*)$", 条)
+        if m:
+            级 = len(m.group(1))
+            出.append(f"<h{级}>{_md_行内(m.group(2).strip())}</h{级}>")
+            i += 1
+            continue
+
+        # ④ 分隔线
+        if _re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", 条):
+            出.append("<hr>")
+            i += 1
+            continue
+
+        # ⑤ 引用
+        if 条.startswith(">"):
+            片 = []
+            while i < n and 行们[i].strip().startswith(">"):
+                片.append(行们[i].strip()[1:].strip())
+                i += 1
+            出.append("<blockquote>" + _md_行内(" ".join(片)) + "</blockquote>")
+            continue
+
+        # ⑥ 表格：表头 + 分隔行
+        if "|" in 条 and i + 1 < n and _是表格分隔(行们[i + 1]):
+            def _拆(s: str) -> list:
+                t = s.strip()
+                if t.startswith("|"):
+                    t = t[1:]
+                if t.endswith("|"):
+                    t = t[:-1]
+                return [x.strip() for x in t.split("|")]
+
+            头 = _拆(行们[i])
+            i += 2
+            体 = []
+            while i < n and "|" in 行们[i] and 行们[i].strip():
+                体.append(_拆(行们[i]))
+                i += 1
+            片 = ["<table>", "<thead><tr>"]
+            片 += [f"<th>{_md_行内(x)}</th>" for x in 头]
+            片.append("</tr></thead>")
+            if 体:
+                片.append("<tbody>")
+                for 一 in 体:
+                    片.append("<tr>" + "".join(
+                        f"<td>{_md_行内(x)}</td>" for x in 一) + "</tr>")
+                片.append("</tbody>")
+            片.append("</table>")
+            出.append("".join(片))
+            continue
+
+        # ⑦ 列表（无序 / 有序，**支持一层嵌套**）
+        m = _re.match(r"^(\s*)([-*+]|\d+\.)\s+(.*)$", 行)
+        if m:
+            有序 = bool(_re.match(r"^\d+\.", m.group(2)))
+            标签 = "ol" if 有序 else "ul"
+            项们: list[tuple[int, str]] = []
+            while i < n:
+                mm = _re.match(r"^(\s*)([-*+]|\d+\.)\s+(.*)$", 行们[i])
+                if not mm:
+                    break
+                缩 = len(mm.group(1))
+                项们.append((缩, mm.group(3)))
+                i += 1
+            片 = [f"<{标签}>"]
+            基缩 = min(s for s, _ in 项们)
+            在子 = False
+            for 缩, 内 in 项们:
+                if 缩 > 基缩 and not 在子:
+                    片.append("<ul>" if not 有序 else "<ol>")
+                    在子 = "ul" if not 有序 else "ol"
+                elif 缩 <= 基缩 and 在子:
+                    片.append(f"</{在子}>")
+                    在子 = False
+                片.append(f"<li>{_md_行内(内)}</li>")
+            if 在子:
+                片.append(f"</{在子}>")
+            片.append(f"</{标签}>")
+            出.append("".join(片))
+            continue
+
+        # ⑧ 缩进 4 空格的代码块（老式写法）
+        if 行.startswith("    ") or 行.startswith("\t"):
+            块 = []
+            while i < n and (行们[i].startswith("    ") or 行们[i].startswith("\t")
+                             or not 行们[i].strip()):
+                if not 行们[i].strip():
+                    if 块:
+                        块.append("")
+                    i += 1
+                    continue
+                块.append(行们[i][4:] if 行们[i].startswith("    ") else 行们[i][1:])
+                i += 1
+            while 块 and not 块[-1]:
+                块.pop()
+            出.append("<pre><code>" + _转义("\n".join(块)) + "</code></pre>")
+            continue
+
+        # ⑨ 段落（吃到空行或下一个块起始）
+        片 = []
+        while i < n and 行们[i].strip():
+            t = 行们[i].strip()
+            if (t.startswith("#") or t.startswith("```") or t.startswith(">")
+                    or _re.match(r"^(\s*)([-*+]|\d+\.)\s+", 行们[i])
+                    or _re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", t)):
+                break
+            片.append(t)
+            i += 1
+        出.append("<p>" + _md_行内(" ".join(片)) + "</p>")
+
+    return "\n".join(出)
 
 
 def 渲染(页们, 布局表) -> list:

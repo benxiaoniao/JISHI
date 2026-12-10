@@ -537,7 +537,8 @@ def test_签名表覆盖所有模块():
     assert len(名们) >= 50, f"只有 {len(名们)} 个模块"
     # M269：`压缩字节`/`解压字节`/`表格.从行列表` 各 +1 ⇒ **630**
     # M278：`进程.读错误块` +1 ⇒ **631**
-    assert sum(len(m["functions"]) for m in 表) == 631, "函数总数变了（签名表过期？）"
+    # M281：`站点.从Markdown` +1 ⇒ **632**
+    assert sum(len(m["functions"]) for m in 表) == 632, "函数总数变了（签名表过期？）"
 
 
 @pytest.mark.计时

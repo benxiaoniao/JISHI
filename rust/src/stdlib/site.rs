@@ -358,6 +358,389 @@ fn 站点地图(页们: &Val, 前缀: &str) -> Result<String, crate::JishiError>
     Ok(out)
 }
 
+// ---------------------------------------------------------------------------
+// M281 / P-5：Markdown → HTML
+// ---------------------------------------------------------------------------
+//
+// 🔴 **必须与 `oracle/jishi/stdlib/站点.py::从Markdown` 逐字一致** ——
+//    两边是**同一份算法的两次实现**（不是「一份调另一份」），
+//    `test_m281_markdown` 拿同一段 Markdown 比输出，差一个空格就红。
+//
+// 范围划死（两边 docstring 都写着）：标题 / 段落 / 围栏代码块 / 缩进代码块 /
+// 行内代码 / 粗体斜体 / 有序无序列表（含一层嵌套）/ 链接 / 表格 / 引用 / 分隔线。
+// **不做**脚注、HTML 内嵌、数学公式。
+
+/// 行内标记：先抽走行内代码 → 整体转义 → 还原粗斜体与链接 → 放回代码。
+///
+/// 🔴 顺序不能变：先解析再转义会把用户写的 `<b>` 当标签放出去。
+fn md行内(文: &str) -> String {
+    // ① 抽走 `…`（内容最后才转义）
+    let mut 占位: Vec<String> = Vec::new();
+    let mut 一 = String::with_capacity(文.len());
+    let 字: Vec<char> = 文.chars().collect();
+    let mut i = 0;
+    while i < 字.len() {
+        if 字[i] == '`' {
+            // 找配对的收尾反引号
+            let mut j = i + 1;
+            while j < 字.len() && 字[j] != '`' {
+                j += 1;
+            }
+            if j < 字.len() {
+                占位.push(字[i + 1..j].iter().collect());
+                一.push('\x00');
+                一.push_str(&(占位.len() - 1).to_string());
+                一.push('\x00');
+                i = j + 1;
+                continue;
+            }
+        }
+        一.push(字[i]);
+        i += 1;
+    }
+    // ② 整体转义
+    let mut 文 = escape(&一);
+    // ③ 粗体（** 先于 *）
+    文 = 替换对(&文, "**", "<strong>", "</strong>");
+    文 = 单星(&文);
+    // ④ 链接 [文字](地址)
+    文 = 链接(&文);
+    // ⑤ 放回行内代码（内容也转义）
+    let mut 出 = String::with_capacity(文.len());
+    let 字2: Vec<char> = 文.chars().collect();
+    let mut k = 0;
+    while k < 字2.len() {
+        if 字2[k] == '\x00' {
+            let mut m = k + 1;
+            let mut 号 = String::new();
+            while m < 字2.len() && 字2[m] != '\x00' {
+                号.push(字2[m]);
+                m += 1;
+            }
+            if m < 字2.len() {
+                if let Ok(n) = 号.parse::<usize>() {
+                    if n < 占位.len() {
+                        出.push_str("<code>");
+                        出.push_str(&escape(&占位[n]));
+                        出.push_str("</code>");
+                        k = m + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        出.push(字2[k]);
+        k += 1;
+    }
+    出
+}
+
+/// 把 `**X**` 换成 `<strong>X</strong>`（只处理成对的，不处理时原样留着）。
+fn 替换对(s: &str, 标记: &str, 开: &str, 闭: &str) -> String {
+    let mut 出 = String::with_capacity(s.len());
+    let mut 剩 = s;
+    while let Some(起) = 剩.find(标记) {
+        let 后 = &剩[起 + 标记.len()..];
+        if let Some(末) = 后.find(标记) {
+            出.push_str(&剩[..起]);
+            出.push_str(开);
+            出.push_str(&后[..末]);
+            出.push_str(闭);
+            剩 = &后[末 + 标记.len()..];
+        } else {
+            出.push_str(&剩[..起 + 标记.len()]);
+            剩 = 后;
+        }
+    }
+    出.push_str(剩);
+    出
+}
+
+/// 单星斜体（不碰已成对的 `**`）。
+fn 单星(s: &str) -> String {
+    let 字: Vec<char> = s.chars().collect();
+    let mut 出 = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < 字.len() {
+        if 字[i] == '*' && (i + 1 >= 字.len() || 字[i + 1] != '*')
+            && (i == 0 || 字[i - 1] != '*')
+        {
+            // 找下一个单星收尾
+            let mut j = i + 1;
+            while j < 字.len() {
+                if 字[j] == '*' && (j + 1 >= 字.len() || 字[j + 1] != '*')
+                    && 字[j - 1] != '*'
+                {
+                    break;
+                }
+                j += 1;
+            }
+            if j < 字.len() {
+                出.push_str("<em>");
+                出.extend(字[i + 1..j].iter());
+                出.push_str("</em>");
+                i = j + 1;
+                continue;
+            }
+        }
+        出.push(字[i]);
+        i += 1;
+    }
+    出
+}
+
+/// `[文字](地址)` → `<a href="地址">文字</a>`。
+fn 链接(s: &str) -> String {
+    let mut 出 = String::with_capacity(s.len());
+    let 字: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < 字.len() {
+        if 字[i] == '[' {
+            let mut j = i + 1;
+            while j < 字.len() && 字[j] != ']' {
+                j += 1;
+            }
+            if j + 1 < 字.len() && 字[j + 1] == '(' {
+                let mut k = j + 2;
+                while k < 字.len() && 字[k] != ')' && 字[k] != ' ' {
+                    k += 1;
+                }
+                if k < 字.len() && 字[k] == ')' {
+                    出.push_str("<a href=\"");
+                    出.extend(字[j + 2..k].iter());
+                    出.push_str("\">");
+                    出.extend(字[i + 1..j].iter());
+                    出.push_str("</a>");
+                    i = k + 1;
+                    continue;
+                }
+            }
+        }
+        出.push(字[i]);
+        i += 1;
+    }
+    出
+}
+
+/// 表格的一行拆成单元格（去掉首尾的 `|`）。
+fn md拆格(s: &str) -> Vec<String> {
+    let t = s.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    t.split('|').map(|x| x.trim().to_string()).collect()
+}
+
+/// 表格分隔行：`|---|---|` 这种（只有 `-`、`|`、`:`、空格）。
+fn md是分隔(s: &str) -> bool {
+    let t = s.trim();
+    !t.is_empty() && t.contains('-') && t.chars().all(|c| "|-: ".contains(c))
+}
+
+fn 从markdown(文本: &str) -> String {
+    let 归一 = 文本.replace("\r\n", "\n").replace('\r', "\n");
+    let 行们: Vec<&str> = 归一.split('\n').collect();
+    let n = 行们.len();
+    let mut 出: Vec<String> = Vec::new();
+    let mut i = 0usize;
+
+    // 手写一个「这个字符算不算空白」的小工具（避免引入 regex 依赖）
+    while i < n {
+        let 行 = 行们[i];
+        let 条 = 行.trim();
+
+        // ① 空行
+        if 条.is_empty() {
+            i += 1;
+            continue;
+        }
+
+        // ② 围栏代码块
+        if 条.starts_with("```") {
+            let 语言 = 条[3..].trim().to_string();
+            i += 1;
+            let mut 块: Vec<&str> = Vec::new();
+            while i < n && !行们[i].trim().starts_with("```") {
+                块.push(行们[i]);
+                i += 1;
+            }
+            i += 1;
+            let 类 = if 语言.is_empty() {
+                String::new()
+            } else {
+                format!(" class=\"{}\"", escape(&语言))
+            };
+            出.push(format!("<pre><code{}>{}</code></pre>", 类, escape(&块.join("\n"))));
+            continue;
+        }
+
+        // ③ 标题
+        if 条.starts_with('#') {
+            let 级 = 条.chars().take_while(|c| *c == '#').count();
+            if (1..=6).contains(&级) && 条[级..].starts_with(' ') {
+                出.push(format!("<h{级}>{}</h{级}>", md行内(条[级..].trim())));
+                i += 1;
+                continue;
+            }
+        }
+
+        // ④ 分隔线
+        if md是分隔线(条) {
+            出.push("<hr>".to_string());
+            i += 1;
+            continue;
+        }
+
+        // ⑤ 引用
+        if 条.starts_with('>') {
+            let mut 片: Vec<String> = Vec::new();
+            while i < n && 行们[i].trim().starts_with('>') {
+                片.push(行们[i].trim()[1..].trim().to_string());
+                i += 1;
+            }
+            出.push(format!("<blockquote>{}</blockquote>", md行内(&片.join(" "))));
+            continue;
+        }
+
+        // ⑥ 表格（表头 + 分隔行）
+        if 条.contains('|') && i + 1 < n && md是分隔(行们[i + 1]) {
+            let 头 = md拆格(条);
+            i += 2;
+            let mut 体: Vec<Vec<String>> = Vec::new();
+            while i < n && 行们[i].contains('|') && !行们[i].trim().is_empty() {
+                体.push(md拆格(行们[i]));
+                i += 1;
+            }
+            let mut 片 = String::from("<table><thead><tr>");
+            for x in &头 {
+                片.push_str(&format!("<th>{}</th>", md行内(x)));
+            }
+            片.push_str("</tr></thead>");
+            if !体.is_empty() {
+                片.push_str("<tbody>");
+                for 一 in &体 {
+                    片.push_str("<tr>");
+                    for x in 一 {
+                        片.push_str(&format!("<td>{}</td>", md行内(x)));
+                    }
+                    片.push_str("</tr>");
+                }
+                片.push_str("</tbody>");
+            }
+            片.push_str("</table>");
+            出.push(片);
+            continue;
+        }
+
+        // ⑦ 列表（无序 / 有序，**支持一层嵌套**）
+        if let Some((缩, 有序, 内)) = md列表行(行) {
+            let 标签 = if 有序 { "ol" } else { "ul" };
+            let mut 项们: Vec<(usize, String)> = vec![(缩, 内)];
+            i += 1;
+            while i < n {
+                match md列表行(行们[i]) {
+                    Some((s2, _, t2)) => {
+                        项们.push((s2, t2));
+                        i += 1;
+                    }
+                    None => break,
+                }
+            }
+            let 基缩 = 项们.iter().map(|(s, _)| *s).min().unwrap_or(0);
+            let mut 片 = format!("<{标签}>");
+            let mut 在子 = "";
+            for (s2, t2) in &项们 {
+                if *s2 > 基缩 && 在子.is_empty() {
+                    片.push_str(if 有序 { "<ol>" } else { "<ul>" });
+                    在子 = if 有序 { "ol" } else { "ul" };
+                } else if *s2 <= 基缩 && !在子.is_empty() {
+                    片.push_str(&format!("</{在子}>"));
+                    在子 = "";
+                }
+                片.push_str(&format!("<li>{}</li>", md行内(t2)));
+            }
+            if !在子.is_empty() {
+                片.push_str(&format!("</{在子}>"));
+            }
+            片.push_str(&format!("</{标签}>"));
+            出.push(片);
+            continue;
+        }
+
+        // ⑧ 缩进 4 空格的代码块
+        if 行.starts_with("    ") || 行.starts_with('\t') {
+            let mut 块: Vec<String> = Vec::new();
+            while i < n && (行们[i].starts_with("    ") || 行们[i].starts_with('\t')
+                            || 行们[i].trim().is_empty())
+            {
+                if 行们[i].trim().is_empty() {
+                    if !块.is_empty() {
+                        块.push(String::new());
+                    }
+                    i += 1;
+                    continue;
+                }
+                块.push(if 行们[i].starts_with("    ") {
+                    行们[i][4..].to_string()
+                } else {
+                    行们[i][1..].to_string()
+                });
+                i += 1;
+            }
+            while 块.last().map(|x| x.is_empty()).unwrap_or(false) {
+                块.pop();
+            }
+            出.push(format!("<pre><code>{}</code></pre>", escape(&块.join("\n"))));
+            continue;
+        }
+
+        // ⑨ 段落
+        let mut 片: Vec<String> = Vec::new();
+        while i < n && !行们[i].trim().is_empty() {
+            let t = 行们[i].trim();
+            if t.starts_with('#') || t.starts_with("```") || t.starts_with('>')
+                || md列表行(行们[i]).is_some() || md是分隔线(t)
+            {
+                break;
+            }
+            片.push(t.to_string());
+            i += 1;
+        }
+        出.push(format!("<p>{}</p>", md行内(&片.join(" "))));
+    }
+
+    出.join("\n")
+}
+
+/// `---` / `***` / `___`（三个以上）。
+fn md是分隔线(t: &str) -> bool {
+    let c = t.chars().next();
+    matches!(c, Some('-') | Some('*') | Some('_'))
+        && t.chars().count() >= 3
+        && t.chars().all(|x| Some(x) == c)
+}
+
+/// 列表行 → `(缩进, 是有序, 内容)`；不是列表行就给 `None`。
+fn md列表行(行: &str) -> Option<(usize, bool, String)> {
+    let 缩 = 行.chars().take_while(|c| *c == ' ').count();
+    let rest = &行[缩..];
+    if rest.is_empty() {
+        return None;
+    }
+    let 首 = rest.chars().next()?;
+    if 首 == '-' || 首 == '*' || 首 == '+' {
+        if rest[1..].starts_with(' ') {
+            return Some((缩, false, rest[1..].trim().to_string()));
+        }
+        return None;
+    }
+    // 有序：数字 + `.`
+    let 数 = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    if 数 > 0 && rest[数..].starts_with('.') && rest[数 + 1..].starts_with(' ') {
+        return Some((缩, true, rest[数 + 2..].trim().to_string()));
+    }
+    None
+}
+
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "站点";
         "布局" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
@@ -380,6 +763,12 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Some(v) => need_str("当前地址", v)?,
             };
             Ok(Val::Str(导航(&项们, &当前)?.into()))
+        },
+        // 🔴 **M281 / P-5**：`从Markdown` —— 与 `oracle/jishi/stdlib/站点.py` 逐字一致
+        //    （`test_m281_markdown` 拿同一段 Markdown 比输出）。
+        "从Markdown" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("从Markdown", args, 1, 1)?;
+            Ok(Val::Str(从markdown(&need_str("文本", &args[0])?).into()))
         },
         "页面" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("页面", args, 2, 2)?;

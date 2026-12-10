@@ -417,6 +417,12 @@ pub fn render_ai_card(模块: Option<&str>, 任务: Option<&str>) -> Result<Stri
                 format!("- `{sig}` —— {doc}")
             });
         }
+        // 🔴 **M281 / P-6**：签名表达不了的字段与形态（站点那种「11 个键」）。
+        //    与 Python `_标准库段` 逐条对应 —— 放函数列表**之后**。
+        if let Some((_, 补充)) = D::CARD_模块补充.iter().find(|(m, _)| m == 名) {
+            行.push(String::new());
+            行.push(补充.to_string());
+        }
         块们.push(行.join("\n"));
     }
     let 标准库 = if 块们.is_empty() {
