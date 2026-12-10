@@ -933,7 +933,7 @@ fn 借可变(对象: &crate::NativeObj) -> std::cell::RefMut<'_, 服务状态> {
 #[cfg(not(target_arch = "wasm32"))]
 fn 服务_处理一轮(对象: &std::rc::Rc<crate::NativeObj>, args: &[Val],
                  vm: &mut dyn BuiltinHost) -> R {
-    need_range("处理一轮", args, 0, 1)?;
+    need_range("处理一轮", args, 0, 2)?;
     let mut 最多 = match args.first() {
         None | Some(Val::None_) => 1i128,
         Some(v) => 要整数(v, "最多")?,
@@ -944,18 +944,55 @@ fn 服务_处理一轮(对象: &std::rc::Rc<crate::NativeObj>, args: &[Val],
     if 最多 == 0 {
         最多 = 1;
     }
+    // 🔴 **M279 / P-1**：没有连接时最多等这么久（毫秒，0 = 立刻返回）。
+    //
+    // 为什么值得有：宿主是单线程的，`当 真：处理一轮()` 每轮立刻返回时，
+    // 要么**不停空转**（CPU 100%），要么**睡一下**（`时间.睡眠(30)`）——
+    // 后者每个请求都要等最多一个间隔（磐石 IDE 实测 p50 30.4ms）。
+    // 有了它：`处理一轮(1, 50)` 有请求立刻醒、没请求睡着。
+    let mut 等到 = match args.get(1) {
+        None | Some(Val::None_) => 0f64,
+        Some(v) => {
+            let n = crate::stdlib::as_num(v).map_err(|_| {
+                err("类型错误", "「处理一轮」的 `等待毫秒` 要给整数")
+            })?;
+            if n < 0.0 {
+                return Err(err(
+                    "值错误",
+                    format!("「处理一轮」的 `等待毫秒` 不能是负数，现在是 {n}"),
+                ));
+            }
+            n / 1000.0
+        }
+    };
     let mut 做了 = 0i128;
     while 做了 < 最多 {
         // 先看配额，再看有没有连接 —— 两个都是「不阻塞」的
-        let (流, 处理函数) = {
+        let (流, 处理函数) = loop {
             let st = 借(对象);
             if st.关了 || (st.上限 > 0 && st.收到 >= st.上限) {
-                break;
+                return Ok(Val::Int(crate::jint::JInt::new(做了 as i128)));
             }
             match st.监听.accept() {
-                Ok((流, _)) => (流, st.处理函数.clone()),
-                // 没有连接在等（非阻塞的常态）⇒ 这一轮就到此为止
-                Err(_) => break,
+                Ok((流, _)) => break (流, st.处理函数.clone()),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    // 🔴 **这一轮一个都还没收到、又让等** ⇒ 等第一个连接。
+                    //    ⚠️ 用 `sleep(1ms)` 轮询而不是 `select`：`std` 没有 select，
+                    //    而引 `libc` / `socket2` 就为了这一处不值（本项目第三方依赖
+                    //    只剩 GUI 那几件，见 D115）。1ms 粒度对「交互式服务」够用：
+                    //    实测 p50 < 2ms，空闲 10 秒的 CPU 也远低于 0.1s。
+                    if 做了 == 0 && 等到 > 0.0 {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        等到 -= 0.001;
+                        if 等到 < 0.0 {
+                            等到 = 0.0;
+                        }
+                        continue;
+                    }
+                    return Ok(Val::Int(crate::jint::JInt::new(做了 as i128)));
+                }
+                // 真的出错了（监听套接字关了）⇒ 这一轮到此为止
+                Err(_) => return Ok(Val::Int(crate::jint::JInt::new(做了 as i128))),
             }
         };
         let 应答 = 处理一条(流, &处理函数, vm);
