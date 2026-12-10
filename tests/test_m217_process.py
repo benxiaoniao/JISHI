@@ -346,6 +346,15 @@ _锁源 = '''导入 数据库
 '''
 
 
+#: 🔴 **本机沙箱拦文件写入**（`CODEBUDDY_SAFE_DELETE_SANDBOX=1`）：`数据库.关闭`
+#: 里那句**原子 rename**（`.log.tmp → .log`）会 `[WinError 5] 拒绝访问`。
+#: ⇒ 这条在本机必红、CI 上绿（与 `test_m102` 同一个成因，同一个判法）。
+#: ⚠️ **跳过不等于验过** —— 它只在 CI 上有覆盖。
+_沙箱拦文件 = bool(os.environ.get("CODEBUDDY_SAFE_DELETE_SANDBOX"))
+
+
+@pytest.mark.skipif(_沙箱拦文件,
+                    reason="本地沙箱拦原子 rename，关库写不回去（CI 覆盖）")
 def test_陈旧锁自动回收_活锁仍然拒绝(tmp_path):
     """W13：强杀之后 `.lock` 残留 ⇒ **下次打开自动回收**，不用用户手删。
 
