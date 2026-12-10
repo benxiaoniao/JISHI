@@ -3916,7 +3916,11 @@ impl VM {
                     // **170 ns 里的一大半**（同机 CPython 读属性约 20 ns）。
                     // `get_attr` 是自由函数、只吃 `&str`，直接借常量池就行。
                     let obj = self.stack.pop().unwrap_or(Val::None_);
-                    let name = &self.module.names[ins.a as usize];
+                    // 🔴 **M280**：名字表也要加基址！M237 给 `LOAD_CONST` / `LOAD_GLOBAL`
+                    //    加了，**漏了属性访问和导入** —— 于是「包里的函数用标准库」
+                    //    （`数学.开方`）会在运行期报「模块「包」里没有「插」」
+                    //    （下标指到了主程序的名字表里）。
+                    let name = &self.module.names[nbase + ins.a as usize];
                     // 🔴 M215：**实例字段命中的内联快路径**。
                     // `get_attr` 是个几百行的分发函数（模块 / 实例 / 类 / 超 /
                     // 异常 / 七八种内建类型），每次属性访问都要进去 match 一遍。
@@ -3938,7 +3942,7 @@ impl VM {
                 op::SET_ATTR => {
                     let val = self.stack.pop().unwrap_or(Val::None_);
                     let obj = self.stack.pop().unwrap_or(Val::None_);
-                    let name = &self.module.names[ins.a as usize];
+                    let name = &self.module.names[nbase + ins.a as usize];
                     set_attr(obj, name, val)?;
                 }
                 op::GET_ITEM => {
@@ -4051,7 +4055,8 @@ impl VM {
                     })));
                 }
                 op::IMPORT => {
-                    let name = self.module.names[ins.a as usize].clone();
+                    // 🔴 **M280**：同上，名字表加基址（包里的 `导入 数学` 靠它）
+                    let name = self.module.names[nbase + ins.a as usize].clone();
                     let src = ins.b;
                     // 沙箱守卫：**先问它**（与 Python 的 `do_import` 同序）。
                     // 行/列这里给 0，由 `fill_error_loc` 统一补成这条 `导入` 指令

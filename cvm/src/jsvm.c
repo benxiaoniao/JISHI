@@ -2085,7 +2085,12 @@ static int run_loop(JsVm *vm) {
             case JS_OP_GET_ATTR: {
                 JVal obj = POP(vm), out;
                 SAVE_IP();
-                if (HC(vm, getattr)(&obj, a, &out, line, col) != 0) {
+                /* 🔴 **M280**：名字表加基址（`f->names_base`）。
+                 *    M237 给 LOAD_CONST / LOAD_GLOBAL 加了，**漏了属性访问和导入**
+                 *    —— 于是「包里的函数用标准库」（`数学.开方`）会在运行期报
+                 *    「模块里没有那个成员」（下标指到主程序的名字表里去了）。
+                 *    Rust 侧同一处（`lib.rs` 的 GET_ATTR），两边一起改的。 */
+                if (HC(vm, getattr)(&obj, f->names_base + a, &out, line, col) != 0) {
                     release_val(vm, obj); goto dispatch_err;
                 }
                 release_val(vm, obj);
@@ -2117,7 +2122,10 @@ static int run_loop(JsVm *vm) {
              * 调用失败用 (line, col)。 */
             case JS_OP_METHOD_CALL: {
                 int nargs = a;
-                int name_idx = b;
+                /* 🔴 **M280**：方法名的下标也要加基址 —— 与 `GET_ATTR` 同一个道理。
+                 *    `数学.开方(x)` 在 C VM 上走的是 `METHOD_CALL`（融合指令），
+                 *    漏了这里，包里的 `数学.开方` 会去找主程序同下标的那个名字。 */
+                int name_idx = f->names_base + b;
                 int gcol = c;                 /* 属性名列（= 老 GET_ATTR 的列） */
                 int fn_base = vm->sp - (1 + nargs);
                 JVal obj = vm->stack[fn_base];
@@ -2136,7 +2144,7 @@ static int run_loop(JsVm *vm) {
             case JS_OP_SET_ATTR: {
                 JVal val = POP(vm), obj = POP(vm);
                 SAVE_IP();
-                if (HC(vm, setattr)(&obj, a, &val, line, col) != 0) {
+                if (HC(vm, setattr)(&obj, f->names_base + a, &val, line, col) != 0) {
                     release_val(vm, obj); release_val(vm, val); goto dispatch_err;
                 }
                 release_val(vm, obj); release_val(vm, val);
@@ -2343,7 +2351,7 @@ static int run_loop(JsVm *vm) {
                 JVal out;
                 SAVE_IP();
                 /* c = 别名下标（-1 表示没别名），宿主据此决定要不要提示遮蔽 */
-                if (HC(vm, do_import)(a, b, c, &out, line, col) != 0) goto dispatch_err;
+                if (HC(vm, do_import)(f->names_base + a, b, c, &out, line, col) != 0) goto dispatch_err;
                 PUSH(vm, out);
                 break;
             }

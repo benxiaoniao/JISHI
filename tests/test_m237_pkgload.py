@@ -355,3 +355,76 @@ def test_模块与函数在表里():
     模块 = {m["module"]: m for m in 规格["stdlib"]}
     assert "包" in 模块, "`包` 没注册进标准库表"
     assert any(f["name"] == "加载" for f in 模块["包"]["functions"]), 模块["包"]
+
+
+# ---------------------------------------------------------------------------
+# M280：包里用**标准库** —— M237 的包全是纯 `.jsh`，这条从没验过
+# ---------------------------------------------------------------------------
+
+_用标准库的包 = {
+    "入口.jsh": ('导入 数学\n'
+                 '\n'
+                 '函数 开方们(数)：\n'
+                 '    返回 数学.开方(数)\n'
+                 '函数 打招呼(名)：\n'
+                 '    返回 "你好，" + 名\n'),
+}
+
+_用标准库的源 = '''导入 包
+令 插 = 包.加载("插件")
+打印(插["打招呼"]("世界"))
+打印(插["开方们"](16))
+令 换 = 插["开方们"]
+打印("当值用:", 换(25))
+'''
+
+
+@pytest.mark.parametrize("引擎", ["rust", "cvm"])
+def test_包内能用标准库(引擎, tmp_path):
+    """🔴 **M280**：包里的 `导入 数学` 必须能用（M237 只验了纯 `.jsh` 的包）。
+
+    ## 这条为什么曾经红
+
+    M237 给 `LOAD_CONST` / `LOAD_GLOBAL` 加了「表基址」，**漏了三处**：
+
+    | 漏的地方 | 症状 |
+    |---|---|
+    | `GET_ATTR`（Rust）/ `METHOD_CALL`（C） | `数学.开方` 去找**主程序**同下标的那个名字 |
+    | `IMPORT` | 包里的 `导入 数学` 登记到错的位置 |
+    | `SET_ATTR` | 同 GET_ATTR（包里少见） |
+
+    症状是 **E0302「模块「数学」里没有「打印」」** —— 归错原因的话会往
+    「包没生效」上查，实际上是**下标差了 `names_base`**。
+
+    ⚠️ 树遍历一直是好的（Python 的 `导入` 是运行期 import，没有表下标这回事）
+    ⇒ **只在字节码执行器上才暴露**。
+    """
+    _建包(tmp_path, "插件", _用标准库的包)
+    文件 = tmp_path / f"std-{引擎}-{os.getpid()}.jsh"
+    文件.write_text(_用标准库的源, encoding="utf-8", newline="\n")
+
+    if 引擎 == "rust":
+        if not RUST_EXE.is_file():
+            pytest.skip("没有 Rust 发行版（cargo build --release）")
+        命令 = [str(RUST_EXE), str(文件)]
+    else:
+        if not _HAS_CVM:
+            pytest.skip("C 虚拟机动态库不可用（先跑 python cvm/build.py）")
+        码 = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "from oracle.jishi.cvm_bind import run_source_c\n"
+            f"src = open({str(文件)!r}, encoding='utf-8').read()\n"
+            f"run_source_c(src, {str(文件)!r})\n"
+        )
+        命令 = [sys.executable, "-c", 码]
+
+    r = subprocess.run(命令, cwd=str(tmp_path), capture_output=True, text=True,
+                       encoding="utf-8", timeout=180)
+    assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")[-800:]
+    出 = (r.stdout or "").replace("\r\n", "\n")
+
+    甲 = _跑树遍历(_用标准库的源, tmp_path, "stdpkg")
+    assert 出 == 甲, f"[{引擎}] 与树遍历不一致：\n--- {引擎} ---\n{出}\n--- 树遍历 ---\n{甲}"
+    assert "4.0" in 出, f"[{引擎}] 包里的 `数学.开方(16)` 没给出 4.0：{出}"
+    assert "当值用: 5.0" in 出, f"[{引擎}] 包里的函数当值用不对：{出}"
