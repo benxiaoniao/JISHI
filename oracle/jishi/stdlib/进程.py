@@ -58,6 +58,8 @@ __all__ = [
     "进程号", "存在",
     # M230（L-13）：字节级读（LSP / DAP 的 Content-Length 分帧要用）
     "读块", "读可用",
+    # M278（P-4）：stderr 的字节级读（半行 / 无换行的日志尾巴）
+    "读错误块",
 ]
 
 
@@ -67,7 +69,7 @@ class 进程句柄:
     #: `类型()` 读它（与 Rust 的 `NativeObj.type_name` 同口径）
     _jishi_type_name = "进程"
 
-    def __init__(self, popen):
+    def __init__(self, popen, 错误缓冲: int = 0):
         self._p = popen
         self._出队: _py_queue.Queue = _py_queue.Queue()
         self._错队: _py_queue.Queue = _py_queue.Queue()
@@ -76,6 +78,9 @@ class 进程句柄:
         #: **M230**：stdout 的**原始字节**（`读块` / `读可用` 用）。
         #: 与 `_出队` 是两个**独立**视图：混用不会崩，但同一段输出会两边各看到一次。
         self._字节箱 = _字节箱()
+        #: 🔴 **M278**：stderr 的原始字节（`读错误块` 用）。
+        #: 与 stdout 那个是**两个独立实例** —— 两条管道的字节不能混。
+        self._错字节箱 = _字节箱()
         # 🔴 守护线程：主程序退出时**不等**它们。子进程（或它的孙进程）攥着
         #    管道不放时，非守护线程会让解释器在退出时干等 —— 就是那个 8.4 秒。
         _py_threading.Thread(target=_泵,
@@ -83,7 +88,7 @@ class 进程句柄:
                              daemon=True).start()
         if popen.stderr is not None:
             _py_threading.Thread(target=_泵,
-                                 args=(popen.stderr, self._错队, self._错完),
+                                 args=(popen.stderr, self._错队, self._错完, self._错字节箱, 错误缓冲),
                                  daemon=True).start()
         else:
             # `合并错误=真`：stderr 已经并进 stdout，这条队列**立刻就是空的**
@@ -181,6 +186,26 @@ def 读块(句柄, 最多=65536, 超时=None):
     return JishiBytes(h._字节箱.取(min(int(最多), 64 * 1024 * 1024), _超时(超时, "读块")))
 
 
+def 读错误块(句柄, 最多=65536, 超时=None):
+    """**M278**：读 stderr 的最多这么多**字节**（与 `读块` 同签名，只是换条管线）。
+
+    🔴 为什么需要：有些程序往 stderr 打的是**半行**（用回车符原地刷新进度条）
+    或者**没有换行**的日志尾巴，`读错误行` 会一直等那个换行。按字节读能拿到
+    「现在有什么」。
+
+    ⚠️ **一个句柄只用一种读法**：`读错误行` 和 `读错误块` 混用会各看到一遍
+    （两个视图独立消费）—— 与 `读行`/`读块` 同一条纪律。
+
+    ⚠️ **超时给空字节，不抛错**（与 `读块` / `网络.获取流` 同一个口径）。
+    """
+    h = _句柄(句柄, "读错误块")
+    if isinstance(最多, bool) or not isinstance(最多, int) or 最多 <= 0:
+        raise RunTypeError(
+            f"「读错误块」的第二个参数（最多几个字节）要正整数，给的是「{_类名(最多)}」")
+    h._错字节箱.开()
+    return JishiBytes(h._错字节箱.取(min(int(最多), 64 * 1024 * 1024), _超时(超时, "读错误块")))
+
+
 def 读可用(句柄) -> int:
     """**M230**：现在有多少字节可读（**不阻塞**）。
 
@@ -191,7 +216,7 @@ def 读可用(句柄) -> int:
     return h._字节箱.可用()
 
 
-def _泵(流, 队, 完, 字节箱=None):
+def _泵(流, 队, 完, 字节箱=None, 上限行=0):
     """把管道里的**字节**读进来（后台线程）：切行给 `队`，原样存进 `字节箱`。
 
     📌 **M230**：以前只会按行（`readline`），于是 LSP / DAP 那种
@@ -220,6 +245,14 @@ def _泵(流, 队, 完, 字节箱=None):
                 if 位 < 0:
                     break
                 行, 尾 = 尾[:位], 尾[位 + 1:]
+                # 🔴 **M278**：超上限就**丢最旧的**（环形）。`上限行=0` 时行为与以前逐字相同。
+                # ⚠️ 用 `qsize()` 判而不是 `Queue(maxsize=…)`：后者满了 `put` 会**阻塞**，
+                #    泵线程一停管道就满、子进程跟着卡 —— 那正是这一站要修的病。
+                if 上限行 > 0 and 队.qsize() >= 上限行:
+                    try:
+                        队.get_nowait()
+                    except _py_queue.Empty:
+                        pass
                 队.put(行.rstrip(b"\r").decode("utf-8", "replace"))
     except (ValueError, OSError):
         pass
@@ -293,7 +326,10 @@ def 启动(命令, 参数们=None, 选项=None) -> 进程句柄:
     - `选项`：字典，可省。支持的键：
       - `"目录"`：子进程的工作目录；
       - `"环境"`：字典，**追加/覆盖**到当前环境变量上（不是整体替换）；
-      - `"合并错误"`：真 ⇒ stderr 并进 stdout（那时 `读错误行` 永远给 `空`）。
+      - `"合并错误"`：真 ⇒ stderr 并进 stdout（那时 `读错误行` 永远给 `空`）；
+      - `"错误缓冲"`：**M278** —— stderr 最多留多少**行**（默认 0 = 不限）。
+        接日志量大的服务（rust-analyzer 那种）时给个 200，旧行自动丢，
+        内存不涨、语言侧也不会「永远在追旧日志」。
     """
     命令 = _文本(命令, "启动")
     if 参数们 is None:
@@ -304,6 +340,8 @@ def 启动(命令, 参数们=None, 选项=None) -> 进程句柄:
     目录 = None
     环境 = None
     合并 = False
+    #: 🔴 **M278 / L-14**：stderr 最多留多少行（0 = 不限，与以前逐字相同）
+    错误缓冲 = 0
     if 选项 is not None:
         if not isinstance(选项, dict):
             raise RunTypeError("「启动」的选项要给字典（可省略）")
@@ -317,6 +355,11 @@ def 启动(命令, 参数们=None, 选项=None) -> 进程句柄:
             环境 = dict(_py_os.environ)
             环境.update({str(k): str(v) for k, v in 环境值.items()})
         合并 = bool(选项.get("合并错误", False))
+        # 🔴 **M278 / L-14**：`错误缓冲` = stderr 最多留多少行（0 = 不限）。
+        缓冲值 = 选项.get("错误缓冲", 0)
+        if isinstance(缓冲值, bool) or not isinstance(缓冲值, int) or 缓冲值 < 0:
+            raise RunValueError("「启动」的 `错误缓冲` 要给非负整数（行数，0 = 不限）")
+        错误缓冲 = 缓冲值
     try:
         p = _py_subprocess.Popen(
             [命令] + argv,
@@ -331,7 +374,7 @@ def 启动(命令, 参数们=None, 选项=None) -> 进程句柄:
         raise RunError(f"起不来进程「{命令}」：找不到这个程序")
     except OSError as e:
         raise RunError(f"起不来进程「{命令}」：{e}")
-    return 进程句柄(p)
+    return 进程句柄(p, 错误缓冲)
 
 
 def 写文本(句柄, 内容) -> bool:

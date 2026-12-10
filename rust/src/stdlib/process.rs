@@ -62,6 +62,20 @@ struct 管线 {
     /// **读走并丢掉**了（M230 实测：直连 `jishi lsp` 收到的永远是空字节）。
     /// 代价是所有子进程输出多存一份字节副本；对「交互式子进程」这个量级可以接受。
     要字节: std::sync::atomic::AtomicBool,
+    /// 🔴 **M278 / 磐石 IDE 的 L-14**：`行们` 最多留多少行（**0 = 不限**）。
+    ///
+    /// **为什么需要**：泵线程一直在读，`行们` 却**没有上限** ——
+    /// 接 `rust-analyzer` 这种日志量大的服务时，队列会涨到几万行：
+    /// 内存一直涨，而语言侧「每拍读 20 行」永远追不上（表现是
+    /// 「服务活着但再也不回请求」，其实是排队的旧日志还没读完）。
+    ///
+    /// 设了上限之后：**旧行自动丢**，只留最近 N 行。
+    /// 这正是「日志」该有的语义 —— 没人要 10 分钟前的 stderr，
+    /// 要的是「它刚才说了什么」。
+    ///
+    /// ⚠️ **只限 `行们`，不限 `字节`**：`字节` 是 `读块` 的视图（LSP/DAP 分帧），
+    /// 丢一个字节整帧就废了 —— 那条路必须完整。
+    上限行: std::sync::atomic::AtomicUsize,
 }
 
 struct 管线状态 {
@@ -82,6 +96,7 @@ impl 管线 {
             }),
             信号: Condvar::new(),
             要字节: std::sync::atomic::AtomicBool::new(true),
+            上限行: std::sync::atomic::AtomicUsize::new(0),
         })
     }
 
@@ -284,6 +299,11 @@ pub(crate) fn module() -> std::collections::HashMap<String, Val> {
             need("读可用", args, 1)?;
             读可用(args)
         },
+        // 🔴 **M278**：stderr 的「按字节读」—— 与 `读块` 同签名，只是换条管线。
+        "读错误块" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("读错误块", args, 1, 3)?;
+            读块通用(args, true)
+        },
         "在运行" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("在运行", args, 1)?;
             在运行(args)
@@ -344,6 +364,8 @@ fn 启动(args: &[Val]) -> R {
     // 写成 `if let Some(x) = dict_get(&d.borrow(), …)` 时，那个临时的 `Ref`
     // 会活到整个 `if let` 结束，编译器会报「`d` 活得不够久」。
     let mut 合并 = false;
+    //: 🔴 M278：stderr 环形缓冲的行数上限（0 = 不限，与以前逐字相同）。
+    let mut 错误缓冲: usize = 0;
     if let Some(选项) = args.get(2) {
         if !matches!(选项, Val::None_) {
             let d = match 选项 {
@@ -367,6 +389,24 @@ fn 启动(args: &[Val]) -> R {
             let 合并值 = crate::dict_get(&d.borrow(), &Val::Str("合并错误".into()));
             if let Some(v) = 合并值 {
                 合并 = crate::truthy(v);
+            }
+            // 🔴 **M278 / L-14**：`错误缓冲` = stderr 最多留多少行（**0 = 不限**）。
+            //
+            // 为什么不叫「缓冲大小」：这个数**不是字节**，是**行** ——
+            // 名字里带「行」反而更长，而「错误缓冲」在这门语言里读起来就顺
+            // （`{"错误缓冲": 200}` = 「错误留最近 200 行」）。
+            let 错误缓冲值 = crate::dict_get(&d.borrow(), &Val::Str("错误缓冲".into()));
+            if let Some(v) = 错误缓冲值 {
+                let n = crate::stdlib::as_num(&v).map_err(|_| {
+                    err("类型错误", "「启动」的 `错误缓冲` 要一个整数（行数，0 = 不限）")
+                })?;
+                if n < 0.0 {
+                    return Err(err(
+                        "值错误",
+                        format!("「启动」的 `错误缓冲` 不能是负数（给的是 {n}）"),
+                    ));
+                }
+                错误缓冲 = n as usize;
             }
         }
     }
@@ -404,6 +444,12 @@ fn 启动(args: &[Val]) -> R {
     //    要自己开管道就得引第三方。两个读线程喂一个队列已经够用 ——
     //    **跨管道的先后顺序**本来也不保证（Python 的 `stderr=STDOUT` 是真合并，
     //    这里退一步：每条管道内部有序，管道之间按到货顺序）。
+    if 错误缓冲 > 0 {
+        // 🔴 **M278**：`错误缓冲` 只作用于**真正的 stderr 管线**。
+        // `合并错误` 时 stderr 喂的是 stdout 那条队列 —— 那条是用户主动要看的
+        // 全部输出，限长会让他丢东西（且 `读行` 读 stdout 也走它）。
+        错.上限行.store(错误缓冲, std::sync::atomic::Ordering::Relaxed);
+    }
     match 错pip {
         Some(pipe) => 起读线程(pipe, if 合并 { 出.clone() } else { 错.clone() }),
         None => 错.状态.lock().unwrap().完 = true,
@@ -464,6 +510,14 @@ fn 起读线程(pipe: impl std::io::Read + Send + 'static, 线: Arc<管线>) {
                 }
                 st.行们
                     .push_back(String::from_utf8_lossy(&行).into_owned());
+                // 🔴 **M278**：超上限就**丢最旧的**（环形）。
+                // ⚠️ 只在**超出的那一刻**丢一行 —— 用 `if` 不用 `while`：
+                //    上限是构造时设的、之后不变，一次 push 最多超 1。
+                //    （万一以后允许运行期改上限，这里要改成 while。）
+                let 限 = 线.上限行.load(std::sync::atomic::Ordering::Relaxed);
+                if 限 > 0 && st.行们.len() > 限 {
+                    st.行们.pop_front();
+                }
             }
             drop(st);
             线.信号.notify_all();
@@ -530,7 +584,21 @@ fn 读(args: &[Val], 读错误: bool) -> R {
 /// ⚠️ **超时给空字节，不报错** —— 与 `网络.获取流` 同一个口径。
 #[cfg(not(target_arch = "wasm32"))]
 fn 读块(args: &[Val]) -> R {
-    let obj = 句柄(&args[0], "读块")?;
+    读块通用(args, false)
+}
+
+/// `读块` / `读错误块` 的共用体。`读错误 = true` 时走 stderr 那条管线。
+///
+/// 🔴 **M278 / P-4**：为什么要有 `读错误块` ——
+/// 语言侧写「读一批、处理一批」时，**按行读不够**：
+/// 有些程序往 stderr 打的是**半行**（用回车符原地刷新进度条）或者**没有换行**
+/// 的日志尾巴，`读错误行` 会一直等那个换行。按字节读能拿到「现在有什么」。
+///
+/// ⚠️ **一个句柄只用一种读法**（`读错误行` 和 `读错误块` 混用会各看到一遍）——
+/// 与 `读行`/`读块` 同一条纪律，模块头写明了。
+fn 读块通用(args: &[Val], 读错误: bool) -> R {
+    let 名 = if 读错误 { "读错误块" } else { "读块" };
+    let obj = 句柄(&args[0], 名)?;
     let 最多 = match args.get(1) {
         None | Some(Val::None_) => 65536usize,
         Some(Val::Int(i)) => {
@@ -538,7 +606,7 @@ fn 读块(args: &[Val]) -> R {
             if n <= 0 {
                 return Err(err(
                     "值错误",
-                    "「读块」的第二个参数（最多几个字节）要大于 0".to_string(),
+                    format!("「{名}」的第二个参数（最多几个字节）要大于 0"),
                 ));
             }
             (n as usize).min(64 * 1024 * 1024)
@@ -547,16 +615,16 @@ fn 读块(args: &[Val]) -> R {
             return Err(err(
                 "类型错误",
                 format!(
-                    "「读块」的第二个参数要整数（最多几个字节），给的是{}",
+                    "「{名}」的第二个参数要整数（最多几个字节），给的是{}",
                     crate::type_label(other)
                 ),
             ))
         }
     };
-    let 限 = 超时(args, "读块", 2)?;
+    let 限 = 超时(args, 名, 2)?;
     let 线 = {
         let st = 借(&obj);
-        st.出.clone()
+        if 读错误 { st.错.clone() } else { st.出.clone() }
     };
     // 第一次读块时才开字节视图（普通用途不多存一个字节）
     线.要字节
@@ -564,6 +632,7 @@ fn 读块(args: &[Val]) -> R {
     let 块 = 线.取字节(最多, 限);
     Ok(Val::Bytes(std::rc::Rc::new(块)))
 }
+
 
 /// **M230**：`进程.读可用(句柄)` → 现在有多少字节可读（**不阻塞**）。
 ///
