@@ -201,8 +201,15 @@ impl 备份 {
         };
         // 先把安装目录清空（半成品文件不能留），再把备份搬回去。
         // 🔴 不能「先复制再清空」：同名文件会被新写的半成品顶掉。
+        //
+        // 🔴 **M283**：这里原来用 `remove_dir_all` —— 它在「正在运行的 exe」上会
+        //   **删一半就报错返回**（实测：`bin/jishi.exe` 删掉了，`uninstall.exe` 和
+        //   `清单.json` 留着），于是回滚也失败，用户手里是**半个旧版 + 半个新版**。
+        //   改成逐文件清、删不掉的**改名让路**：名字腾出来就够还原了。
         if self.源.exists() && fs::remove_dir_all(&self.源).is_err() {
-            return false;
+            if !清目录(&self.源) {
+                return false;
+            }
         }
         if 复刻目录树(副本, &self.源).is_err() {
             return false;
@@ -274,11 +281,154 @@ fn 复刻目录树(从: &Path, 到: &Path) -> io::Result<()> {
         if ty.is_dir() {
             复刻目录树(&源, &目标)?;
         } else if ty.is_file() {
-            fs::copy(&源, &目标)?;
+            // **M283**：目标可能是正在运行的 exe（回滚时要换回去的正是它）——
+            // 写不进就先把旧的改名让路，再拷。
+            match fs::copy(&源, &目标) {
+                Ok(_) => {}
+                Err(e) if 该让路(&目标, &e) => {
+                    让路(&目标)?;
+                    fs::copy(&源, &目标)?;
+                }
+                Err(e) => return Err(e),
+            }
         }
         // 符号链接/设备文件跳过：安装目录里不该有，复制它们只会引入歧义
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 「文件正被占用」—— 升级时要换掉的往往正是**当前进程自己的 exe**
+// ---------------------------------------------------------------------------
+//
+// Windows 上这三件事的结果**不一样**（2026-12-11 实测）：
+//
+// | 操作 | 运行中的 exe |
+// |---|---|
+// | 打开写入（`fs::write`） | ❌ os error 32「另一个程序正在使用此文件」 |
+// | 直接删除 | ⚠️ 有时成功、有时失败（看打开时给没给 `FILE_SHARE_DELETE`） |
+// | **改名** | ✅ 一定成功 |
+//
+// ⇒ 唯一可靠的办法是**先改名让路再写**。这不是绕路，是 Windows 的规矩：
+//   正在映射的映像可以改名（句柄跟着走），不能就被地覆盖。
+
+/// 这个 `io::Error` 是不是「文件正被占用」。
+pub fn 被占用(e: &io::Error) -> bool {
+    match e.raw_os_error() {
+        // Windows：5 = 拒绝访问，32 = 共享冲突
+        Some(5) | Some(32) => cfg!(windows),
+        // POSIX：26 = ETXTBSY（正在执行），13 = EACCES
+        Some(26) | Some(13) => !cfg!(windows),
+        _ => false,
+    }
+}
+
+/// 「让路」用的后缀。带它的是**旧版本留下的、暂时删不掉**的文件，
+/// 下次安装 / 卸载会顺手清掉（`清旧残留`）。
+pub const 让路后缀: &str = ".jishi-旧";
+
+/// 某个路径对应的「让路名」（`bin/jishi.exe` → `bin/jishi.exe.jishi-旧`）。
+pub fn 让路名(全: &Path) -> PathBuf {
+    let 名 = 全
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    全.with_file_name(format!("{名}{让路后缀}"))
+}
+
+/// 把文件改名让路（同名残留先删）。
+fn 让路(全: &Path) -> io::Result<()> {
+    let 旧 = 让路名(全);
+    let _ = fs::remove_file(&旧);
+    fs::rename(全, &旧)
+}
+
+/// 写一个文件；**目标正被占用**就先把它改名让路再写。
+///
+/// `jishi 升级` 要换的 `bin/jishi.exe` 正是**它自己**：不改名让路，
+/// 这条命令在任何机器上都必然失败（0.3.9 之前的版本就是这样，
+/// 只是没人从安装程序版升级过，所以一直没暴露）。
+pub fn 写文件(全: &Path, 数据: &[u8]) -> io::Result<()> {
+    match fs::write(全, 数据) {
+        Err(e) if 该让路(全, &e) => {
+            让路(全)?;
+            fs::write(全, 数据)
+        }
+        r => r,
+    }
+}
+
+/// 「这个错该不该用改名让路绕过？」
+///
+/// ⚠️ **不能只看错误码**：目标是个**目录**（用户手滑建了个同名目录）时也是
+/// os error 5「拒绝访问」—— 那种情况必须**照实报错**，把人家目录改名挪走
+/// 才是真的闯祸（`test_m200::test_装砸了整个还原` 就是拿这个造失败的）。
+/// 所以要求「那里确实是个**文件**」。
+pub fn 该让路(全: &Path, e: &io::Error) -> bool {
+    if !被占用(e) {
+        return false;
+    }
+    fs::symlink_metadata(全)
+        .map(|m| m.is_file())
+        .unwrap_or(false)
+}
+
+/// 逐文件清空一个目录（**不用 `remove_dir_all`**）。
+///
+/// 删不掉的（正在运行的 exe）改成**改名让路**；改名也不行才算失败。
+/// 返回 `true` = 每个文件都腾出了名字（目录可能还在，但里面没有同名文件了）。
+pub fn 清目录(目录: &Path) -> bool {
+    let mut 全清 = true;
+    let Ok(rd) = fs::read_dir(目录) else {
+        return false;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(ty) = e.file_type() else {
+            全清 = false;
+            continue;
+        };
+        if ty.is_dir() {
+            if !清目录(&p) {
+                全清 = false;
+            }
+            if fs::remove_dir(&p).is_err() {
+                全清 = false;   // 非空（用户放了东西）就留着，不硬来
+            }
+        } else if fs::remove_file(&p).is_err() && 让路(&p).is_err() {
+            全清 = false;
+        }
+    }
+    全清
+}
+
+/// 清掉「让路」留下的 `*.jishi-旧`（删不掉的留着 —— 它还在跑，下次再来）。
+///
+/// 什么时候还有残留：**升级换掉的正是当前进程的 exe** 时，安装器那边删不掉；
+/// 得等 `jishi 升级` 打印完结果、自己退出前再删一次（它删得掉自己的映像）。
+/// 万一两处都没删成，下次安装 / 卸载会清掉。返回清掉了几个。
+pub fn 清旧残留(目录: &Path) -> usize {
+    let mut 清了 = 0usize;
+    let Ok(rd) = fs::read_dir(目录) else {
+        return 0;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        match e.file_type() {
+            Ok(t) if t.is_dir() => 清了 += 清旧残留(&p),
+            Ok(_) => {
+                let 是残留 = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().ends_with(让路后缀))
+                    .unwrap_or(false);
+                if 是残留 && fs::remove_file(&p).is_ok() {
+                    清了 += 1;
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    清了
 }
 
 // ---------------------------------------------------------------------------

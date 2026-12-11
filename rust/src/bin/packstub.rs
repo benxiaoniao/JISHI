@@ -1029,7 +1029,11 @@ fn 解到(
         if let Some(父) = 全.parent() {
             fs::create_dir_all(父).map_err(|e| format!("建目录「{}」失败：{e}", 父.display()))?;
         }
-        fs::write(&全, 数据).map_err(|e| format!("写「{}」失败：{e}", 全.display()))?;
+        // 🔴 **M283**：走 `installer::写文件` —— 目标是**正在运行的 exe** 时
+        //    `fs::write` 必然 os error 32（`jishi 升级` 换的就是它自己那个 exe）。
+        //    那条路会先改名让路再写。详见 `installer.rs` 顶部那张表。
+        jishi_ffi::installer::写文件(&全, 数据)
+            .map_err(|e| format!("写「{}」失败：{e}", 全.display()))?;
         第 += 1;
         if let Some(f) = 进度 {
             if 第 % 每 == 0 || 第 == 总 {
@@ -1041,7 +1045,8 @@ fn 解到(
     // 清单也留一份在安装目录：卸载/升级/事后核对都靠它（它不在 payload 里，
     // 所以不会被当成用户文件删掉）。
     if let Some((_, 原文)) = 包.条目们.iter().find(|(n, _)| n == 清单名) {
-        fs::write(目标.join(清单名), 原文).map_err(|e| format!("写清单失败：{e}"))?;
+        jishi_ffi::installer::写文件(&目标.join(清单名), 原文)
+            .map_err(|e| format!("写清单失败：{e}"))?;
     }
     Ok(())
 }
@@ -1073,7 +1078,7 @@ fn 安装(
     // 这样它不需要包里那些文件，也能自己知道自己是谁。
     let off = 找载荷(自身).map(|(o, _)| o).ok_or("内部错误：找不到载荷偏移")?;
     let 卸载路径 = 目标.join(卸载名);
-    fs::write(&卸载路径, &自身[..off])
+    jishi_ffi::installer::写文件(&卸载路径, &自身[..off])
         .map_err(|e| format!("写卸载程序「{}」失败：{e}", 卸载路径.display()))?;
 
     let 目录文 = 目标.display().to_string();
@@ -1380,6 +1385,36 @@ fn 装并管升级(
                     println!("  清掉 {删了} 个旧版本才有的文件（你自己的文件不在里面）");
                 }
             }
+
+            // 🔴 **M283**：升级换掉的正是**当前进程的 exe**，安装器那边删不掉
+            // （还在跑），会留一个 `.jishi-旧`。这里先清一遍上一轮的；
+            // 这一轮新留下的只能等下次启动清（`selfupdate::清升级残留`）。
+            //
+            // ⚠️ 这两块**必须在 `if let Some(旧)` 之外**：从 **Inno 版**升级过来时
+            //   安装目录里没有 `清单.json` ⇒ `已装` 是 `None`、走的是「全新安装」分支，
+            //   而那种情况恰恰最需要清理（第一版就写在里面，判据直接红了）。
+            let 清了残留 = 内核::清旧残留(&目录);
+            if 清了残留 > 0 && !静默 {
+                println!("  清掉 {清了残留} 个上次升级留下的旧文件");
+            }
+
+            // 🔴 **M283**：从 **Inno 版**升级过来时，安装目录里还躺着它的
+            // `unins000.exe`。「应用和功能」里那条旧记录指向它 —— 点一下就会
+            // 按**旧版本的清单**删文件，删的正是刚装好的这些（用户会以为「卸载
+            // 新版本把我搞坏了」）。它已经没用了，直接删掉；那条死记录让用户
+            // 在系统设置里顺手清掉。
+            let mut 删了旧卸载器 = false;
+            for 名 in ["unins000.exe", "unins000.dat"] {
+                let p = 目录.join(名);
+                if p.is_file() && fs::remove_file(&p).is_ok() {
+                    删了旧卸载器 = true;
+                }
+            }
+            if 删了旧卸载器 && !静默 {
+                println!("  ⚠️ 删掉了旧版 Inno 的卸载器（unins000.exe）——");
+                println!("     「应用和功能」里会剩一条指向它的旧记录，");
+                println!("     点它只会提示找不到文件（不会再删东西），去系统设置里删掉那条即可。");
+            }
             内核::日志("完成");
             if let Some(f) = 进度 {
                 f(1.0, "完成");
@@ -1446,13 +1481,32 @@ fn 卸载(目标: &Path, 静默: bool) -> Result<(), String> {
     }
 
     let mut 删了 = 0usize;
+    //: **M283**：删不掉的（正在跑的那个 `bin/jishi.exe`）——改名让开 + 挂「重启后删」
+    let mut 待重启 = 0usize;
     for 路径 in &路径们 {
         let 全 = 目标.join(路径.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if fs::remove_file(&全).is_ok() {
-            删了 += 1;
+        match fs::remove_file(&全) {
+            Ok(()) => 删了 += 1,
+            Err(e) if jishi_ffi::installer::该让路(&全, &e) => {
+                // 🔴 卸载命令自己就是从 `bin/jishi.exe` 里跑起来的，那个文件
+                //    **删不掉**（Windows 不让删正在映射的映像，只让改名）。
+                //    以前这里 `if let Ok(..)` 静默跳过 ⇒ 打印「✅ 已卸载」而目录还在
+                //    （实测：`装/bin/jishi.exe` 留着）。改名 + 重启后删，至少是真的会没了。
+                let 旧名 = jishi_ffi::installer::让路名(&全);
+                if fs::rename(&全, &旧名).is_ok() {
+                    待重启 += 1;
+                    let _ = reg::安排重启后删除(&旧名.display().to_string());
+                }
+            }
+            Err(_) => {}
         }
     }
     let _ = fs::remove_file(&清单路径);
+
+    // **M283**：升级时「让路」留下的 `*.jishi-旧` 不在清单里 —— 不清掉的话
+    // 最后那个 `remove_dir(目标)` 永远失败，用户会看到一个残留目录。
+    // 此时旧 exe 已经不在跑了，删得掉。
+    jishi_ffi::installer::清旧残留(目标);
 
     // 卸载程序自己删不掉自己（正被锁着）。先把它挪到临时目录 —— 挪是允许的，
     // 删不行 —— 目录立刻就空了；再给它挂一个「重启后删」的标记。
@@ -1515,7 +1569,15 @@ fn 卸载(目标: &Path, 静默: bool) -> Result<(), String> {
     let _ = 减path(&目标.display().to_string());
 
     if !静默 {
-        println!("已卸载：{}（删了 {删了} 个文件）", 目标.display());
+        if 待重启 > 0 {
+            println!(
+                "已卸载：{}（删了 {删了} 个文件；还有 {待重启} 个正在使用中，\
+                 已安排**重启时**清掉 —— 重启后安装目录会彻底消失）",
+                目标.display()
+            );
+        } else {
+            println!("已卸载：{}（删了 {删了} 个文件）", 目标.display());
+        }
         if !挪走了 {
             println!("  ⚠️ 卸载程序自己被占用，已挂到「重启后删除」");
         }

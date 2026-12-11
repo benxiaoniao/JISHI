@@ -68,6 +68,10 @@ struct Opts {
 }
 
 pub fn main_cli(args: &[String]) -> ExitCode {
+    // 🔴 **M283**：升级换掉的 `bin/jishi.exe` 是**升级命令自己的映像**，
+    //    那一趟删不掉（Windows 不让删正在映射的映像），只能改名让路。
+    //    「它不属于任何进程了」的第一个时刻就是这里 —— 顺手清掉。
+    crate::selfupdate::清升级残留();
     let mut o = Opts { timeout: 5.0, ..Default::default() };
     let mut i = 0;
     let mut seen_file = false;

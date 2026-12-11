@@ -13,7 +13,18 @@
 //! |---|---|
 //! | Linux / macOS（便携） | 解 tar.gz → 跑包里的 `install.sh`（它本来就是幂等的） |
 //! | Windows（便携，zip） | 解 zip → 换掉 `bin/` 与 `share/`（带备份 / 回滚） |
-//! | Windows（Inno 版） | 跑 `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` |
+//! | Windows 安装程序版 | 静默跑 `setup.exe`（**参数按安装器自己认的那套**，见下） |
+//!
+//! 🔴 **参数不是一套**（M283 踩的，0.3.10 发出去以后用户第一次从 Inno 版升级就炸了）：
+//!
+//! | 安装器 | 静默 | 指定目录 |
+//! |---|---|---|
+//! | **自研**（`jishi 打包 --目标 安装包`，0.3.4 起正式发版用的就是它） | `--静默`（也认 `/S`） | `--目标 <目录>` |
+//! | **Inno 向导版**（老版本） | `/VERYSILENT` | `/DIR="<目录>"` |
+//!
+//! 认错会得到「不认识这个参数 `/VERYSILENT`」+ 退出码 2 —— 而那正是**升级命令
+//! 自己在传的**。判法是看 setup.exe 尾部有没有 `JISHIPK1` 魔数（自研安装器
+//! 在自己末尾追加了载荷索引，`packstub::找载荷` 就靠它认自己）。
 //!
 //! 好处：安装逻辑只有一处（`install.sh` / `installer.iss`），升级只是「取包 + 校验 + 调它」。
 //!
@@ -134,7 +145,18 @@ impl 形态 {
 
     pub fn 名字(&self) -> &'static str {
         match self {
-            形态::安装程序版 { .. } => "Windows 安装程序版（Inno Setup）",
+            形态::安装程序版 { 卸载器, .. } => {
+                // **M283**：两代卸载器
+                if 卸载器
+                    .file_name()
+                    .map(|n| n.eq_ignore_ascii_case("uninstall.exe"))
+                    .unwrap_or(false)
+                {
+                    "Windows 安装程序版（自研安装器）"
+                } else {
+                    "Windows 安装程序版（Inno Setup）"
+                }
+            }
             形态::便携 { .. } => "便携版 / POSIX 版（解压安装）",
         }
     }
@@ -180,7 +202,8 @@ fn 猜安装目录() -> PathBuf {
     if cfg!(windows) {
         if let Ok(local) = std::env::var("LOCALAPPDATA") {
             let p = PathBuf::from(local).join("Programs").join("jishi");
-            if p.join("unins000.exe").is_file() {
+            // **M283**：自研安装器写的是 `uninstall.exe`
+            if p.join("uninstall.exe").is_file() || p.join("unins000.exe").is_file() {
                 return p;
             }
         }
@@ -189,14 +212,26 @@ fn 猜安装目录() -> PathBuf {
 }
 
 /// 识别安装形态。
+///
+/// 🔴 **M283**：卸载器有**两代**，都算「安装程序版」——
+///
+/// | 卸载器 | 谁写的 |
+/// |---|---|
+/// | `uninstall.exe` | **自研安装器**（`jishi 打包 --目标 安装包`，0.3.4 起正式发版） |
+/// | `unins000.exe` | Inno 向导版（老版本） |
+///
+/// 只认后者的话，用自研安装器装出来的 0.3.10 会被当成「便携版」——
+/// 于是 `jishi 升级` 去解 zip 就地替换、`jishi 卸载` 去找不存在的 `uninstall.sh`。
+/// 自研的排前面：从 Inno 版升级过来时**两个都在**，得认对的那一个。
 pub fn 安装形态() -> 形态 {
     let 目录 = 猜安装目录();
-    let 卸载器 = 目录.join("unins000.exe");
-    if 卸载器.is_file() {
-        形态::安装程序版 { 目录, 卸载器 }
-    } else {
-        形态::便携 { 目录 }
+    for 名 in ["uninstall.exe", "unins000.exe"] {
+        let 卸载器 = 目录.join(名);
+        if 卸载器.is_file() {
+            return 形态::安装程序版 { 目录, 卸载器 };
+        }
     }
+    形态::便携 { 目录 }
 }
 
 /// 本机现在是哪一版：先看安装目录里的 `VERSION`（`install.sh` / 升级时会写），
@@ -808,7 +843,11 @@ pub fn cmd_update(rest: &[String]) -> i32 {
 fn 安装方式说明(态: &形态, 资产集: &平台资产) -> String {
     match 态 {
         形态::安装程序版 { .. } => match &资产集.安装程序 {
-            Some(a) => format!("运行 {} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", a.文件),
+            Some(a) => format!(
+                "静默运行 {}（自研安装器 `--静默 --目标 <安装目录>`；\
+                 Inno 版自动换成 `/VERYSILENT /DIR=`）",
+                a.文件
+            ),
             None => "（这一版没有 Windows 安装程序资产，走不了静默升级）".to_string(),
         },
         形态::便携 { .. } => {
@@ -818,6 +857,76 @@ fn 安装方式说明(态: &形态, 资产集: &平台资产) -> String {
                 "解压 tar.gz → 跑包里的 install.sh（JISHI_HOME 指向当前安装目录）".to_string()
             }
         }
+    }
+}
+
+/// 每次启动顺手清掉「升级让路」留下的 `*.jishi-旧`（**M283**）。
+///
+/// ## 为什么非得在启动时清
+///
+/// 升级要换掉的 `bin/jishi.exe` **正是升级命令自己的映像**。Windows 上这种文件
+/// **覆盖不了、也删不掉**（`DeleteFile` 对正在映射的映像返回共享冲突），
+/// **只有改名可以**。于是安装器只能把它改名成 `bin/jishi.exe.jishi-旧` 让开名字，
+/// 新的写进去 —— 那个旧文件得等**它不属于任何进程**了才能删。
+///
+/// 下一次启动就是那个时候：这时旧映像早没了，删得掉。
+/// 实测（2026-12-11）：`jishi 升级` 打印完结果的同一进程里删不掉自己
+/// （判据 `test_m283_upgrade_installer` 钉着这条），所以只能推迟到这里。
+///
+/// ⚠️ 正常路径上这里什么也不做（目录里没有 `.jishi-旧` 直接返回），
+/// 一次 `read_dir` 的量级，不影响启动。
+pub fn 清升级残留() {
+    if !cfg!(windows) {
+        return;
+    }
+    let 目录 = 猜安装目录();
+    if !目录.is_dir() {
+        return;
+    }
+    let _ = crate::installer::清旧残留(&目录);
+}
+
+/// 这个安装程序是**我们自己的**（`jishi 打包 --目标 安装包` 产的存根），
+/// 还是 **Inno 向导版**？
+///
+/// 判法：自研安装器的 exe **末尾 8 字节是 `JISHIPK1`** —— 那是它自己追加的
+/// 载荷索引（`packstub::找载荷` 就靠它认自己）。Inno 的 setup.exe 尾部没有这个魔数。
+///
+/// ⚠️ 为什么不按文件名 / 资产名猜：两者都叫 `jishi-<版本>-windows-x64-setup.exe`。
+/// ⚠️ 为什么不「跑一下看它报什么错」：那要先把用户机器上的东西动一遍。
+fn 是自研安装器(路径: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = fs::File::open(路径) else {
+        return false;
+    };
+    if f.seek(SeekFrom::End(-8)).is_err() {
+        return false;
+    }
+    let mut 尾 = [0u8; 8];
+    if f.read_exact(&mut 尾).is_err() {
+        return false;
+    }
+    &尾 == b"JISHIPK1"
+}
+
+/// 静默安装 / 升级的参数（**按安装器种类**，两套不通用）。
+///
+/// 🔴 除了静默，**必须显式给安装目录**：
+/// * 自研安装器不给 `--目标` 就装到它自己的默认位置 —— 用户装在 D 盘的话会被
+///   装上**第二份**；
+/// * Inno 不给 `/DIR=` 就用 `DefaultDirName`，同理会装到第二个地方。
+fn 安装参数(自研: bool, 目录: &Path) -> Vec<String> {
+    let 目录 = 目录.display().to_string();
+    if 自研 {
+        vec!["--静默".to_string(), "--目标".to_string(), 目录]
+    } else {
+        // Inno 的 `/DIR` 要带引号（路径里可能有空格）
+        vec![
+            "/VERYSILENT".to_string(),
+            "/SUPPRESSMSGBOXES".to_string(),
+            "/NORESTART".to_string(),
+            format!("/DIR=\"{目录}\""),
+        ]
     }
 }
 
@@ -842,9 +951,27 @@ fn 安装(
             let 地址们 = 资产地址们(清单来处, 版本, &a.文件);
             println!("  下载安装程序：{}", a.文件);
             下载并校验(版本, a, &目标, &地址们)?;
-            println!("  运行静默升级（Inno 会自己先卸旧再装新）…");
+            // 🔴 **M283**：参数要按**这个安装程序自己认的那套**给。
+            //   0.3.4 起正式发版用的是自研安装器（`jishi 打包 --目标 安装包`），
+            //   它只认 `--静默` / `--目标`；Inno 的 `/VERYSILENT` 会被它当成
+            //   「不认识的参数」直接退出 2 —— 而升级命令以前**写死**传的就是它。
+            // 从 **Inno 版**升级过来：装完会把它的 `unins000.exe` 一并清掉
+            // （留着的话「应用和功能」里那条旧记录点一下就会按**旧清单**删文件，
+            //  删的正是刚装好的这些）。静默安装器不会自己说这件事，这里替它说。
+            if 目录.join("unins000.exe").is_file() {
+                println!(
+                    "  安装目录里还有旧版 Inno 的卸载器（unins000.exe）—— 装完会一并清掉，\
+                     「应用和功能」里那条旧记录随之失效（去系统设置里删掉那条即可）"
+                );
+            }
+            let 自研 = 是自研安装器(&目标);
+            let 参数 = 安装参数(自研, 目录);
+            println!(
+                "  运行静默升级（{}）…",
+                if 自研 { "自研安装器，自己会先备份再换文件" } else { "Inno 版，先卸旧再装新" }
+            );
             let 状态 = Command::new(&目标)
-                .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+                .args(&参数)
                 .stdin(Stdio::null())
                 .status()
                 .map_err(|e| format!("启动安装程序失败：{e}"))?;
@@ -857,7 +984,15 @@ fn 安装(
                     目标.display(),
                     卸载器.display()));
             }
-            Ok("  ✓ 安装程序已完成静默升级".to_string())
+            // 🔴 **M283**：安装器换成新 exe 时，旧的**正是本进程**在跑的那个 ——
+            //   安装器那边删不掉（还在跑），会留一个 `*.jishi-旧`。
+            //   这里删：本进程删自己的映像 Windows 是允许的（名字已腾开）。
+            let 清了 = crate::installer::清旧残留(目录);
+            Ok(if 清了 > 0 {
+                format!("  ✓ 安装程序已完成静默升级（顺手清掉 {清了} 个旧文件）")
+            } else {
+                "  ✓ 安装程序已完成静默升级".to_string()
+            })
         }
         形态::便携 { 目录 } => {
             let 发行根 = 解包(包路径, &临时.join("解开"))?;
@@ -1084,13 +1219,43 @@ pub fn cmd_uninstall_self(rest: &[String]) -> i32 {
     match 态 {
         形态::安装程序版 { 卸载器, .. } => {
             println!("  运行卸载程序（静默）…");
+            // **M283**：自研安装器写的卸载器是 `uninstall.exe`（与安装器同一个
+            // 参数解析器，认 `/S`、`--卸载`）；Inno 的才是 `unins000.exe`。
+            let 自研 = 卸载器
+                .file_name()
+                .map(|n| n.eq_ignore_ascii_case("uninstall.exe"))
+                .unwrap_or(false);
+            let 参数: Vec<String> = if 自研 {
+                vec![
+                    "--静默".into(),
+                    "--卸载".into(),
+                    "--目标".into(),
+                    目录.display().to_string(),
+                ]
+            } else {
+                vec!["/VERYSILENT".into(), "/SUPPRESSMSGBOXES".into(), "/NORESTART".into()]
+            };
             match Command::new(&卸载器)
-                .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+                .args(&参数)
                 .stdin(Stdio::null())
                 .status()
             {
                 Ok(s) if s.success() => {
-                    println!("✅ 已卸载。重开终端即可。");
+                    // 卸载器是**静默**跑的，它自己不吱声；这里替它说清楚：
+                    // 目录里还有东西 = 有几个文件正在使用中（就是刚跑完的
+                    // `jishi` 自己），已经**挂到重启时删**（M283）。
+                    let 还有 = fs::read_dir(&目录)
+                        .map(|mut d| d.next().is_some())
+                        .unwrap_or(false);
+                    if 还有 {
+                        println!(
+                            "✅ 已卸载（有几个文件正在使用中，已安排**重启时**清掉 —— \
+                             重启后 {} 会彻底消失）",
+                            目录.display()
+                        );
+                    } else {
+                        println!("✅ 已卸载。重开终端即可。");
+                    }
                     0
                 }
                 Ok(s) => {
