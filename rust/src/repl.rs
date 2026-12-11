@@ -42,7 +42,7 @@ fn banner() -> String {
     // ⚠️ 结尾要留一个 `\n`：Python 的 `BANNER` 是三引号字符串、末尾本来就带换行，
     //    `print(BANNER)` 之后再补一个 ⇒ 屏幕上**有一行空行**。少这个就与 Python 差一行。
     format!(
-        "基石 jishi {LANG_VERSION} —— 一门像 Python 一样简单易用的中文编程语言\n\
+        "基石 jishi {LANG_VERSION} —— 一门简单易用的中文编程语言\n\
          输入「退出」离开；冒号结尾的行会继续输入（多行代码块）。\n"
     )
 }
@@ -277,7 +277,33 @@ fn exec_source(walker: &mut crate::walk::Walker, source: &str) -> bool {
 }
 
 /// `jishi -i` / `jishi-rs -i`。
+/// 把控制台标题设成「基石 jishi vX.Y.Z」。
+///
+/// **M284**：Windows 上控制台标题默认是**命令行**（`jishi.exe …`），
+/// Windows Terminal 的标签页、任务栏悬浮提示都照抄它 —— 用户升完级会说
+/// 「不显示基石这个语言名称了」。exe 里的 VERSIONINFO 管「属性/任务栏名称」，
+/// 这里管「正在跑的这个窗口」。
+///
+/// 失败一律忽略：标题是外观，不该让 REPL 起不来（重定向输出时根本没有控制台）。
+#[cfg(windows)]
+fn 设窗口标题() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleTitleW(题目: *const u16) -> i32;
+    }
+    let 文 = format!("基石 jishi {}", crate::langdata::LANG_VERSION);
+    let mut 宽: Vec<u16> = 文.encode_utf16().collect();
+    宽.push(0);
+    unsafe {
+        let _ = SetConsoleTitleW(宽.as_ptr());
+    }
+}
+
+#[cfg(not(windows))]
+fn 设窗口标题() {}
+
 pub fn run_repl() -> ExitCode {
+    设窗口标题();
     println!("{}", banner());
     let mut walker = crate::walk::Walker::new();
     // 输出**立刻打**（Python 的 `打印` 是直接写 sys.stdout），别攒到退出才吐。

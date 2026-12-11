@@ -517,7 +517,9 @@ fn 加path(目录: &str) -> Result<bool, String> {
     let 键 = "Environment";
     let 旧 = reg::读值(键, "Path").unwrap_or_default();
     let 项们: Vec<&str> = 旧.split(';').filter(|s| !s.is_empty()).collect();
-    if 项们.iter().any(|s| s.eq_ignore_ascii_case(目录)) {
+    // **M284**：同一个目录加过就什么都不做（用户机器上实测出现过 4 条重复项：
+    // 每装一次就往后面追一条）。
+    if 项们.iter().any(|s| 同路径(s, 目录)) {
         return Ok(false);
     }
     let 新 = if 旧.is_empty() {
@@ -529,6 +531,18 @@ fn 加path(目录: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// 两个 PATH 项是不是同一个目录（大小写、结尾的反斜杠都不算差别）。
+#[cfg(windows)]
+fn 同路径(a: &str, b: &str) -> bool {
+    let 清 = |s: &str| s.trim().trim_end_matches(['\\', '/']).to_lowercase();
+    清(a) == 清(b)
+}
+
+#[cfg(not(windows))]
+fn 同路径(a: &str, b: &str) -> bool {
+    a.trim() == b.trim()
+}
+
 /// 从用户 PATH 里去掉 `目录`。返回「是不是真的去掉了」。
 #[cfg(windows)]
 fn 减path(目录: &str) -> Result<bool, String> {
@@ -538,7 +552,7 @@ fn 减path(目录: &str) -> Result<bool, String> {
     let 留下: Vec<&str> = 项们
         .iter()
         .copied()
-        .filter(|s| !s.eq_ignore_ascii_case(目录))
+        .filter(|s| !同路径(s, 目录))
         .collect();
     if 留下.len() == 项们.len() {
         return Ok(false);
@@ -673,6 +687,7 @@ mod lnk {
         工作目录: &str,
         说明: &str,
         参数: &str,
+        图标: &str,
     ) -> Result<(), String> {
         unsafe {
             // 已经初始化过（RPC_E_CHANGED_MODE = 0x8001_0106）不算错
@@ -718,8 +733,15 @@ mod lnk {
                         错 = format!("设参数失败（0x{:08x}）", hr as u32);
                     }
                 }
+                // **M284**：有 `share/基石.ico` 就指它（`.ico` 的分辨率档位比 exe
+                // 里那一份全）；没有就退回「目标 exe 的第 0 号图标」（老行为）。
+                let 图标宽 = 宽(图标);
                 let f: 图标参 = std::mem::transmute(虚函数(链接, 设图标));
-                let _ = f(链接, 目标宽.as_ptr(), 0);
+                if 图标.is_empty() {
+                    let _ = f(链接, 目标宽.as_ptr(), 0);
+                } else {
+                    let _ = f(链接, 图标宽.as_ptr(), 0);
+                }
 
                 let mut 文件: *mut c_void = std::ptr::null_mut();
                 let qi: unsafe extern "system" fn(
@@ -851,7 +873,7 @@ mod lnk {
 /// 而 Windows 本地全绿。这就是 AGENTS 里「`#[cfg(windows)]` 必须配对」的意思。
 #[cfg(not(windows))]
 mod lnk {
-    pub fn 建(_: &str, _: &str, _: &str, _: &str, _: &str) -> Result<(), String> {
+    pub fn 建(_: &str, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<(), String> {
         Err("开始菜单快捷方式只有 Windows 有".to_string())
     }
     pub fn 读(_: &str) -> Result<(String, String), String> {
@@ -1187,11 +1209,28 @@ fn 安装(
     let mut path问题: Option<String> = None;
     let mut 加了path = false;
     if 要path && 跳过.is_none() {
-        // M177：PATH 要加**能敲出程序名**的那个目录 —— 带运行时时可执行在 bin/。
-        let path目录 = if 包.引擎.is_empty() {
-            目录文.clone()
+        // M177 / **M284**：PATH 要加**能敲出程序名**的那个目录。
+        //
+        // 三种情况，别再写死「bin/」：
+        // * 自带运行时（有 `引擎`）⇒ 引擎所在目录（快捷方式就指它）；
+        // * 语言本体这种**只有 `入口`** 的 ⇒ **入口所在目录** ——
+        //   M272 之后正式发版的 `打包.json` 只给 `入口: bin/jishi.exe`、不给 `引擎`，
+        //   以前这里退回「安装目录根」，于是 PATH 里加了个**没有 exe 的目录**。
+        //   症状：升级完 PowerShell 里 `jishi` 敲不出来（M284 用户实测）。
+        // * 两个都没有 ⇒ 安装目录本身（老行为）。
+        let path目录 = if !包.引擎.is_empty() {
+            目标
+                .join(&包.引擎)
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| 目标.display().to_string())
+        } else if !包.入口.is_empty() {
+            Path::new(&入口盘)
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| 目标.display().to_string())
         } else {
-            目标.join("bin").display().to_string()
+            目录文.clone()
         };
         match 加path(&path目录) {
             Ok(v) => 加了path = v,
@@ -1204,6 +1243,16 @@ fn 安装(
     let mut 快捷问题: Option<String> = None;
     let mut 桌面问题: Option<String> = None;
     if 跳过.is_none() && !包.名字.is_empty() {
+        // **M284**：发行包自带 `share/基石.ico`（`build_release.py` 放进去的）。
+        // 快捷方式指它，开始菜单 / 桌面才是那块石头，而不是通用窗口图标。
+        let 快捷图标 = {
+            let p = 目标.join("share").join("基石.ico");
+            if p.is_file() {
+                p.display().to_string()
+            } else {
+                String::new()
+            }
+        };
         if let Some(父) = 快捷方式.parent() {
             let _ = fs::create_dir_all(父);
         }
@@ -1213,6 +1262,7 @@ fn 安装(
             &目录文,
             &format!("{} 命令", 包.名字),
             &快捷参数,
+            &快捷图标,
         ) {
             快捷问题 = Some(e);
         }
@@ -1227,6 +1277,7 @@ fn 安装(
                 &目录文,
                 &format!("{} 命令", 包.名字),
                 &快捷参数,
+                &快捷图标,
             ) {
                 桌面问题 = Some(e);
             }
@@ -1566,7 +1617,10 @@ fn 卸载(目标: &Path, 静默: bool) -> Result<(), String> {
         let _ = fs::remove_file(快捷方式路径(&名字));
         let _ = fs::remove_file(桌面快捷方式路径(&名字));
     }
+    // **M284**：PATH 里加的是**入口所在目录**（`bin/`，M284 之前是安装目录根），
+    // 升级过来的老机器上两种都可能有 ⇒ 两个都尝试去掉，别只清一个。
     let _ = 减path(&目标.display().to_string());
+    let _ = 减path(&目标.join("bin").display().to_string());
 
     if !静默 {
         if 待重启 > 0 {

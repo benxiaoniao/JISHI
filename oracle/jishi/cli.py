@@ -24,7 +24,7 @@ from .interpreter import Interpreter, run_source
 from .parser import parse_source
 from .version import VERSION
 
-BANNER = f"""基石 jishi {VERSION} —— 一门像 Python 一样简单易用的中文编程语言
+BANNER = f"""基石 jishi {VERSION} —— 一门简单易用的中文编程语言
 输入「退出」离开；冒号结尾的行会继续输入（多行代码块）。
 """
 

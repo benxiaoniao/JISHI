@@ -28,7 +28,9 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     生成内嵌库();
+    生成图标资源();
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=assets/基石.ico");
 
     // 只在 Windows 上做；别的平台 wry 用的是系统框架，没有这份 DLL。
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -119,4 +121,126 @@ fn 生成内嵌库() {
     表.push_str("];\n");
     let 出 = Path::new(&std::env::var("OUT_DIR").unwrap()).join("stdlib_embed.rs");
     std::fs::write(&出, 表).expect("写不出 stdlib_embed.rs");
+}
+
+
+// ---------------------------------------------------------------------------
+// M284：把 `assets/基石.ico` 与版本信息**嵌进 exe**
+// ---------------------------------------------------------------------------
+//
+// ## 为什么非做不可
+//
+// cargo 编出来的 exe **没有图标资源**，也没有 VERSIONINFO —— 于是：
+// * 任务栏 / 开始菜单显示一个**通用窗口图标**；
+// * 「应用和属性」里没有「文件说明」，任务栏标题退回 exe 文件名（`jishi`）。
+//
+// 用户升到 0.3.11 后第一句话就是「新安装的基石没有 logo 了，也不显示基石这个名称」。
+// Inno 那一版是 `IconFilename: {app}\share\基石.ico` + exe 自带图标，自研安装器
+// 只给快捷方式指了 exe（而 exe 里没图标）⇒ 两头都空。
+//
+// ## 做法（不引第三方 crate）
+//
+// 写一个 `.rc`，用 **windres**（mingw 自带）编成 COFF 目标文件，再让链接器带上。
+// 实测：windres 对**中文路径**没问题（与 gcc 那次 `list.def` 的事不一样）。
+// 找不到 windres / 没有图标 ⇒ 只警告，构建照常（图标是外观，不该挡住编译）。
+
+fn 生成图标资源() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let 根 = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR 没有？"));
+    // ⚠️ 图标在**仓库根**的 assets/ 下（crate 在 rust/）—— 两处都找，别写死一边
+    let 图标 = [根.join("assets").join("基石.ico"), 根.join("..").join("assets").join("基石.ico")]
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| 根.join("..").join("assets").join("基石.ico"));
+    if !图标.is_file() {
+        println!("cargo:warning=没找到 assets/基石.ico —— exe 不会带图标");
+        return;
+    }
+    // ⚠️ **不能用 `CARGO_PKG_VERSION`**：那是 crate（jishi-ffi）的版本，一直是 0.1.0，
+    //    而用户看的是**语言版本**（`jishi --version`）。它由 `tools/gen_langdata_rs.py`
+    //    写进 `src/langdata.rs` 的 `LANG_VERSION`，这里照抄那一行。
+    let 版本 = fs::read_to_string(根.join("src").join("langdata.rs"))
+        .ok()
+        .and_then(|文| {
+            文.lines()
+                .find(|l| l.contains("LANG_VERSION"))
+                .and_then(|l| l.split('"').nth(1))
+                .map(|v| v.to_string())
+        })
+        .unwrap_or_else(|| env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_string()));
+    let 段: Vec<&str> = 版本.split('.').collect();
+    let 取 = |i: usize| -> u16 { 段.get(i).and_then(|s| s.parse().ok()).unwrap_or(0) };
+    let 四段 = format!("{},{},{},0", 取(0), 取(1), 取(2));
+
+    let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR 没有？"));
+    let rc = out.join("jishi-res.rc");
+    let obj = out.join("jishi-res.o");
+    // ⚠️ `.rc` 里的路径要写双反斜杠（windres 的字符串）。
+    // 🔴 **windres 打不开中文路径**（实测：）——
+    //    它内部用 ANSI 的 fopen 解析 .rc 里的文件名，中文在那一步就废了。
+    //    所以把图标**复制成 OUT_DIR 里的 **，.rc 只写相对名，windres 用
+    //     跑 —— 相对名不经过那次编码转换。
+    let 本地图标 = out.join("logo.ico");
+    if fs::copy(&图标, &本地图标).is_err() {
+        println!("cargo:warning=复制图标失败 —— exe 不会带图标");
+        return;
+    }
+    let 图标文 = "logo.ico".to_string();
+    let 正文 = format!(
+        "1 ICON \"{图标文}\"\n\
+         1 VERSIONINFO\n\
+         FILEVERSION {四段}\n\
+         PRODUCTVERSION {四段}\n\
+         FILEFLAGSMASK 0x3fL\n\
+         FILEFLAGS 0x0L\n\
+         FILEOS 0x40004L\n\
+         FILETYPE 0x1L\n\
+         FILESUBTYPE 0x0L\n\
+         BEGIN\n\
+         \x20 BLOCK \"StringFileInfo\"\n\
+         \x20 BEGIN\n\
+         \x20   BLOCK \"080404b0\"\n\
+         \x20   BEGIN\n\
+         \x20     VALUE \"FileDescription\", \"基石 jishi\"\n\
+         \x20     VALUE \"ProductName\", \"基石 jishi\"\n\
+         \x20     VALUE \"FileVersion\", \"{版本}\"\n\
+         \x20     VALUE \"ProductVersion\", \"{版本}\"\n\
+         \x20     VALUE \"OriginalFilename\", \"jishi.exe\"\n\
+         \x20   END\n\
+         \x20 END\n\
+         \x20 BLOCK \"VarFileInfo\"\n\
+         \x20 BEGIN\n\
+         \x20   VALUE \"Translation\", 0x804, 1200\n\
+         \x20 END\n\
+         END\n"
+    );
+    if fs::write(&rc, 正文).is_err() {
+        println!("cargo:warning=写 .rc 失败 —— exe 不会带图标");
+        return;
+    }
+
+    let 结果 = std::process::Command::new("windres")
+        .current_dir(&out)
+        // 🔴 `.rc` 是 **UTF-8**，而 windres 默认按系统 ANSI（简体中文是 GBK）读 ⇒
+        //    资源里的「基石 jishi」会变成「鍩虹煶 jishi」（实测）。
+        .arg("--codepage=65001")
+        .arg(&rc)
+        .arg("-O")
+        .arg("coff")
+        .arg("-o")
+        .arg(&obj)
+        .output();
+    match 结果 {
+        Ok(o) if o.status.success() => {
+            println!("cargo:rustc-link-arg={}", obj.display());
+            println!("cargo:rerun-if-changed={}", 图标.display());
+        }
+        Ok(o) => println!(
+            "cargo:warning=windres 失败（exe 不会带图标）：{}",
+            String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("")
+        ),
+        Err(e) => println!("cargo:warning=没找到 windres（{e}）—— exe 不会带图标"),
+    }
 }

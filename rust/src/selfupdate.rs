@@ -915,10 +915,17 @@ fn 是自研安装器(路径: &Path) -> bool {
 /// * 自研安装器不给 `--目标` 就装到它自己的默认位置 —— 用户装在 D 盘的话会被
 ///   装上**第二份**；
 /// * Inno 不给 `/DIR=` 就用 `DefaultDirName`，同理会装到第二个地方。
-fn 安装参数(自研: bool, 目录: &Path) -> Vec<String> {
+fn 安装参数(自研: bool, 目录: &Path, 要path: bool) -> Vec<String> {
     let 目录 = 目录.display().to_string();
     if 自研 {
-        vec!["--静默".to_string(), "--目标".to_string(), 目录]
+        let mut 参 = vec!["--静默".to_string(), "--目标".to_string(), 目录];
+        // 🔴 **M284**：自研安装器**默认不动 PATH**（要 `--加PATH`），而老的 Inno 版
+        //    `addtopath` 任务是**默认勾选**的。升级时如果不把这件事接过来，
+        //    用户升完就发现 `jishi` 在终端里敲不出来 —— 他什么都没改，是升级弄丢的。
+        if 要path {
+            参.push("--加PATH".to_string());
+        }
+        参
     } else {
         // Inno 的 `/DIR` 要带引号（路径里可能有空格）
         vec![
@@ -928,6 +935,33 @@ fn 安装参数(自研: bool, 目录: &Path) -> Vec<String> {
             format!("/DIR=\"{目录}\""),
         ]
     }
+}
+
+/// 安装目录（或它的 `bin`）**现在**在不在 PATH 里。
+///
+/// **M284**：升级时要拿这个决定「装完还要不要再加一次 PATH」——
+/// 老 Inno 版默认把 `{app}\bin` 加进 PATH，自研安装器默认**不动**。
+/// 不接过来的话，用户升完级 `jishi` 就从终端里消失了（他什么都没改，是升级弄丢的）。
+fn 在path里(目录: &Path) -> bool {
+    let 键 = if cfg!(windows) { "PATH" } else { "PATH" };
+    let Ok(路径) = std::env::var(键) else {
+        return false;
+    };
+    let 分隔 = if cfg!(windows) { ';' } else { ':' };
+    let 归一 = |s: &str| {
+        s.trim()
+            .trim_end_matches(['\\', '/'])
+            .replace('/', "\\")
+            .to_lowercase()
+    };
+    let 想: Vec<String> = [目录.to_path_buf(), 目录.join("bin")]
+        .iter()
+        .map(|p| 归一(&p.display().to_string()))
+        .collect();
+    路径
+        .split(分隔)
+        .filter(|s| !s.trim().is_empty())
+        .any(|s| 想.iter().any(|w| *w == 归一(s)))
 }
 
 /// 真正动手装。返回一句「做了什么」给人看。
@@ -965,7 +999,7 @@ fn 安装(
                 );
             }
             let 自研 = 是自研安装器(&目标);
-            let 参数 = 安装参数(自研, 目录);
+            let 参数 = 安装参数(自研, 目录, 在path里(目录));
             println!(
                 "  运行静默升级（{}）…",
                 if 自研 { "自研安装器，自己会先备份再换文件" } else { "Inno 版，先卸旧再装新" }

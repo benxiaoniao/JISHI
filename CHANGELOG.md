@@ -1,3 +1,38 @@
+## [0.3.12] - 2026-12-11
+
+> **这一版修的是「装完之后不像基石」** —— 用户升到 0.3.11 第一眼看到的三个问题：
+> `jishi` 在 PowerShell 里敲不出来、没有 logo、任务栏上不叫「基石」。
+
+### M284 · 装完之后的四件事（PATH / 图标 / 名称 / 文案）
+
+| # | 症状 | 真因 | 修法 |
+|---|---|---|---|
+| 1 | `jishi` 敲不出来 | 0.3.8 是 Inno 装的，它默认把 `{app}\bin` 加进 PATH；自研安装器**默认不动 PATH**，而且 `--加PATH` 写的是**安装目录根** —— 那个目录里没有 exe | `加path` 按**入口所在目录**算；升级时把「原来 PATH 里有它」接过来 |
+| 2 | 没有 logo | `bin/jishi.exe` 是 cargo 编的，**没有图标资源**；快捷方式也指向它 | `build.rs` 用 windres 把 `assets/基石.ico` 嵌进 exe；快捷方式图标指 `share\基石.ico` |
+| 3 | 任务栏只叫 `jishi` | exe 没有 VERSIONINFO | 嵌 `FileDescription` / `ProductName` = `基石 jishi`；REPL 再把控制台标题也设成它 |
+| 4 | 横幅里「像 Python 一样」 | 文案 | 改成「一门简单易用的中文编程语言」（`repl.rs` + `cli.py` 两处同步） |
+
+🔴 **windres 的两个坑**（都实测过）：
+* **打不开中文路径** —— `can't open icon file ... Invalid argument`（内部用 ANSI 的 fopen 解析 `.rc`）。
+  做法：先把图标复制成 `OUT_DIR/logo.ico`，`.rc` 只写相对名，`current_dir(OUT_DIR)` 再跑。
+* **默认按系统 ANSI 读 `.rc`** —— UTF-8 写的中文会变「鍩虹煶 jishi」。
+  必须 `--codepage=65001`。
+
+⚠️ **PATH 的旧项要清**：M284 之前装过的机器上，PATH 里可能同时有
+`...\jishi`（无 exe，没用）与 `...\jishi\bin`（有用），而且**重复**（每装一次追一条）。
+`加path` 现在会去重（大小写、结尾反斜杠都算同一个），卸载时两种目录都尝试去掉。
+
+**判据 5 条**（`tests/test_m284_install_ux.py`）：
+
+- `--加PATH` 写进 PATH 的**是有 exe 的那个目录**（不是安装目录根）；
+- 快捷方式图标指到 `share\基石.ico`；
+- exe 里有 `基石 jishi` 的 VERSIONINFO；
+- `--repl` 的横幅**两个执行器**都改成新文案、且不再出现「像 Python 一样」。
+
+⚠️ 判据里读用户 PATH 用 **`winreg`**，不用 `powershell -Command`：后者的标准输出
+编码是控制台代码页（GBK），而 `subprocess` 按 UTF-8 解 ⇒ 路径里的中文变成
+`test_??PATH…`，判据假红（第一版就这么红的）。
+
 ## [0.3.11] - 2026-12-11
 
 > **这一版只有一件事：把 0.3.10 发出去以后暴露的「升级必炸」修掉。**
