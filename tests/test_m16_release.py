@@ -76,7 +76,7 @@ def test_cmd_doctor():
     code, out = _run_cli(["医生", "--no-net"])
     assert code == 0
     assert f"版本：{_ver.VERSION}" in out
-    assert "C VM" in out
+    assert "C VM" not in out, "C VM 已退役（M287），发行包说明里不该再有它"
 
 
 def test_cmd_tutorial():

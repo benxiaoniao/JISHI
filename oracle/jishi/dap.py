@@ -313,9 +313,13 @@ class DapAdapter:
                 "launch.json 里写成：{\"type\": \"jishi\", \"request\": \"launch\", "
                 "\"name\": \"调试基石脚本\", \"program\": \"${file}\"}")
         engine = args.get("执行器") or args.get("engine") or self.engine
-        if engine not in ("树遍历", "vm", "cvm"):
+        if engine == "cvm":
             raise _BadRequest(
-                f"不认识的执行器「{engine}」—— 只能是 树遍历 / vm / cvm")
+                "C VM 已在 0.4 退役（M287）—— 把 launch.json 里的"
+                "「执行器」改成 树遍历 或 vm")
+        if engine not in ("树遍历", "vm"):
+            raise _BadRequest(
+                f"不认识的执行器「{engine}」—— 只能是 树遍历 / vm")
 
         source, lines = _read_program(str(program))
         stop_on_entry = bool(args.get("stopOnEntry") or args.get("停在入口"))
@@ -659,14 +663,14 @@ def _read_program(path: str) -> tuple[str, list[str]]:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """`jishi dap [--执行器 树遍历|vm|cvm]`。"""
+    """`jishi dap [--执行器 树遍历|vm]`（C VM 已退役，M287）。"""
     parser = argparse.ArgumentParser(
         prog="jishi dap",
         description="以 Debug Adapter Protocol 跟编辑器对话（M43）。"
                     "一般由编辑器启动，不用手敲。",
     )
     parser.add_argument("--执行器", dest="engine", default="树遍历",
-                        choices=["树遍历", "vm", "cvm"],
+                        choices=["树遍历", "vm"],
                         help="在哪个执行器上调试（默认树遍历）")
     args = parser.parse_args(argv)
     return DapAdapter(engine=args.engine).serve()

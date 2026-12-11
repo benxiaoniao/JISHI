@@ -52,7 +52,6 @@ sys.path.insert(0, ".")
 
 from conftest import rust_exe_path, tmp_bc_path   # noqa: E402
 
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import serialize                       # noqa: E402
 from oracle.jishi import vm as vm_mod                    # noqa: E402
 from oracle.jishi.compiler import compile_source         # noqa: E402
@@ -85,13 +84,6 @@ def _tree_run(src: str) -> str:
     return buf.getvalue()
 
 
-def _c_run(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _write_bc(src: str, name: str) -> Path:
     # 名字带进程号：跨进程并发跑测试时不会互相覆写（M32 的假失败就是这么来的）
     bc = tmp_bc_path(ROOT / name)
@@ -105,11 +97,10 @@ def _agree(src: str) -> str:
 
 
 def _agree_all(src: str) -> str:
-    """树遍历 / Python VM / C VM 三路一致（M225：Node 那一路已退役）。"""
+    """树遍历 / Python VM 两路一致（Node 已退役、C VM 已在 M287 退役）。"""
     t = _tree_run(src)
     p = _py_run(src)
-    c = _c_run(src)
-    assert t == p == c, f"三执行器不一致：树={t!r} VM={p!r} C={c!r}"
+    assert t == p, f"两执行器不一致：树={t!r} VM={p!r}"
     return _agree(src)
 
 
@@ -268,29 +259,6 @@ def test_big_int_index_is_out_of_range():
     src = "令 a = [1, 2, 3]\n打印(a[2 ** 62])\n"
     with pytest.raises(JishiError):
         _py_run(src)
-
-
-def test_cvm_big_int_reports_clearly():
-    """C 虚拟机的整数是 64 位：超出时**明确报错**，绝不静默给错值。
-
-    修之前这里是「静默算错」——`2 ** 64` 给 `0`、`i64_MAX + 1` 给负数、
-    `阶乘 25` 给一个完全不着边的数。根因是 ctypes 赋给 `c_int64` 时
-    **静默截断**，所以检查必须放在 `_jint` 里（C 侧本来就有溢出回落，
-    是回落之后在边界上丢的）。
-    """
-    for src in ["打印(9223372036854775807 + 1)\n", "打印(2 ** 64)\n",
-                "打印(2 ** 100)\n"]:
-        with pytest.raises(JishiError) as ei:
-            _c_run(src)
-        assert "64 位整数" in str(ei.value), str(ei.value)
-
-
-def test_cvm_i64_range_still_agrees():
-    """i64 范围内三执行器必须完全一致（绝大多数程序都落在这里）。"""
-    assert _agree_all("打印(2 ** 62)\n") == "4611686018427387904\n"
-    assert _agree_all("打印(9223372036854775807)\n") == "9223372036854775807\n"
-    assert _agree_all("打印(2 ** 62 - 1)\n") == "4611686018427387903\n"
-    assert _agree_all("打印(-(2 ** 62) * 2)\n") == "-9223372036854775808\n"
 
 
 def test_small_int_path_unchanged():

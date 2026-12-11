@@ -18,7 +18,7 @@
 3. **字节码专有**（`test_vm_*`）：变量（局部 / 本函数单元变量）、在帧里求值、
    出错现场、`退出` 穿 `最终` 且不被 `捕获` 吞掉。
 4. **不改语义**（`test_debugging_*`）：带与不带调试器，程序输出逐字节相同。
-5. **CLI**（`test_cli_*`）：`--执行器 vm` / `cvm` 的明确行为。
+5. **CLI**（`test_cli_*`）：`--执行器 vm` 的明确行为（C VM 的会话已随 M287 退役）。
 """
 
 from __future__ import annotations
@@ -729,25 +729,6 @@ def test_cli_debug_two_engines_same_record(tmp_path):
     _, b, _ = _run_cli(["调试", f, "--执行器", "vm"] + tail)
     b = b.replace("（调试执行器：字节码（Python VM）；默认是树遍历）\n", "")
     assert a == b
-
-
-def test_cli_debug_cvm_runs(tmp_path):
-    """C VM 也能调试了（M40 补齐）——这里只验证 CLI 不再拒绝、能跑起来。
-
-    三个执行器的会话记录逐字对拍在 `tests/test_m40_cvm_debugger.py`；
-    这条留在这里是为了说明「M39 的拒绝」已经被 M40 的实现取代。
-    """
-    try:
-        from oracle.jishi import cvm_bind
-        cvm_bind.load_lib()
-    except Exception:                                # noqa: BLE001
-        pytest.skip("C 虚拟机动态库不可用（先 python cvm/build.py）")
-    f = _write(tmp_path, "演示.jsh", DEMO)
-    code, out, err = _run_cli(["调试", f, "--执行器", "cvm",
-                               "--断点", "2", "--命令", "变量；继续"])
-    assert code == 0, err[-400:]
-    assert "C 虚拟机" in out
-    assert "命中第 2 行的断点" in out
 
 
 def test_cli_debug_unknown_engine_rejected(tmp_path):

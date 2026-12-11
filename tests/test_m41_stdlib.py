@@ -36,7 +36,6 @@ sys.path.insert(0, ".")
 
 from conftest import rust_exe_path, tmp_bc_path      # noqa: E402
 
-from oracle.jishi import cvm_bind                            # noqa: E402
 from oracle.jishi import serialize                           # noqa: E402
 from oracle.jishi import vm as vm_mod                        # noqa: E402
 from oracle.jishi.compiler import compile_source             # noqa: E402
@@ -69,13 +68,6 @@ def _pyvm(src: str) -> str:
     return buf.getvalue()
 
 
-def _cvm(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 @pytest.fixture(scope="module")
 def rust_exe() -> Path:
     if not CARGO:
@@ -95,10 +87,9 @@ def _rust(src: str, rust_exe: Path) -> str:
 
 
 def _three(src: str) -> str:
-    """三个执行器必须逐字一致（标准库走宿主侧实现，三路共用一份）。"""
+    """两个执行器必须逐字一致（标准库走宿主侧实现，两路共用一份）。"""
     基准 = _tree(src)
     assert _pyvm(src) == 基准, "Python VM 与树遍历不一致"
-    assert _cvm(src) == 基准, "C VM 与树遍历不一致"
     return 基准
 
 

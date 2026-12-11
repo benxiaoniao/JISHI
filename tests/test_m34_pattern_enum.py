@@ -43,7 +43,6 @@ sys.path.insert(0, ".")
 
 from conftest import rust_exe_path       # noqa: E402
 
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import serialize                       # noqa: E402
 from oracle.jishi import vm as vm_mod                    # noqa: E402
 from oracle.jishi.compiler import compile_source         # noqa: E402
@@ -99,18 +98,11 @@ def _py_run(src: str) -> str:
     return buf.getvalue()
 
 
-def _c_run(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _three(src: str) -> str:
-    """三个执行器跑同一段代码，返回输出（不一致就失败）。"""
-    outs = {"树遍历": _tree_run(src), "Python VM": _py_run(src), "C VM": _c_run(src)}
+    """两个执行器跑同一段代码，返回输出（不一致就失败）。"""
+    outs = {"树遍历": _tree_run(src), "Python VM": _py_run(src)}
     vals = list(outs.values())
-    assert all(v == vals[0] for v in vals), f"三执行器不一致：{outs!r}"
+    assert all(v == vals[0] for v in vals), f"两执行器不一致：{outs!r}"
     return vals[0]
 
 
@@ -143,7 +135,7 @@ def _everywhere(src: str, tmp_path: Path, rust_exe: Path) -> str:
 
 def _err_all(src: str) -> str:
     """三执行器都应当报错，返回错误文本（取 Python VM 的）。"""
-    for label, fn in (("树遍历", _tree_run), ("Python VM", _py_run), ("C VM", _c_run)):
+    for label, fn in (("树遍历", _tree_run), ("Python VM", _py_run)):
         with pytest.raises(JishiError) as ei:
             fn(src)
         if label == "Python VM":

@@ -5,7 +5,7 @@
 
 `examples/tutorial/12_成绩单Excel.jsh`：导出成绩单 → 读回来 → 三科平均 →
 总分排行（对齐报表）→ 缺考（报错 + 补零）→ 日期序号换算 → 清理。
-要求**四个执行器输出逐字相同**，跑完**不留 `成绩单.xlsx`**。
+要求**三个执行器输出逐字相同**，跑完**不留 `成绩单.xlsx`**。
 
 ## 二、写教程撞出来的两个东西
 
@@ -13,7 +13,7 @@
 
 | 执行器 | 改前 |
 |---|---|
-| Python / 树遍历 / C VM | 报错，但文案漏出 Python 的 `None` |
+| Python / 树遍历 | 报错，但文案漏出 Python 的 `None` |
 | Rust | 报错，文案是「空」（对的） |
 | **Node** | **静默成功**：`Number(null)` 是 0，于是「缺考」按 0 分算进平均 |
 
@@ -39,37 +39,15 @@ sys.path.insert(0, ".")
 
 from conftest import ROOT, rust_exe_path, 去掉遮蔽提示          # noqa: E402
 
-CVM驱动 = '''\
-import sys
-sys.path.insert(0, r"{root}")
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(newline="\\n")
-    except Exception:
-        pass
-from oracle.jishi import cvm_bind, errors as E
-
-src = open("程序.jsh", encoding="utf-8").read()
-try:
-    cvm_bind.run_source_c(src, filename="程序.jsh")
-except E.JishiError as e:
-    e.with_source(src.replace("\\r\\n", "\\n").split("\\n"))
-    sys.stderr.write(e.render() + "\\n")
-    sys.exit(1)
-'''
-
 
 def _五份(源码: str, tmp_path: Path) -> dict:
     from oracle.jishi import serialize
     from oracle.jishi.compiler import compile_source
 
     (tmp_path / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
-    (tmp_path / "驱动.py").write_text(
-        CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
-        "C VM": [sys.executable, "驱动.py"],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -85,7 +63,7 @@ def _五份(源码: str, tmp_path: Path) -> dict:
 def _一致(源码: str, tmp_path: Path) -> str:
     出 = _五份(源码, tmp_path)
     值 = set(出.values())
-    assert len(值) == 1, "四个执行器说法不一致：\n" + "\n".join(
+    assert len(值) == 1, "三个执行器说法不一致：\n" + "\n".join(
         f"—— {k} ——\n{v}" for k, v in 出.items())
     return 值.pop()
 

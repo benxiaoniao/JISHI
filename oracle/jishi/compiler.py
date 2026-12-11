@@ -424,8 +424,7 @@ class _CodeCtx:
 
 class _Emitter:
     def __init__(self, cmod: O.CompiledModule, func_scopes: dict[int, _Scope],
-                 root: _Scope, fuse_method_call: bool = False,
-                 program: "A.Program | None" = None):
+                 root: _Scope, program: "A.Program | None" = None):
         self.cmod = cmod
         self.func_scopes = func_scopes
         #: M242 / I2-③：报「找不到名字」时要用它扫**文件顶层定义过的名字**。
@@ -433,11 +432,6 @@ class _Emitter:
         self.program = program
         self.code: O.Code = cmod.codes[cmod.main]
         self.scope: _Scope = root
-        #: 是否把 `X.方法(实参)` 编译成融合指令 `METHOD_CALL`（M48 阶段三②）。
-        #: **只有 C VM 打开**（见 `interpreter` 的编译入口）：Python VM 与
-        #: Node/Rust 宿主不认识这条指令，给它们发就是「未知指令」。
-        #: 关闭时照旧发 `GET_ATTR` + `CALL`，语义完全相同、只是慢一点。
-        self.fuse_method_call = fuse_method_call
         #: 🔴 **M277**：本文件里 `导入` 进来的**标准库模块名**。
         #: 供 `_检查模块成员` 判断「这名字是模块」——只有是模块才查成员表。
         self.模块名们: set[str] = set()
@@ -1433,20 +1427,6 @@ class _Emitter:
             self.compile_expr(e.args[0])
             self.emit(O.Op.LIST_APPEND, e)
             return
-        # M48 阶段三②「方法调用融合」：`X.方法(实参)` → 一条 METHOD_CALL。
-        # 顺序必须是 **[obj, 实参...]**——与「先 GET_ATTR 再压实参」的栈形状
-        # 完全一致，只是少了那条 GET_ATTR（省一次宿主回调，实测约 4µs）。
-        # 只在 C VM 打开（Python VM / Node / Rust 不认识这条指令）。
-        # 带关键字参数、或实参里含 `*`/`**` 时不融合：那条路要 kw_flat 表，
-        # 融合版没带，**退化成老路径即可**（语义不变）。
-        if (self.fuse_method_call and not e.keywords
-                and isinstance(e.func, A.Attr)):
-            self.compile_expr(e.func.obj)
-            for a in e.args:
-                self.compile_expr(a)
-            self.emit(O.Op.METHOD_CALL, e, len(e.args),
-                      self.name_idx(e.func.attr), e.func.col)
-            return
         self.compile_expr(e.func)
         for a in e.args:
             self.compile_expr(a)
@@ -1511,14 +1491,13 @@ class _Emitter:
 # ---------------------------------------------------------------------------
 
 def compile_program(program: A.Program, filename: str = "<输入>",
-                    source_lines: Optional[list[str]] = None,
-                    fuse_method_call: bool = False) -> O.CompiledModule:
+                    source_lines: Optional[list[str]] = None) -> O.CompiledModule:
     """把 AST 编译成 CompiledModule。
 
-    `fuse_method_call`（M48 阶段三②）：把 `X.方法(实参)` 编译成一条
-    `METHOD_CALL` 而不是 `GET_ATTR` + `CALL`。**只有 C VM 该打开**——
-    Python VM 与 Node/Rust 宿主不认识那条指令。默认关闭，于是默认产物
-    与之前逐字节相同。
+    📌 **M287** 删掉了 `fuse_method_call` 开关与它产出的 `METHOD_CALL`：
+    那是 C VM 专属的融合指令（省一次宿主回调），C VM 退役后没人认识它。
+    `X.方法(实参)` 现在一律编译成 `GET_ATTR` + `CALL` —— 语义完全相同，
+    只是对 Python VM / Rust VM 来说本来就是这条路。
     """
     # M145：先把「本地包」展开进来（`导入 图片格式转换 从 本地包` →
     # `图片格式转换 = $造模块("图片格式转换", __本地包_图片格式转换__())`）。**放在基石库层之前** ——
@@ -1556,8 +1535,7 @@ def compile_program(program: A.Program, filename: str = "<输入>",
     main.cellvars = sorted(root.cellvars)
     main.freevars = sorted(root.freevars)
 
-    emit = _Emitter(cmod, func_scopes, root, fuse_method_call=fuse_method_call,
-                    program=program)
+    emit = _Emitter(cmod, func_scopes, root, program=program)
     emit.source_lines = source_lines or []
     emit.code = main
     emit.compile_body(program.body)
@@ -1748,7 +1726,7 @@ def _rust_lib_dir() -> Optional[str]:
     return jishilib.lib_dir()
 
 
-def _rust_call(name: str, source: str, filename: str, fuse: bool):
+def _rust_call(name: str, source: str, filename: str):
     """调扩展的 R5 入口，并把**词法/语法错**还原成 `JishiError`。
 
     ⚠️ 扩展的 `compile*` 自己就要解析源码，所以解析错会以 `_core.ParseError`
@@ -1760,14 +1738,13 @@ def _rust_call(name: str, source: str, filename: str, fuse: bool):
     from . import errors
     mod = _rust_core()
     try:
-        return getattr(mod, name)(source, filename, _rust_lib_dir(), fuse)
+        return getattr(mod, name)(source, filename, _rust_lib_dir())
     except (mod.LexError, mod.ParseError) as exc:
         lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         raise errors.from_extension(exc, filename=filename, lines=lines) from None
 
 
-def compile_to_json(source: str, filename: str = "<输入>",
-                    fuse_method_call: bool = False) -> str:
+def compile_to_json(source: str, filename: str = "<输入>") -> str:
     """源码 → **字节码 JSON 文本**（跨语言中间格式）。
 
     ⚠️ 这是 R5 的契约产物，也是**唯一能兑现「端到端 ≥5x」的那条路**：
@@ -1780,14 +1757,12 @@ def compile_to_json(source: str, filename: str = "<输入>",
     """
     from .tokenizer import frontend
     if frontend() == "rust":
-        return _rust_call("compile", source, filename, fuse_method_call)
+        return _rust_call("compile", source, filename)
     from .serialize import dumps
-    return dumps(compile_source(source, filename,
-                                fuse_method_call=fuse_method_call))
+    return dumps(compile_source(source, filename))
 
 
-def compile_source(source: str, filename: str = "<输入>",
-                   fuse_method_call: bool = False) -> O.CompiledModule:
+def compile_source(source: str, filename: str = "<输入>") -> O.CompiledModule:
     """源码 → CompiledModule（含词法/语法分析）。"""
     from .tokenizer import frontend
     from .parser import parse_source
@@ -1796,13 +1771,11 @@ def compile_source(source: str, filename: str = "<输入>",
         # Rust 侧也**同时**给一份真对象（而不是从 JSON 反序列化回来）：
         # `local_hints` 不在字节码 JSON 里，而字节码执行器报错要用它 ——
         # 从 JSON 还原会让那句提示静默消失，两个前端就有语义差异了。
-        return _rust_call("compile_module", source, filename,
-                          fuse_method_call)
+        return _rust_call("compile_module", source, filename)
 
     lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     program = parse_source(source, filename)
-    return compile_program(program, filename, lines,
-                           fuse_method_call=fuse_method_call)
+    return compile_program(program, filename, lines)
 
 
 def compile_debug_expr(cmod: O.CompiledModule, frame_code: O.Code,

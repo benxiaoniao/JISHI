@@ -15,7 +15,7 @@
 
 ## 判据口径
 
-**四个执行器必须逐字相同**（同一份坏输入、同一个程序）。这类「宿主各自翻译
+**三个执行器必须逐字相同**（同一份坏输入、同一个程序）。这类「宿主各自翻译
 底层异常」的地方最容易分叉，而分叉的坏处是：用户按一台机器的报错去查，
 在另一台上看到的却是另一句话。
 """
@@ -51,29 +51,6 @@ BOM输入 = "\ufeff三加五\n".encode("utf-8")
 正常输入 = "三加五\n".encode("utf-8")
 GBK输入 = "三加五\n".encode("gbk")          # 0xC8 0xFD 0xBC 0xD3 0xCE 0xE5
 
-CVM驱动 = '''\
-import sys
-sys.path.insert(0, r"{root}")
-# 输出必须与 CLI 一样不做换行转换：Windows 的文本模式会把换行写成 CRLF，
-# 而 Python CLI 在 _setup_io 里已经 newline 关掉了。驱动脚本不关的话，
-# 同一份报错在 C VM 上就比别的引擎多一个 CR（对拍会红，但那不是引擎
-# 的问题，是**测量工具**的问题）。
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(newline="\\n")
-    except Exception:
-        pass
-from oracle.jishi import cvm_bind, errors as E
-
-src = open("程序.jsh", encoding="utf-8").read()
-try:
-    cvm_bind.run_source_c(src, filename="程序.jsh")
-except E.JishiError as e:
-    e.with_source(src.replace("\\r\\n", "\\n").split("\\n"))
-    sys.stderr.write(e.render() + "\\n")
-    sys.exit(1)
-'''
-
 
 def _写程序(tmp_path: Path, 源码: str) -> None:
     (tmp_path / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
@@ -92,7 +69,6 @@ def _执行器们(tmp_path: Path, 源码: str) -> dict:
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
-        "C VM": [sys.executable, "驱动.py"],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -108,8 +84,6 @@ def _跑(名字: str, 命令: list, 输入: bytes, tmp_path: Path) -> str:
 
 def _五份(源码: str, 输入: bytes, tmp_path: Path) -> dict:
     _写程序(tmp_path, 源码)
-    (tmp_path / "驱动.py").write_text(
-        CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
     出 = {}
     for 名字, 命令 in _执行器们(tmp_path, 源码).items():
         出[名字] = _跑(名字, 命令, 输入, tmp_path)
@@ -117,12 +91,12 @@ def _五份(源码: str, 输入: bytes, tmp_path: Path) -> dict:
 
 
 @pytest.mark.parametrize("case", ["BOM", "GBK", "EOF"])
-def test_四个执行器说法逐字一致(case, tmp_path):
-    """同一份坏输入，四个执行器必须**一个字都不差**。"""
+def test_三个执行器说法逐字一致(case, tmp_path):
+    """同一份坏输入，三个执行器必须**一个字都不差**。"""
     输入 = {"BOM": BOM输入, "GBK": GBK输入, "EOF": b""}[case]
     出 = _五份(读一行, 输入, tmp_path)
     值 = set(出.values())
-    assert len(值) == 1, "四个执行器说法不一致：\n" + "\n".join(
+    assert len(值) == 1, "三个执行器说法不一致：\n" + "\n".join(
         f"—— {k} ——\n{v}" for k, v in 出.items())
 
 

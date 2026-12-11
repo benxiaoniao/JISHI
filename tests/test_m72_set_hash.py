@@ -44,7 +44,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from oracle.jishi import cvm_bind                                        # noqa: E402
 from oracle.jishi.compiler import compile_source, compile_to_json        # noqa: E402
 from oracle.jishi.interpreter import run_source as run_tree              # noqa: E402
 from oracle.jishi.vm import VM                                           # noqa: E402
@@ -66,8 +65,7 @@ def _five(src: str) -> dict[str, str]:
     """四个执行器各跑一遍，返回 `{执行器: stdout 或首行报错}`。"""
     out = {}
     for kind, fn in (("tree", lambda: run_tree(src, "x.jsh")),
-                     ("PyVM", lambda: VM(compile_source(src, "x.jsh"), "x.jsh").run()),
-                     ("CVM", lambda: cvm_bind.run_source_c(src, "x.jsh"))):
+                     ("PyVM", lambda: VM(compile_source(src, "x.jsh"), "x.jsh").run())):
         buf = io.StringIO()
         try:
             with redirect_stdout(buf):

@@ -819,7 +819,6 @@ struct Emitter<'a> {
     func_scopes: &'a HashMap<usize, usize>,
     code: Code,
     scope: usize,
-    fuse_method_call: bool,
     const_cache: HashMap<ConstKey, usize>,
     name_cache: HashMap<String, usize>,
     tmp_seq: i64,
@@ -846,7 +845,6 @@ impl<'a> Emitter<'a> {
     #[allow(clippy::too_many_arguments)]
     fn new(m: Module, scopes: &'a Vec<Scope>,
            func_scopes: &'a HashMap<usize, usize>, root: usize,
-           fuse_method_call: bool,
            块: &'a Vec<(BTreeSet<String>, BTreeSet<String>)>,
            节点块: &'a HashMap<(i64, i64, i64), usize>) -> Emitter<'a> {
         Emitter {
@@ -855,7 +853,6 @@ impl<'a> Emitter<'a> {
             func_scopes,
             code: Code::default(),
             scope: root,
-            fuse_method_call,
             const_cache: HashMap::new(),
             name_cache: HashMap::new(),
             tmp_seq: 0,
@@ -2012,19 +2009,8 @@ impl<'a> Emitter<'a> {
                 return;
             }
         }
-        // M48 阶段三② 方法调用融合（**只有 C VM 该打开**）
-        if self.fuse_method_call && keywords.is_empty() && kd(func) == "Attr" {
-            let f = node_of(func).unwrap();
-            self.compile_expr(nf(f, "obj"));
-            for a in args {
-                self.compile_expr(a);
-            }
-            let attr = as_jstr(nf(f, "attr")).to_string();
-            let ni = self.name_idx(&attr);
-            let (_, fcol) = jpos(f);
-            self.emit(op::METHOD_CALL, Some(n), args.len() as i64, ni, fcol);
-            return;
-        }
+        // M287：`fuse_method_call` / `METHOD_CALL` 已随 C VM 退役删掉 ——
+        // `X.方法(实参)` 一律走下面的 `GET_ATTR` + `CALL`（语义相同）。
         self.compile_expr(func);
         for a in args {
             self.compile_expr(a);
@@ -2134,10 +2120,10 @@ fn const_from_j(v: &J) -> Const {
 /// `lib_dir` 是「用基石写的标准库」目录（`jishi/stdlib-jishi/`）—— 由 Python
 /// 侧传进来（Rust 侧不该去猜包在哪）。传 `None` 表示**关掉基石库层**。
 pub fn compile_program(program: &Node, filename: &str,
-                       lib_dir: Option<&str>, fuse_method_call: bool) -> Module {
+                       lib_dir: Option<&str>) -> Module {
     // M52：先把「用基石写的标准库」展开进本程序
     let expanded = jishilib::expand(program, lib_dir, filename);
-    compile_expanded(&expanded, filename, fuse_method_call)
+    compile_expanded(&expanded, filename)
 }
 
 /// 同 [`compile_program`]，但基石库层的源码**是编进来的那份**（`(模块名, 源码)`）。
@@ -2146,12 +2132,12 @@ pub fn compile_program(program: &Node, filename: &str,
 /// 没有原生实现了 —— 与其再写一份 Rust，不如把同一份源码嵌进二进制（`rust/build.rs`
 /// 生成那张表）。展开逻辑与 Python 侧完全同一份（[`jishilib::expand_embedded`]）。
 pub fn compile_program_embedded(program: &Node, filename: &str,
-                                模块们: &[(&str, &str)], fuse_method_call: bool) -> Module {
+                                模块们: &[(&str, &str)]) -> Module {
     let expanded = jishilib::expand_embedded(program, 模块们, filename);
-    compile_expanded(&expanded, filename, fuse_method_call)
+    compile_expanded(&expanded, filename)
 }
 
-fn compile_expanded(expanded: &Node, filename: &str, fuse_method_call: bool) -> Module {
+fn compile_expanded(expanded: &Node, filename: &str) -> Module {
 
     let m = Module {
         filename: filename.to_string(),
@@ -2187,7 +2173,7 @@ fn compile_expanded(expanded: &Node, filename: &str, fuse_method_call: bool) -> 
     // ⚠️ **绝不能把 body 克隆出来再编**：`func_scopes` 的键是节点地址，
     // 克隆一份就是另一批地址，`emit_function_object` 会当场找不到作用域
     // （第一版就是这么炸的）。`expanded` 必须活到编译结束。
-    let mut em = Emitter::new(m, &c.scopes, &c.func_scopes, root, fuse_method_call,
+    let mut em = Emitter::new(m, &c.scopes, &c.func_scopes, root,
                               &c.块, &c.节点块);
     // 🔴 **M231**：模块级 code 也要记单元表 —— 顶层循环体里被闭包捕获的名字
     // （D1 的原例就是顶层循环）在这边是**单元**，不是全局。

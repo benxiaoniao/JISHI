@@ -204,13 +204,10 @@ def summarize(packages: "list[Path]") -> None:
                            for n in names if "/" in n and n.startswith("jishi-")})
             print("   ↑ sdist 顶层内容：" + "、".join(tops) +
                   "（setuptools 默认把 tests/ 也放进去——下游拿到 sdist 能自己跑测试）")
-    # C VM 动态库是不是只覆盖了本平台？如实说，别让人以为全平台都带
+    # 📌 M287：C VM 退役，包里**不再有任何动态库**（`_native/` 已从 package-data 删掉）
     native = sorted(p.name for p in (ROOT / "oracle" / "jishi" / "_native").glob("*")
                     if p.suffix in (".dll", ".so", ".dylib"))
-    print(f"   随包发出的 C VM 动态库：{native or '（无）'}")
-    if not any(n.endswith((".so", ".dylib")) for n in native):
-        print("   ⚠️ 只带了 Windows 的 DLL——其他平台的用户装上是**树遍历 / 字节码**"
-              "两路可用，C VM 会自动降级（这是已知边界，不是缺陷）。")
+    print(f"   随包发出的动态库：{native or '（无 —— C VM 已在 M287 退役）'}")
 
 
 def upload(repo: str, token: "str | None") -> int:

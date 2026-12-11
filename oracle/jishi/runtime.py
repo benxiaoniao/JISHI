@@ -5,7 +5,7 @@
 
 - ``interpreter.py``  树遍历解释器（M0，阶段一参考实现）
 - ``vm.py``           Python 字节码虚拟机（M4a，调试基线）
-- ``cvm_bind.py``     C 虚拟机的宿主回调桥接（M4b）
+- （C VM 的宿主回调桥接 `cvm_bind.py` 已在 M287 随 C VM 一起删除）
 
 凡是「语义」都放这里：对象方法表、内建函数、属性/下标/调用/导入、
 错误翻译。执行器只负责「怎么走」，不负责「走出来是什么」。
@@ -54,7 +54,7 @@ def unbound_local_error(name: str, *, line=None, col=None,
 
     这条消息不能各写各的：对拍测试比的是 `(输出, 报错全文)` 整对，文案差一个字
     就判成「执行器不一致」。所以树遍历（`interpreter._lookup`）、字节码 VM
-    （`vm._unbound`）、C VM（`cvm_bind._cb_raise_unbound_local`）都调这里。
+    （`vm._unbound`）也调这里 —— 只有一处口径，才不会一边报一边不报。
 
     `hint` 由调用方给「外层确实有同名变量」时的更具体说法（编译器把它按槽位存进
     `Code.local_hints`，树遍历侧则由 `_Unbound` 随身带着）；给不出就用通用说法。
@@ -220,12 +220,12 @@ def type_name(v) -> str:
         return alias
     name = type(v).__name__
     # ⚠️ **三个执行器各有自己的「函数」包装类，这一行必须三个都列上。**
-    # 漏一个的症状：`类型(某函数)` 打出**内部类名**（比如 `CvmFunction`）——
+    # 漏一个的症状：`类型(某函数)` 打出**内部类名**（比如 `VmFunction`）——
     # 不报错、只是与另外四个执行器不一致。C VM 那条一直是漏的，
     # 直到 R6 主体做树遍历参考执行器、`23_函数与闭包.jsh` 第一次拿
     # `类型()` 去问一个函数，四执行器体检当场报红。
     # （这是「靠一份手写清单对齐」的典型风险；加新执行器时别忘了这里。）
-    if name in ("UserFunction", "VmFunction", "CvmFunction"):
+    if name in ("UserFunction", "VmFunction"):
         return "函数"
     return name
 
@@ -978,7 +978,7 @@ def _二分参数(name, args):
     # 「函数「比较」缺少参数：b」，看着像函数自己缺参数。这里把话说在前面。
     # ⚠️ 文案与 Rust 侧 `检查取键函数` **逐字一致**（四执行器对拍）。
     # ⚠️ 四个执行器的函数对象长得不一样：树遍历/Python VM 是 `params` 列表，
-    #    C VM 的 `CvmFunction` 只能问 C 侧要个数（`nparams`）。两条都试一遍。
+    #    （C VM 的 `CvmFunction` 那条已随 M287 一起删了。）
     形参 = getattr(键, "params", None)
     if 形参 is None:
         形参 = getattr(键, "nparams", None)

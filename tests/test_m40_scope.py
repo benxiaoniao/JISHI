@@ -29,16 +29,6 @@ from oracle.jishi.tokenizer import tokenize                # noqa: E402
 from oracle.jishi.vm import run_source as vm_run_source    # noqa: E402
 
 
-def _cvm_available() -> bool:
-    try:
-        from oracle.jishi import cvm_bind
-        cvm_bind.load_lib()
-        return True
-    except Exception:                                # noqa: BLE001
-        return False
-
-
-HAS_CVM = _cvm_available()
 
 
 def _run(engine: str, src: str) -> tuple[str, str]:
@@ -51,21 +41,15 @@ def _run(engine: str, src: str) -> tuple[str, str]:
                 lines = src.replace("\r\n", "\n").split("\n")
                 Interpreter(filename="<用例>").run(
                     parse(tokenize(src, "<用例>"), lines, "<用例>"))
-            elif engine == "字节码":
-                vm_run_source(src, filename="<用例>")
             else:
-                from oracle.jishi import cvm_bind
-                cvm_bind.run_source_c(src, filename="<用例>")
+                vm_run_source(src, filename="<用例>")
         except JishiError as e:
             err = str(e)
     return buf.getvalue(), err
 
 
 def _engines() -> list[str]:
-    out = ["树遍历", "字节码"]
-    if HAS_CVM:
-        out.append("C虚拟机")
-    return out
+    return ["树遍历", "字节码"]
 
 
 def _compare(src: str) -> None:
@@ -214,7 +198,7 @@ def test_unbound_message_comes_from_one_place():
     e = R.unbound_local_error("甲", line=3, col=5, filename="x.jsh")
     assert "名字「甲」在赋值之前被用到了" in str(e)
     assert "「甲」在这个函数里被赋过值" in str(e)
-    # 给了 hint 就用给的（C VM 那条路带编译器存的槽位提示）
+    # 给了 hint 就用给的（当年的 C VM 那条路带编译器存的槽位提示）
     e2 = R.unbound_local_error("甲", line=1, col=1, hint="外层也有一个叫「甲」的变量")
     assert "外层也有一个叫「甲」的变量" in str(e2)
 

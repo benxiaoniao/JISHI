@@ -704,7 +704,7 @@ def test_docs_state_bytecode_engines_unsupported():
     doc = (ROOT / "docs" / "调试器.md").read_text(encoding="utf-8")
     assert "树遍历" in doc
     assert "暂不支持" in doc
-    assert "C VM" in doc and "Python VM" in doc
+    assert "Python VM" in doc
 
 
 def test_ai_card_and_lang_spec_not_promising_debugger():

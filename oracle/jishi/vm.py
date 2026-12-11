@@ -4,7 +4,7 @@
 职责：执行 ``compiler.py`` 产出的 ``CompiledModule``。
 **语义一律委托 ``runtime.py``**，本文件只负责「怎么走指令」，
 从而与 ``interpreter.py``（树遍历）、C VM（M4b）严格一致，
-由 ``tests/test_cvm.py`` 的对拍测试保证。
+由 ``tools/check_engines.py``（全语料 × 全执行器）与 `tests/test_m63_scope_engines.py` 保证。
 
 几个刻意为之的设计：
 
@@ -913,8 +913,13 @@ class VM:
                         return
                     else:  # pragma: no cover
                         frame.ip = ip
-                        raise RunError(f"未知指令 {op}", line=ins.line,
-                                       col=ins.col, filename=filename)
+                        if op == O.Op.METHOD_CALL:
+                            raise RunError(
+                                "这条字节码里有 METHOD_CALL（指令 49）—— 它是 C VM "
+                                "专属的方法调用融合指令，已在 0.4 随 C VM 退役（M287）。"
+                                "请用当前版本重新编译这个脚本（`jishi 打包` / "
+                                "`--dump-bytecode` 会产出新字节码）。",
+                                line=ins.line, col=ins.col, filename=filename)
 
             except BaseException as exc:
                 # 统一异常分发：处理器（try）优先于循环，循环优先于弹帧 —— 

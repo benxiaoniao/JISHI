@@ -4,7 +4,7 @@
 这一批的验收标准是「**真实项目里少了几处绕道写法**」，所以测试分两层：
 
 1. **行为测试**（本文件）：每个函数的主要路径 + 边界 + 报错措辞；
-2. **三执行器对拍**：由 `tests/test_cvm.py` 的机制保证——本文件里凡是有
+2. **执行器对拍**：由 `tools/check_engines.py` 全量扫——本文件里凡是有
    「结果可能不确定」的（`时间.计时` 的秒数、`标识` 的随机值）都做了归一化
    或只断言形状，**可复现的部分一律断言精确值**。
 
@@ -230,13 +230,12 @@ def test_html_原样身份在三个执行器上都保得住():
     """⚠️ **这条是本模块最关键的一个回归**。
 
     `原样` 标记**不能**用 `str` 子类实现：M47 把文本改成 C 侧原生字符串之后，
-    `c2py` 是直接读字节再 `decode` 成普通 `str`，子类的身份在 **C VM 下会丢**
-    （树遍历/Python VM 认得、C VM 不认得）——那会让 C VM 把本该原样输出的片段
+    （历史）当年 C 侧的 `c2py` 直接读字节再 `decode` 成普通 `str`，子类身份会丢
+    （树遍历/Python VM 认得、当年的 C VM 不认得）——那会让它把本该原样输出的片段
     **又转义一遍**（`<b>` 变成 `&lt;b&gt;`），而且**不报错**。
-    所以这里**必须**用三执行器对拍，单测树遍历是抓不到的。
+    所以这里**必须**用执行器对拍，单测树遍历是抓不到的。
     """
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from oracle.jishi import cvm_bind
     from oracle.jishi import vm as vm_mod
 
     src = ('导入 html\n'
@@ -244,12 +243,12 @@ def test_html_原样身份在三个执行器上都保得住():
            '打印(html.标签("div", r))\n'
            '打印(html.标签("p", html.原样(html.标签("b", "粗"))))\n')
     outs = []
-    for fn in (run_source, vm_mod.run_source, cvm_bind.run_source_c):
+    for fn in (run_source, vm_mod.run_source):
         buf = io.StringIO()
         with redirect_stdout(buf):
             fn(src, filename="<原样对拍>")
         outs.append(buf.getvalue())
-    assert outs[0] == outs[1] == outs[2], f"三执行器不一致：{outs!r}"
+    assert outs[0] == outs[1], f"两执行器不一致：{outs!r}"
     assert outs[0].split("\n")[0] == "<div><i>x</i></div>"
 
 
@@ -511,13 +510,12 @@ def test_上下文管理器认得宿主对象():
     已给 `runtime._ctx_lookup` 补第三条路（宿主对象上的同名方法）。
     三个执行器共用那一个函数，所以三边一起好。
     """
-    from oracle.jishi import cvm_bind
     from oracle.jishi import vm as vm_mod
 
     src = ('导入 时间\n'
            '用 时间.计时("A") 为 t：\n'
            '    令 x = 1\n')
-    for fn in (run_source, vm_mod.run_source, cvm_bind.run_source_c):
+    for fn in (run_source, vm_mod.run_source):
         buf = io.StringIO()
         with redirect_stdout(buf):
             fn(src, filename="<宿主上下文>")

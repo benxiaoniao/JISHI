@@ -446,7 +446,7 @@ def test_二分第五参是取键函数_传比较器给明确提示(tmp_path):
     「函数「比较」缺少参数：b」，看着像函数本身缺参数，其实是**用法不对**。
 
     🔴 这条要四个执行器**逐字相同**：树遍历/Python VM 从 `params` 拿形参数，
-    C VM 的 `CvmFunction` 只能问 C 侧（`jsvm_function_nparams`），
+    （历史）C VM 的 `CvmFunction` 只能问 C 侧（`jsvm_function_nparams`），
     Rust 侧靠 `BuiltinHost::函数形参数` —— 少一条路就会有一个执行器给旧文案。
     """
     # ① 取键函数（1 个形参）照常工作

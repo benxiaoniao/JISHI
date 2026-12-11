@@ -6,8 +6,8 @@ M0 支持：变量、赋值、算术/比较/逻辑、调用、属性、下标、
 列表/字典、如果/遍历/循环N次/当/中断/继续、函数、返回、导入标准库。
 
 **语义实现统一放在 ``runtime.py``**：本文件只负责「怎么遍历 AST」，
-与 ``vm.py``（字节码 VM）、``cvm_bind.py``（C VM 宿主桥接）共用同一套语义，
-三者行为严格一致（由 ``tests/test_cvm.py`` 的对拍测试保障）。
+与 ``vm.py``（Python 字节码 VM）共用同一套语义，
+两者行为严格一致（由 ``tools/check_engines.py`` 的全语料对拍保障）。
 """
 
 from __future__ import annotations
@@ -214,7 +214,7 @@ class UserFunction:
         if dstar_pos >= 0:
             call_env.set(self.params[dstar_pos], extra)
         # 默认值：`self.defaults` 是**紧凑尾部** —— 尾部 `len(defaults)` 个参数
-        # 有默认值（与 C VM 的 `first_def = npos - ndefaults` 同一算法）。
+        # 有默认值（`first_def = npos - ndefaults`）。
         # ⚠️ **不能**写成「遍历所有参数、`d is not None` 才补」：默认值本身
         # 可能就是 `空`（= None），那样会被当成「没有默认值」而误报缺少参数
         # （2026-10-11 修）。

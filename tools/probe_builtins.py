@@ -10,7 +10,7 @@ M51 建了标准库的漂移检测、M54 建了对象方法的，M55 才补上�
 本工具补的是**行为面**：
 
 1. **正常用法**：每个内建一条最小可跑程序，四个引擎（树遍历 / Python VM /
-   C VM / Rust）输出**逐字节一致**；
+   Rust VM）输出**逐字节一致**；
 2. **参数个数错**：三个执行器同类同码，两个宿主首行一致；
 3. **Rust 崩溃扫描**：参数个数不对时 Rust **绝不能 panic** ——
    M55 之前它有 12 个内建会直接 `thread 'main' panicked`，那是宿主崩溃，
@@ -38,7 +38,7 @@ if hasattr(sys.stdout, "reconfigure"):
     # 行缓冲：这个工具要跑几百个子进程，中途被 Ctrl-C 时至少要看到进度
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
-from oracle.jishi import ai, cvm_bind, serialize  # noqa: E402
+from oracle.jishi import ai, serialize  # noqa: E402
 from oracle.jishi import vm as vm_mod  # noqa: E402
 from oracle.jishi.compiler import compile_source  # noqa: E402
 from oracle.jishi.errors import JishiError  # noqa: E402
@@ -185,10 +185,8 @@ def run_python(engine: str, src: str, stdin: str = "") -> tuple[str, str]:
         with redirect_stdout(buf):
             if engine == "树遍历":
                 tree_run(src, "<t>")
-            elif engine == "Python VM":
-                vm_mod.VM(compile_source(src, "<t>"), "<t>").run()
             else:
-                cvm_bind.run_source_c(src, "<t>")
+                vm_mod.VM(compile_source(src, "<t>"), "<t>").run()
     except JishiError as e:
         return ("err", f"{e.code} {e.title}")
     except BaseException as e:                                  # noqa: BLE001
@@ -226,7 +224,7 @@ def run_host(which: str, bc: Path, stdin: str = "") -> tuple[str, str]:
     return ("ok", "\n".join(lines))
 
 
-ENGINES_PY = ("树遍历", "Python VM", "C VM")
+ENGINES_PY = ("树遍历", "Python VM")
 ENGINES_HOST = ("Rust",)
 
 

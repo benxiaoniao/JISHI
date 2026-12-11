@@ -3,7 +3,8 @@
 
 产出（在 `dist/release/`）：
     jishi-{版本}-{平台}.zip / .tar.gz    发行包
-    内含 bin/jishi、bin/jishi-mcp、jsvm.dll、share/、install/uninstall 脚本
+    内含 bin/jishi、bin/jishi-mcp、share/、install/uninstall 脚本
+    （C VM 的 `jsvm.dll` 在 M287 随 C VM 退役，不再进发行包）
 
 构建期依赖：PyInstaller（仅打包用），基石运行时仍零第三方依赖。
 
@@ -45,14 +46,6 @@ def _platform_tag() -> str:
     if sys_name == "darwin":
         return "macos-arm64" if platform.machine() == "arm64" else "macos-x64"
     return "linux-x64"
-
-
-def _dll_name() -> str:
-    if sys.platform == "win32":
-        return "jsvm.dll"
-    if sys.platform == "darwin":
-        return "libjsvm.dylib"
-    return "libjsvm.so"
 
 
 def _build_installer(out: Path, dist: Path) -> "Path | None":
@@ -176,29 +169,6 @@ def _icon_args() -> list[str]:
     return ["--icon", str(ic)]
 
 
-def _find_cvm_dll() -> Path:
-    """定位 C VM 动态库（优先 wheel 预编译目录，其次源码树 cvm/bin）。"""
-    for cand in (
-        ROOT / "oracle" / "jishi" / "_native" / _dll_name(),
-        ROOT / "cvm" / "bin" / _dll_name(),
-    ):
-        if cand.exists():
-            return cand
-    raise FileNotFoundError(
-        f"找不到 C VM 动态库 {_dll_name()}，请先运行 python cvm/build.py")
-
-
-def _ensure_native() -> None:
-    """把 C VM DLL 复制到 oracle/jishi/_native/，供 PyInstaller 与 wheel 共用。"""
-    src = _find_cvm_dll()
-    dest_dir = ROOT / "oracle" / "jishi" / "_native"
-    dest_dir.mkdir(exist_ok=True)
-    dest = dest_dir / _dll_name()
-    if not dest.exists() or src.stat().st_mtime > dest.stat().st_mtime:
-        shutil.copy2(src, dest)
-        print(f"  已同步 C VM 动态库 → oracle/jishi/_native/{_dll_name()}")
-
-
 def _add_data_args() -> list[str]:
     """PyInstaller --add-data 参数（Windows 分隔符 `;`，Unix `:`）。"""
     sep = ";" if sys.platform == "win32" else ":"
@@ -209,8 +179,6 @@ def _add_data_args() -> list[str]:
     # 会优先找 `sys._MEIPASS` 下的这份，少了它打包版一 `导入 统计` 就报
     # 「没有找到标准库模块」。
     args += ["--add-data", f"{ROOT / 'jishi' / 'stdlib-jishi'}{sep}oracle/jishi/stdlib-jishi"]
-    # C VM 动态库
-    args += ["--add-data", f"{ROOT / 'jishi' / '_native'}{sep}oracle/jishi/_native"]
     # 品牌资产
     logo = ROOT / "assets" / "基石_logo.png"
     if logo.exists():
@@ -412,8 +380,8 @@ def build(argv: list[str]) -> int:
     #: ⚠️ `--engine python`（PyInstaller）**保留到 R8.4**：Rust 宿主还差
     #: `医生` / `新项目` / `教程` / `-i`（见 `docs/路线图.md` §11.4），
     #: 所以它**还不能**当唯一的发行物。
-    if engine == "python":
-        _ensure_native()
+    # 📌 M287：`_ensure_native()`（把 C VM 的 jsvm.dll 塞进 `_native/`）已删 ——
+    #    C VM 退役，发行包里不再有动态库。
 
     work = ROOT / "build" / "release"
     dist = ROOT / "dist" / "release"

@@ -33,13 +33,13 @@ def test_全部执行器_一致时给结论():
              "--全部执行器")
     assert 出.returncode == 0, 出.stdout + 出.stderr
     assert "逐字一致" in 出.stdout, 出.stdout
-    # 四个执行器都要列出来（哪怕某个不可用，也要说明）
-    for 名 in ("树遍历", "Python VM", "C VM", "Rust VM"):
+    # 三个执行器都要列出来（哪怕某个不可用，也要说明）
+    for 名 in ("树遍历", "Python VM", "Rust VM"):
         assert 名 in 出.stdout, f"没列出 {名}：{出.stdout}"
 
 
 def test_全部执行器_不可用不算分叉():
-    """某个执行器跑不了（没编 `jishi-rs` / 没 C 动态库）⇒ 标「不可用」，**不算不一致**。
+    """某个执行器跑不了（没编 `jishi-rs`）⇒ 标「不可用」，**不算不一致**。
 
     这是这条命令的口径：**只报「能跑到什么」**，不把「我这儿没装」当成语言分叉。
     """

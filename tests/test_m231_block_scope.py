@@ -39,15 +39,10 @@ from oracle.jishi.interpreter import run_source as run_tree               # noqa
 from oracle.jishi.vm import VM                                            # noqa: E402
 
 HAS_RUST = T.rust_available()
-try:
-    from oracle.jishi import cvm_bind                                     # noqa: E402
-    HAS_CVM = True
-except Exception:                                                        # noqa: BLE001
-    HAS_CVM = False
 
 
 # ---------------------------------------------------------------------------
-# 工具：两个前端 × 三个执行器，逐字节比
+# 工具：两个前端 × 两个执行器，逐字节比
 # ---------------------------------------------------------------------------
 
 def _run(fn) -> str:
@@ -73,8 +68,7 @@ def _all_engines(src: str, filename: str = "块作用域.jsh") -> dict:
                 _run(lambda: run_tree(src, filename)),
                 _run(lambda: VM(compile_source(src, filename), filename).run()),
             ]
-            if HAS_CVM:
-                row.append(_run(lambda: cvm_bind.run_source_c(src, filename)))
+
             got[front] = tuple(row)
         finally:
             if old is None:
@@ -92,7 +86,7 @@ def _assert_agree(src: str, filename: str = "块作用域.jsh") -> str:
         got = _all_engines(src, filename)
     finally:
         sys.stdin = 原
-    names = ("树遍历", "Python VM") + (("C VM",) if HAS_CVM else ())
+    names = ("树遍历", "Python VM")
     参照前端, 参照 = next(iter(got.items()))
     for front, row in got.items():
         for name, a, b in zip(names, 参照, row):

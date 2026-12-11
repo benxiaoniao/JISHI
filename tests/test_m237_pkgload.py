@@ -7,14 +7,15 @@
 |---|---|
 | 树遍历 `Interpreter` | ✅ 真跑（`跑源码` 共用 `self.globals`，同一条调用栈） |
 | Python `VM` | ✅ 真跑（`O.合并模块` 把新模块四张表追加进来，`Code` 记基址） |
-| Rust 宿主 | ⚠️ **明确报错**（不是静默错），原因见 `rust/src/stdlib/pkgload.rs` 文件头 |
-| C VM | ⚠️ 同 Rust（它更进一步：`consts`/`instrs` 是宿主持有的扁平数组） |
+| Rust 发行版 | ✅ 真跑（M280 补的表基址；与树遍历逐字相同） |
+| Rust 树遍历 `Walker` | ⚠️ **明确报错**（判据基准，不是发行物） |
+| （C VM） | — 已在 **M287** 退役，那一路的判据一并删除 |
 
-**为什么 Rust/C 没做**（一句话）：`包.加载` 要**改正在跑的那个模块的表**，
-而 Rust 的 `execute_frame` 为了让几千行的指令循环能长期借用 `instrs`，把
-`module` 提升成 `Rc<Module>` 并一直借着；C 侧的表是宿主持有的定长数组。
-两边都要么动**最热的循环**（有性能代价，得重量基线），要么改**跨语言字节码契约** ——
-那是单独一轮的事，不在收口前顺手改。
+**Rust 当年为什么没做、后来怎么补的**（一句话）：`包.加载` 要**改正在跑的那个模块的表**，
+而 `execute_frame` 为了让指令循环长期借用 `instrs`，把 `module` 提升成 `Rc<Module>` 一直借着。
+M280 的解法是给 `Code` 记四个**表基址**、把新模块的四张表**追加**进本 VM，
+`Module.codes` 换成 `Vec<Rc<Code>>`、并让 `execute_frame` 不再长期持 `module` 的 Rc 克隆
+（这样 `Rc::make_mut` 才能原地追加）。**绝不重写指令下标**。
 
 📌 这与 `串口` / `路径.监视` 在 **Python 侧**的处理是同一个口径：
 「另一个宿主暂时没有，就把话说清楚」，而不是静默给假值。
@@ -233,56 +234,6 @@ def test_Rust发行版也能加载包且与Python逐字一致(tmp_path):
     assert 出 == 甲, f"Rust 与树遍历不一致：\n--- Rust ---\n{出}\n--- 树遍历 ---\n{甲}"
 
 
-def _C可用() -> bool:
-    try:
-        from oracle.jishi import cvm_bind
-        cvm_bind.load_lib()
-        return True
-    except Exception:
-        return False
-
-
-_HAS_CVM = _C可用()
-
-
-@pytest.mark.skipif(not _HAS_CVM, reason="C 虚拟机动态库不可用（先跑 python cvm/build.py）")
-def test_C字节码VM也一致(tmp_path):
-    """C VM（`cvm/bin/jsvm.dll`）也真跑，且与树遍历逐字相同。
-
-    🔴 这条验的是 C 侧的「基址入帧 + append_module + run_code」三件事：
-    基址错 ⇒ 取错常量（不报错、值错）；`run_code` 的 stop_depth 没抬 ⇒
-    会把外层程序一起带走；旧数组被 free ⇒ 悬垂指针（崩溃而非报错）。
-    所以必须真跑 + 逐字比。
-    """
-    import json as _json
-    _建包(tmp_path, "插件", {
-        "主.jsh": ('令 前缀 = "处理结果："\n'
-                   '函数 处理(输入)：\n    返回 前缀 + 输入\n'
-                   '函数 加和(a, b)：\n    返回 a + b\n'),
-    })
-    源 = '''导入 包
-令 插件 = 包.加载("插件")
-打印(类型(插件), 插件["处理"]("甲"), 插件["加和"](3, 4))
-令 再 = 包.加载("插件")
-打印("同一份", 再 == 插件)
-'''
-    文件 = tmp_path / f"cvm-{os.getpid()}.jsh"
-    文件.write_text(源, encoding="utf-8", newline="\n")
-    码 = (
-        "import sys\n"
-        f"sys.path.insert(0, {str(ROOT)!r})\n"
-        "from oracle.jishi.cvm_bind import run_source_c\n"
-        f"src = open({str(文件)!r}, encoding='utf-8').read()\n"
-        f"run_source_c(src, {str(文件)!r})\n"
-    )
-    r = subprocess.run([sys.executable, "-c", 码], cwd=str(tmp_path),
-                       capture_output=True, text=True, encoding="utf-8", timeout=180)
-    assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")[-800:]
-    出 = (r.stdout or "").replace("\r\n", "\n")
-    甲 = _跑树遍历(源, tmp_path, "pkgload")
-    assert 出 == 甲, f"C VM 与树遍历不一致：\n--- C VM ---\n{出}\n--- 树遍历 ---\n{甲}"
-
-
 @_需要引擎
 def test_Rust树遍历Walker也一致(tmp_path):
     """Rust 的**树遍历**（`--walk AST.json`）也真跑，且与发行版逐字相同（M239 G1）。
@@ -379,7 +330,7 @@ _用标准库的源 = '''导入 包
 '''
 
 
-@pytest.mark.parametrize("引擎", ["rust", "cvm"])
+@pytest.mark.parametrize("引擎", ["rust"])
 def test_包内能用标准库(引擎, tmp_path):
     """🔴 **M280**：包里的 `导入 数学` 必须能用（M237 只验了纯 `.jsh` 的包）。
 
@@ -389,7 +340,7 @@ def test_包内能用标准库(引擎, tmp_path):
 
     | 漏的地方 | 症状 |
     |---|---|
-    | `GET_ATTR`（Rust）/ `METHOD_CALL`（C） | `数学.开方` 去找**主程序**同下标的那个名字 |
+    | `GET_ATTR`（Rust） | `数学.开方` 去找**主程序**同下标的那个名字 |
     | `IMPORT` | 包里的 `导入 数学` 登记到错的位置 |
     | `SET_ATTR` | 同 GET_ATTR（包里少见） |
 
@@ -403,21 +354,9 @@ def test_包内能用标准库(引擎, tmp_path):
     文件 = tmp_path / f"std-{引擎}-{os.getpid()}.jsh"
     文件.write_text(_用标准库的源, encoding="utf-8", newline="\n")
 
-    if 引擎 == "rust":
-        if not RUST_EXE.is_file():
-            pytest.skip("没有 Rust 发行版（cargo build --release）")
-        命令 = [str(RUST_EXE), str(文件)]
-    else:
-        if not _HAS_CVM:
-            pytest.skip("C 虚拟机动态库不可用（先跑 python cvm/build.py）")
-        码 = (
-            "import sys\n"
-            f"sys.path.insert(0, {str(ROOT)!r})\n"
-            "from oracle.jishi.cvm_bind import run_source_c\n"
-            f"src = open({str(文件)!r}, encoding='utf-8').read()\n"
-            f"run_source_c(src, {str(文件)!r})\n"
-        )
-        命令 = [sys.executable, "-c", 码]
+    if not RUST_EXE.is_file():
+        pytest.skip("没有 Rust 发行版（cargo build --release）")
+    命令 = [str(RUST_EXE), str(文件)]
 
     r = subprocess.run(命令, cwd=str(tmp_path), capture_output=True, text=True,
                        encoding="utf-8", timeout=180)

@@ -5,12 +5,12 @@
 
 | 文件 | 行数 | 是什么 |
 |---|---|---|
-| `cvm/src/jsvm.c` | 2898 | **只有字节码引擎** |
-| `oracle/jishi/cvm_bind.py` | 2173 | **语义层全在 Python 里** |
+| （已删）`cvm/src/jsvm.c` | 2906 | C VM 的字节码引擎 —— **M287 随 C VM 删除** |
+| （已删）`oracle/jishi/cvm_bind.py` | 2173 | C VM 的宿主桥接 —— **M287 删除** |
 | `rust/src/lib.rs` | 8960 | **语义自含**的完整 VM |
 
 `jsvm.h` 里 `JsHost` 的 11 个回调是 `binop`/`compare`/`getattr`/`call` ——
-**不是 I/O 钩子，是语义本身**。所以 C VM 的「零依赖」是**编译期**的假象：
+**不是 I/O 钩子，是语义本身**。所以当年 C VM 的「零依赖」是**编译期**的假象：
 运行时它把整个语义外包给了宿主。想在 Godot 里用它 = 要在 C 里重写 2173 行语义。
 
 ## 这条判据盯的五件事

@@ -56,14 +56,8 @@ def _rust_run(src: str) -> tuple[int, str, str]:
 
 
 def _agree(src: str) -> str:
-    """三个执行器 + Rust：stdout **逐字节**一致，且都正常退出。"""
+    """两个执行器 + Rust：stdout **逐字节**一致，且都正常退出。"""
     py = _py_run(src)
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        from oracle.jishi import cvm_bind
-        cvm_bind.run_source_c(src, "<t>")
-    assert buf.getvalue() == py, "C VM 与 Python VM 不一致"
-
     rc, out, err = _rust_run(src)
     assert rc == 0, f"Rust 非零退出：rc={rc}\n{err[:300]}"
     assert out == py, f"Rust 输出不一致\nPython: {py!r}\nRust:   {out!r}"
@@ -184,7 +178,7 @@ def test_html_原样身份四引擎都保得住():
     """⚠️ **本模块最关键的一条**：`原样` 的标记类型不能用「字符串子类」。
 
     M47 把文本改成 C 侧原生字符串之后，`c2py` 是直接读字节再 `decode` 成
-    普通 `str` 的——子类身份**在 C VM 下会丢**，于是 C VM 会把本该原样输出的
+    普通 `str` 的——子类身份在**当年的 C VM** 下会丢，于是它会把本该原样输出的
     片段**再转义一遍**（`<b>` → `&lt;b&gt;`），而且**不报错**。
     Python 侧一度用 `str` 子类、Node 侧一度想用 `String` 子类，都踩过；
     现在三个实现都用「独立类型」（Python 普通类 / JS 普通类 / Rust 枚举变体）。

@@ -83,40 +83,11 @@ def _跑_rust(src: str, tmp_path: Path) -> str:
     return (r.stdout or "") + (r.stderr or "")
 
 
-def _跑_cvm(src: str, tmp_path: Path) -> str:
-    """C 虚拟机（`cvm_bind.run_source_c`）：进程内跑，出口按 CLI 的做法补源码行。
-
-    ⚠️ 补源码行那两步（`with_source` + `render`）是 CLI 出口干的，这里照着做一遍
-    —— 不补的话它比别的执行器少两行，比的就不是同一件事了。
-    """
-    import contextlib
-    import io
-    import os
-
-    from oracle.jishi import cvm_bind, errors as E
-
-    路径 = _写程序(src, tmp_path)
-    buf = io.StringIO()
-    旧 = os.getcwd()
-    os.chdir(str(tmp_path))
-    try:
-        with contextlib.redirect_stdout(buf):
-            try:
-                cvm_bind.run_source_c(src, filename="程序.jsh")
-            except E.JishiError as e:
-                e.with_source(src.replace("\r\n", "\n").split("\n"))
-                buf.write(e.render() + "\n")
-    finally:
-        os.chdir(旧)
-    return buf.getvalue()
-
-
 def _四执行器(src: str, tmp_path: Path) -> dict:
     """四个执行器各跑一遍 —— 返回 {名字: 输出}。"""
     return {
         "树遍历": _跑_python(src, tree=True, tmp_path=tmp_path),
         "字节码 VM": _跑_python(src, tree=False, tmp_path=tmp_path),
-        "C VM": _跑_cvm(src, tmp_path),
         "Rust 宿主": _跑_rust(src, tmp_path),
     }
 

@@ -66,8 +66,9 @@ Windows 是 `python.exe`（→ `python`），macOS / Linux 是 `python3.13`
 
 ⚠️ **被测必须是一个「能独立跑 .jsh 的可执行文件」**：
 `python -m oracle.jishi.cli` / `jishi-rs.exe` / `node index.js <字节码>` / 装好的 `jishi` 都行。
-**C VM 不行** —— 它是**进程内的 DLL**（`cvm/bin/jsvm.dll`），没有独立入口；
-C VM 的对拍由 `tools/check_engines.py` 和 `tests/test_cvm.py` 负责，不走这个运行器。
+**C VM 已经没了**（M287 退役）：它曾经是进程内 DLL，没有独立入口；
+现在执行器只有三个（树遍历 / Python VM / Rust VM），对拍由
+`tools/check_engines.py` 负责。
 """
 
 导入 路径

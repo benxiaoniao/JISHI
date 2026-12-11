@@ -25,7 +25,7 @@ Python 的 `zipfile.extractall` 本来就会把 `../` 规范化掉（不会真�
 
 ## 判据
 
-- 四个执行器对同一个恶意包**报同一句话**；
+- 三个执行器对同一个恶意包**报同一句话**；
 - 目标目录之外**一个文件都没多**；
 - 合法包照常能解（别为了安全把正常用法弄残）。
 """
@@ -44,41 +44,19 @@ sys.path.insert(0, ".")
 
 from conftest import ROOT, rust_exe_path                            # noqa: E402
 
-CVM驱动 = '''\
-import sys
-sys.path.insert(0, r"{root}")
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(newline="\\n")
-    except Exception:
-        pass
-from oracle.jishi import cvm_bind, errors as E
-
-src = open("程序.jsh", encoding="utf-8").read()
-try:
-    cvm_bind.run_source_c(src, filename="程序.jsh")
-except E.JishiError as e:
-    e.with_source(src.replace("\\r\\n", "\\n").split("\\n"))
-    sys.stderr.write(e.render() + "\\n")
-    sys.exit(1)
-'''
-
 #: 上限（与三处实现里的常量一致；测试**只核对文案里的数字**，不重复维护阈值逻辑）
 上限MB = 512
 
 
 def _五份(源码: str, tmp_path: Path) -> dict:
-    """把同一段程序交给四个执行器，返回 {引擎: 输出文本}。"""
+    """把同一段程序交给三个执行器，返回 {引擎: 输出文本}。"""
     from oracle.jishi import serialize
     from oracle.jishi.compiler import compile_source
 
     (tmp_path / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
-    (tmp_path / "驱动.py").write_text(
-        CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
-        "C VM": [sys.executable, "驱动.py"],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -111,7 +89,7 @@ def _造包(目录: Path, 条目们: dict, 名: str = "包.zip") -> Path:
 
 
 # ---------------------------------------------------------------------------
-# 一、恶意条目：四个执行器报同一句话，且目标目录外不留东西
+# 一、恶意条目：三个执行器报同一句话，且目标目录外不留东西
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("条目", [
@@ -136,7 +114,7 @@ def test_恶意条目被拒_四引擎逐字一致(条目, tmp_path):
         assert "解完了" not in 文, f"{引擎} 竟然解成功了：{文[:200]}"
         assert "不合法" in 文, f"{引擎} 没报「不合法」：{文[:200]}"
 
-    # ② 四个执行器报**同一句话**（分叉就要在这条上红）
+    # ② 三个执行器报**同一句话**（分叉就要在这条上红）
     首们 = {引擎: _首行(文) for 引擎, 文 in 出.items()}
     第一 = next(iter(首们.values()))
     for 引擎, 首 in 首们.items():

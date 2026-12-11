@@ -47,10 +47,6 @@ def _跑(zhu: str, 源: str, cwd: Path) -> str:
     elif zhu == "python":
         r = subprocess.run([PY_EXE, "-m", "oracle.jishi.cli", str(脚本)], cwd=str(ROOT),
                            capture_output=True, text=True, encoding="utf-8", timeout=240)
-    elif zhu == "cvm":
-        r = subprocess.run([PY_EXE, "-m", "oracle.jishi.cli", str(脚本)], cwd=str(ROOT),
-                           capture_output=True, text=True, encoding="utf-8", timeout=240,
-                           env={**os.environ, "JISHI_ENGINE": "cvm"})
     else:
         raise AssertionError(f"没有这个宿主：{zhu}")
     assert r.returncode == 0, f"{zhu} 跑挂了：{r.stdout[-800:]}\n{r.stderr[-2000:]}"
@@ -116,7 +112,7 @@ def test_裸抛出重抛当前异常(tmp_path):
         "外层 索引错误 列表下标越界",
         "裸抛 运行期错误",
     ]
-    for zhu in ("rust", "python", "cvm"):
+    for zhu in ("rust", "python"):
         出 = _跑(zhu, _重抛源, tmp_path).strip().splitlines()
         assert 出 == 期望, (zhu, 出)
 
@@ -124,8 +120,9 @@ def test_裸抛出重抛当前异常(tmp_path):
 def test_裸抛出没有可重抛的异常时说清楚(tmp_path):
     """②b 捕获之外裸 `抛出` ⇒ **运行期错误**，消息里说清该写在哪、该怎么写。
 
-    四个执行器逐字一致（C VM 为此加了一条 `raise_runtime` 宿主回调 ——
-    以前只有「内部错误」那一档，那是给宿主自己的 bug 用的，混用会让人以为语言坏了）。
+    各执行器逐字一致（当年 C VM 为此加过一条 `raise_runtime` 宿主回调 ——
+    以前只有「内部错误」那一档，那是给宿主自己的 bug 用的，混用会让人以为语言坏了。
+    C VM 已在 M287 退役，这条口径不变）。
     """
     源 = '''尝试：
     抛出
@@ -133,7 +130,7 @@ def test_裸抛出没有可重抛的异常时说清楚(tmp_path):
     打印(e.类型, e.消息)
 '''
     出 = []
-    for zhu in ("rust", "python", "cvm"):
+    for zhu in ("rust", "python"):
         行 = _跑(zhu, 源, tmp_path).strip()
         出.append(行)
     assert len(set(出)) == 1, 出
@@ -203,7 +200,7 @@ def test_是实例收类型名文本(tmp_path):
         "错字 值错误",
         "非类 类型错误",
     ]
-    for zhu in ("rust", "python", "cvm"):
+    for zhu in ("rust", "python"):
         出 = _跑(zhu, _是实例源, tmp_path).strip().splitlines()
         assert 出 == 期望, (zhu, 出)
 
@@ -237,7 +234,7 @@ def test_写字节收零到255的整数列表(tmp_path):
 打印("空", 长度(文件.读字节(p)))
 '''
     出 = {}
-    for zhu in ("rust", "python", "cvm"):
+    for zhu in ("rust", "python"):
         出[zhu] = _跑(zhu, 源, tmp_path).strip().splitlines()
     assert 出["rust"] == [
         "字节 0102ff0080",
@@ -245,7 +242,7 @@ def test_写字节收零到255的整数列表(tmp_path):
         "文本 文件错误 「写字节」要传字节或 0–255 的整数列表，得到的是「文本」；文本请用 `写文本`",
         "空 0",
     ], 出["rust"]
-    for zhu in ("python", "cvm"):
+    for zhu in ("python",):
         assert 出[zhu] == 出["rust"], (zhu, 出[zhu])
 
 

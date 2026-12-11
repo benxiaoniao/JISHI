@@ -25,7 +25,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import serialize                       # noqa: E402
 from oracle.jishi import vm as vm_mod                    # noqa: E402
 from oracle.jishi.compiler import compile_source         # noqa: E402
@@ -90,24 +89,17 @@ def _py(src: str) -> str:
     return buf.getvalue()
 
 
-def _c(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _all(src: str) -> str:
-    """三执行器逐字节一致（不同就报错）。"""
-    t, p, c = _tree(src), _py(src), _c(src)
-    assert t == p == c, f"三执行器不一致：\n树遍历={t!r}\nPythonVM={p!r}\nCVM={c!r}"
+    """两执行器逐字节一致（不同就报错）。"""
+    t, p = _tree(src), _py(src)
+    assert t == p, f"两执行器不一致：\n树遍历={t!r}\nPythonVM={p!r}"
     return p
 
 
 def _err(src: str) -> str:
     """三执行器都必须报错，返回错误首行（文案可不同，但都得是基石异常）。"""
     first = None
-    for label, fn in (("树遍历", _tree), ("Python VM", _py), ("C VM", _c)):
+    for label, fn in (("树遍历", _tree), ("Python VM", _py)):
         with pytest.raises(JishiError) as ei:
             fn(src)
         line = str(ei.value).splitlines()[0]

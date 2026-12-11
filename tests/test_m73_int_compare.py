@@ -5,7 +5,7 @@
 
 ### 一、全局变量从 `HashMap<String, Val>` 改成**按名字下标索引的数组**
 
-⚠️ C VM **一直**是 `JVal *globals;  /* 按名字下标索引 */`（`cvm/src/jsvm.c`），
+📌 **历史**：C VM（M287 已退役）当年是 `JVal *globals; /* 按名字下标索引 */`，
 Python 侧也是「按 names 顺序把内建铺成数组」再交给 C —— **只有 Rust 侧
 用 HashMap**，而且每次 `LOAD_GLOBAL` 还先 `names[a].clone()`（**分配一个
 String**）再哈希查找。
@@ -19,7 +19,7 @@ String**）再哈希查找。
 ```
 
 而且改前「同样的逻辑放模块级」比「放函数内（局部变量）」**慢一倍多**
-（198 vs 91ms），而 C VM 两者一样（26 vs 28ms）—— 差的正是这一处。
+（198 vs 91ms），而当年的 C VM 两者一样（26 vs 28ms）—— 差的正是这一处。
 
 内建在加载时一次性铺进去（`init_globals`），未定义的名字留 `None`
 （读它报「找不到名字」，候选名提示的池子仍是「已定义的名字」）。
@@ -54,7 +54,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from oracle.jishi import cvm_bind                                        # noqa: E402
 from oracle.jishi.compiler import compile_source, compile_to_json        # noqa: E402
 from oracle.jishi.interpreter import run_source as run_tree              # noqa: E402
 from oracle.jishi.vm import VM                                           # noqa: E402
@@ -80,8 +79,7 @@ def _five(src: str) -> dict[str, str]:
     """
     out = {}
     for kind, fn in (("tree", lambda: run_tree(src, "x.jsh")),
-                     ("PyVM", lambda: VM(compile_source(src, "x.jsh"), "x.jsh").run()),
-                     ("CVM", lambda: cvm_bind.run_source_c(src, "x.jsh"))):
+                     ("PyVM", lambda: VM(compile_source(src, "x.jsh"), "x.jsh").run())):
         buf = io.StringIO()
         try:
             with redirect_stdout(buf):

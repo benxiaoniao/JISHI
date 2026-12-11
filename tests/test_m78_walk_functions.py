@@ -30,7 +30,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 os.environ.setdefault("JISHI_FRONTEND", "python")
 
 import conformance as C                                            # noqa: E402
-from oracle.jishi import cvm_bind                                         # noqa: E402
 from oracle.jishi.compiler import compile_source, compile_to_json          # noqa: E402
 from oracle.jishi.errors import JishiError                                # noqa: E402
 from oracle.jishi.interpreter import run_source as run_tree               # noqa: E402
@@ -236,10 +235,6 @@ def test_类型函数值四个执行器都给函数():
     with contextlib.redirect_stdout(buf):
         VM(compile_source(src, "x.jsh"), "x.jsh").run()
     outs["PythonVM"] = buf.getvalue()
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "x.jsh")
-    outs["CVM"] = buf.getvalue()
     bc_p = _write(json.loads(compile_to_json(src, "x.jsh")), "_m78_ty_bc.json")
     outs["Rust"], _ = _run(["--load-bytecode", str(bc_p)])
     assert set(outs.values()) == {"函数\n"}, outs

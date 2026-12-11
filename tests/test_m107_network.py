@@ -209,7 +209,6 @@ def _跑引擎(src: str) -> dict:
     import check_engines as ce
     from oracle.jishi.vm import VM
     from oracle.jishi.compiler import compile_source
-    import oracle.jishi.cvm_bind as cvm_bind
     for k in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"):
         os.environ.pop(k, None)
     run_dir = os.path.join(tempfile.gettempdir(), "_m107net")
@@ -223,7 +222,6 @@ def _跑引擎(src: str) -> dict:
         out["树遍历"] = ce._run(lambda: run_source(src, rel), lines)[0]
         out["字节码VM"] = ce._run(
             lambda: VM(compile_source(src, rel), rel).run(), lines)[0]
-        out["C VM"] = ce._run(lambda: cvm_bind.run_source_c(src, rel), lines)[0]
     out["Rust VM"] = ce._run_rust_vm(src, rel, run_dir)[0]
     return out
 

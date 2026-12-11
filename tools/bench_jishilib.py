@@ -76,7 +76,6 @@ def _bench(runner) -> tuple:
 
 
 def _engines() -> list:
-    from oracle.jishi import cvm_bind
     from oracle.jishi import vm as vm_mod
     from oracle.jishi.compiler import compile_source
     from oracle.jishi.interpreter import run_source
@@ -84,7 +83,6 @@ def _engines() -> list:
     return [
         ("树遍历", run_source),
         ("Python VM", lambda s: vm_mod.VM(compile_source(s, "<基准>"), "<基准>").run()),
-        ("C VM", lambda s: cvm_bind.run_source_c(s, "<基准>")),
     ]
 
 

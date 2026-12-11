@@ -8,7 +8,7 @@
 
 R6.2 第一次跑这个探针，**19 个形状里 18 个不一致**：
 
-| 形状 | 树遍历 / PyVM / CVM | Rust VM |
+| 形状 | 树遍历 / PyVM | Rust VM |
 |---|---|---|
 | `列[9]` | `索引错误` / `list index out of range` | `索引错误` / `越界` |
 | `字["乙"]` | `键错误` / `'乙'`（**键的 repr**） | `键错误` / `找不到这个键` |
@@ -74,7 +74,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from oracle.jishi import cvm_bind                                        # noqa: E402
 from oracle.jishi.compiler import compile_source, compile_to_json        # noqa: E402
 from oracle.jishi.interpreter import run_source as run_tree              # noqa: E402
 from oracle.jishi.vm import VM                                           # noqa: E402
@@ -143,7 +142,6 @@ def engine_outputs(src: str, rel: str = "形状.jsh") -> dict[str, str]:
     out = {
         "树遍历": _cap(lambda: run_tree(src, rel)),
         "Python VM": _cap(lambda: VM(compile_source(src, rel), rel).run()),
-        "C VM": _cap(lambda: cvm_bind.run_source_c(src, rel)),
     }
     exe = _rust_exe()
     if exe.exists():

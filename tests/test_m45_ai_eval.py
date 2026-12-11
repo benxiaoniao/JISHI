@@ -539,22 +539,6 @@ def _run_pvm(src: str) -> str:
     return buf.getvalue()
 
 
-def _run_cvm(src: str) -> str:
-    import io
-    from contextlib import redirect_stdout
-
-    from oracle.jishi import cvm_bind
-    buf = io.StringIO()
-    try:
-        with redirect_stdout(buf):
-            cvm_bind.run_source_c(src, "<t>")
-    except JishiError as e:
-        return f"{e.code}|{e.title}"
-    except Exception as e:  # noqa: BLE001
-        return f"裸异常|{type(e).__name__}"
-    return buf.getvalue()
-
-
 def test_复合下标赋值读不存在的键_树遍历报中文键错误():
     got = _run_tree(复合下标赋值读不存在的键)
     assert got.startswith("E2004|"), got
@@ -563,8 +547,7 @@ def test_复合下标赋值读不存在的键_树遍历报中文键错误():
 
 def test_复合下标赋值读不存在的键_不出裸异常():
     """这条是回归钉子：修之前是 `裸异常|KeyError`。"""
-    for name, run in (("树遍历", _run_tree), ("Python VM", _run_pvm),
-                      ("C VM", _run_cvm)):
+    for name, run in (("树遍历", _run_tree), ("Python VM", _run_pvm)):
         got = run(复合下标赋值读不存在的键)
         assert not got.startswith("裸异常"), f"{name} 漏出裸异常：{got}"
 
@@ -572,8 +555,7 @@ def test_复合下标赋值读不存在的键_不出裸异常():
 def test_复合下标赋值读不存在的键_三执行器一致():
     """三执行器铁律：报错码与标题必须逐字相同。"""
     results = {name: run(复合下标赋值读不存在的键)
-               for name, run in (("树遍历", _run_tree), ("Python VM", _run_pvm),
-                                 ("C VM", _run_cvm))}
+               for name, run in (("树遍历", _run_tree), ("Python VM", _run_pvm))}
     assert len(set(results.values())) == 1, results
 
 
@@ -582,4 +564,3 @@ def test_复合下标赋值正常路径仍然对():
     src = '令 频次 = {"甲": 1}\n频次["甲"] += 2\n打印(频次["甲"])\n'
     assert _run_tree(src).strip() == "3"
     assert _run_pvm(src).strip() == "3"
-    assert _run_cvm(src).strip() == "3"

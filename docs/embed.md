@@ -6,10 +6,13 @@
 ## 1. 架构总览
 
 ```
-基石源码 ──(Python 编译前端)──> JSON 字节码（M13.1）──┬─> Python VM（jishi/vm.py）
-                                                        ├─> C VM（jsvm.dll，宿主驱动）
-                                                        ├─> JS VM（node/，零依赖）
-                                                        └─> Rust VM（rust/）
+基石源码 ──(编译前端)──> JSON 字节码（M13.1）──┬─> Python VM（jishi/vm.py）
+                                              ├─> Rust VM（rust/，发行版）
+                                              └─> Rust 树遍历（`--walk`，判据基准）
+
+> 🔴 **M287：C VM（`jsvm.dll`）已退役** —— `cvm/` 与 `jsvm.dll` 都已删除。
+> 要**同进程嵌入**，用 **`jishi_embed`（Rust cdylib）**，见 `docs/嵌入指南.md` ②。
+> 本文件下面讲 C 宿主的那一节保留**只作历史**。
 ```
 
 字节码格式（M13.1）是唯一契约：
@@ -24,6 +27,9 @@
 ```bash
 jishi 你的脚本.jsh --dump-bytecode > 脚本.json
 ```
+
+> 🔴 **历史章节（M287 已退役）**：C 宿主那一套（`jsvm.h` / `jsvm.dll`）已随 C VM 删除；
+> 同进程嵌入请走 `jishi_embed`（Rust）。以下保留只为解释当年的设计。
 
 ## 2. C 宿主（M9.4）
 
@@ -110,10 +116,10 @@ rust/target/release/jishi-rs.exe 字节码.json   # 由 jishi --dump-bytecode �
 
 ## 5. 支持范围与边界（诚实记录）
 
-三个引擎（Python / C / JS）语义一致的部分由 `tests/test_cvm.py` 对拍保证。
+各执行器语义一致由 `tools/check_engines.py`（全语料）与 `conformance` 保证。
 各宿主的能力边界：
 
-| 能力 | Python VM | C VM | JS VM | Rust VM |
+| 能力 | Python VM | Rust VM |
 |------|-----------|------|-------|---------|
 | 值→文本统一（空/真/假 中文，顶层文本不带引号） | ✅ | ✅ | ✅（对拍过） | ✅（对拍过） |
 | 变长参数 `*` / `**`、星号解包 | ✅ | ✅ | ✅（对拍过） | ✅（对拍过） |
@@ -293,7 +299,7 @@ rust/target/release/jishi-rs.exe 字节码.json   # 由 jishi --dump-bytecode �
 
 ## 6. 性能对比（基准数据）
 
-| 场景 | 树遍历 | Python VM | C VM | JS VM |
+| 场景 | 树遍历 | Python VM | Rust VM |
 |------|--------|-----------|------|-------|
 | 整数循环（20000 次） | 1x | ~0.6x | **~9x** | **~2x** |
 | 递归斐波那契（n=22） | 1x | ~1x | **~18x** | ~1x |
@@ -302,4 +308,4 @@ rust/target/release/jishi-rs.exe 字节码.json   # 由 jishi --dump-bytecode �
 > （Node v22，已扣除约 143ms 的 Node 进程启动基线；20000 次整数循环净
 > 执行约 15.7ms，斐波那契 n=22 约 57.6ms）。
 > JS VM 定位于「跨语言分发 / 语义对齐」，性能与树遍历同量级；
-> **C VM 是性能天花板**（纯计算场景比树遍历快 9–46 倍）。
+> （历史）当年 C VM 是纯计算场景的天花板；**现在天花板是 Rust VM**（实测见路径图 §1.1）。

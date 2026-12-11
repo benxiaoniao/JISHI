@@ -41,16 +41,6 @@ SRC = (
 )
 
 
-def _cvm_available() -> bool:
-    try:
-        from oracle.jishi import cvm_bind
-
-        cvm_bind.load_lib()
-        return True
-    except Exception:                       # noqa: BLE001 - 没编 C 内核就跳过
-        return False
-
-
 class DapClient:
     """一个真的 `jishi dap` 子进程 + DAP 收发小工具。"""
 
@@ -557,17 +547,12 @@ def test_disconnect_ends_the_process(dap, script):
 
 
 # ---------------------------------------------------------------------------
-# 7. 三个执行器行为一致（DAP 这一层也要一致）
+# 7. 两个执行器行为一致（DAP 这一层也要一致；C VM 已在 M287 退役）
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("engine", ["树遍历", "vm", "cvm"])
+@pytest.mark.parametrize("engine", ["树遍历", "vm"])
 def test_three_executors_agree(engine, tmp_path):
-    """同一脚本 + 同一组断点，三个执行器的**协议交互结果**逐项相同。
-
-    求值例外：C 虚拟机明确回「暂不支持就地求值」，所以这里不比 evaluate。
-    """
-    if engine == "cvm" and not _cvm_available():
-        pytest.skip("C 内核没编译（python cvm/build.py）")
+    """同一脚本 + 同一组断点，两个执行器的**协议交互结果**逐项相同。"""
     p = tmp_path / "目标.jsh"
     p.write_text(SRC, encoding="utf-8", newline="\n")
     client = DapClient(engine=engine)
@@ -605,23 +590,6 @@ def test_three_executors_agree(engine, tmp_path):
         client.close()
 
 
-def test_cvm_evaluate_says_why_not_supported(tmp_path):
-    """C 虚拟机不支持就地求值——要说原因与替代方案，不能给错值。"""
-    if not _cvm_available():
-        pytest.skip("C 内核没编译（python cvm/build.py）")
-    p = tmp_path / "目标.jsh"
-    p.write_text(SRC, encoding="utf-8", newline="\n")
-    client = DapClient(engine="cvm")
-    try:
-        开一场调试(client, p, lines=(3,))
-        r = client.request("evaluate", {"expression": "数 * 10"})
-        assert r["success"] is False
-        assert "暂不支持就地求值" in r["message"]
-        assert "--执行器 vm" in r["message"]        # 给出替代方案
-    finally:
-        client.close()
-
-
 # ---------------------------------------------------------------------------
 # 8. 扩展声明与适配器的契约（改一边忘一边 = 编辑器里「点了没反应」）
 # ---------------------------------------------------------------------------
@@ -645,7 +613,7 @@ def test_vscode_extension_declares_debugger():
     props = debuggers[0]["configurationAttributes"]["launch"]["properties"]
     # launch.json 里能配的键，要和 dap.py 里读的键对得上
     assert {"program", "stopOnEntry", "执行器"} <= set(props)
-    assert props["执行器"]["enum"] == ["树遍历", "vm", "cvm"]
+    assert props["执行器"]["enum"] == ["树遍历", "vm"]
 
     js = EXT.read_text(encoding="utf-8")
     assert "registerDebugAdapterDescriptorFactory('jishi'" in js
@@ -660,7 +628,7 @@ def test_dap_cli_rejects_unknown_engine():
         capture_output=True, cwd=str(ROOT))
     assert r.returncode != 0
     err = r.stderr.decode("utf-8", "replace")
-    assert "树遍历" in err and "cvm" in err
+    assert "树遍历" in err and "vm" in err
 
 
 def test_dap_is_reachable_from_cli():

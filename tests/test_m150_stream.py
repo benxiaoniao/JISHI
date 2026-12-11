@@ -47,14 +47,6 @@ from conftest import ROOT, rust_exe_path                       # noqa: E402
 打印("你说了：", 行)
 """
 
-C_VM_驱动 = (
-    "import sys; sys.path.insert(0, r'{root}');"
-    "from oracle.jishi import cvm_bind;"
-    "cvm_bind.run_source_c(open('交互.jsh', encoding='utf-8').read(),"
-    " filename='交互.jsh')"
-)
-
-
 def _写(tmp_path: Path, 源码: str = 交互程序) -> Path:
     p = tmp_path / "交互.jsh"
     p.write_text(源码, encoding="utf-8", newline="\n")
@@ -108,12 +100,10 @@ def _字节码(tmp_path: Path, 源码: str = 交互程序) -> str:
 
 
 def _执行器们(tmp_path: Path) -> dict:
-    """四个执行器各自的「启动命令」（都跑 `tmp_path/交互.jsh`）。"""
+    """三个执行器各自的「启动命令」（都跑 `tmp_path/交互.jsh`）。"""
     表 = {
         "树遍历": lambda: _py(["--tree", "交互.jsh"]),
         "Python VM": lambda: _py(["交互.jsh"]),
-        "C VM": lambda: [sys.executable, "-c",
-                         C_VM_驱动.format(root=str(ROOT).replace("\\", "\\\\"))],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -121,7 +111,7 @@ def _执行器们(tmp_path: Path) -> dict:
     return 表
 
 
-@pytest.mark.parametrize("名字", ["树遍历", "Python VM", "C VM", "Rust 宿主"])
+@pytest.mark.parametrize("名字", ["树遍历", "Python VM", "Rust 宿主"])
 def test_进程没退出时输出就已经出现(名字, tmp_path):
     """核心判据：`输入()` 还卡着（stdin 没关）的时候，屏幕上已经有字了。"""
     _写(tmp_path)

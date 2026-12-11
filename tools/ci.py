@@ -1,31 +1,30 @@
 # -*- coding: utf-8 -*-
-"""M6 一键全检（CI 的本地版）：C VM 构建 → 测试 → 对拍确认 → 基准冒烟。
+"""M6 一键全检（CI 的本地版）：测试 → 一致性夹具 → 执行器体检 → 基准冒烟。
 
 用法：
     python tools/ci.py            完整检查（失败即非零退出）
     python tools/ci.py --skip-bench   跳过基准（CI 快检时用）
 
 检查项（顺序执行，任一步失败立即退出）：
-  1. C 虚拟机构建                cvm/build.py（gcc 可用时；放在最前是因为
-                                 Windows 下已加载的 DLL 无法被覆盖写入）
-  2. 单元/黄金/错误快照测试      pytest tests/
+  1. 单元/黄金/错误快照测试      pytest tests/
+     （📌 M287 起没有「先编 C VM」这一步了 —— C VM 已退役，见
+       `docs/路径图-0.4.x.md` §1）
   3. 一致性夹具（R0）            tools/conformance.py check —— 前端四个阶段
                                  （tokens/AST/字节码/诊断）与冻结基线逐项比对。
                                  它其实也在 pytest 里跑（`test_m57_conformance.py`），
                                  这里单独一条是为了**失败时报告更聚焦**：
                                  不用在两千多项测试里找那一行。
-  4. C VM 对拍可用性确认         tests/test_cvm.py 里的 C 用例是否真正在跑
-  5. 评测集标准答案自测          bench/ai-eval/eval.py --self-test（50 题）
-  6. 基准冒烟                    tools/benchmark.py --quick
-  7. 内建体检（--fast）          tools/probe_builtins.py —— 每个内建在三执行器
+  4. 评测集标准答案自测          bench/ai-eval/eval.py --self-test（50 题）
+  5. 基准冒烟                    tools/benchmark.py --quick
+  6. 内建体检（--fast）          tools/probe_builtins.py —— 每个内建在三个执行器
                                  上真跑（只比名字的漂移检测抓不到「名字在表里
                                  却用不了」，M56 的 `超` 就是这么漏的）
-  8. Rust 前端四阶段对拍（R2–R5） emit --frontend rust → compare 四个阶段
+  7. Rust 前端四阶段对拍（R2–R5） emit --frontend rust → compare 四个阶段
                                  （tokens / ast / bytecode / diagnostics）
                                  ⚠️ 需要 Rust 扩展已构建；没构建就**明确跳过**
                                  （打印「跳过」而不是默默当通过 —— 这两件事
                                  必须在输出里分得开）
-  9. 执行器体检（R5.1）          tools/check_engines.py —— 全语料
+  8. 执行器体检（R5.1）          tools/check_engines.py —— 全语料
                                  （**含 error_cases**）在各执行器上真跑，
                                  逐字节比「树遍历 vs 各 VM」。
                                  ⚠️ 为什么非它不可：一致性夹具比的是**前端产物**，
@@ -55,11 +54,7 @@ def main() -> int:
     args = sys.argv[1:]
     skip_bench = "--skip-bench" in args
 
-    # 1) 先构建 C VM（本进程不得先加载 DLL，否则 Windows 上无法覆盖写入）
-    if not _run([PYTHON, str(ROOT / "cvm" / "build.py")], "C 虚拟机重新构建"):
-        return 1
-
-    # 2) 全量测试（含三执行器对拍）
+    # 1) 全量测试（含执行器对拍）
     #
     # ⚠️ **CI 上跳过这一遍**（2026-10-10）：workflow 里前面那步「全量测试」跑的
     #    就是同一条命令，再跑一遍是纯浪费 —— 实测 Windows runner 上这一遍要
@@ -83,14 +78,7 @@ def main() -> int:
                 "一致性夹具（前端四阶段 vs 基线）"):
         return 1
 
-    # 4) 确认 C VM 对拍真的在跑（HAS_CVM 必须为真）
-    probe = ("import sys; sys.path.insert(0, r'%s'); "
-             "from oracle.jishi import cvm_bind; cvm_bind.load_lib(); "
-             "print('C VM 可用，对拍含 C 用例')") % str(ROOT)
-    if not _run([PYTHON, "-c", probe], "C VM 对拍可用性确认"):
-        return 1
-
-    # 5) 评测集标准答案自测（语法改动不得使通过率下降）
+    # 4) 评测集标准答案自测（语法改动不得使通过率下降）
     if not _run([PYTHON, str(ROOT / "bench" / "ai-eval" / "eval.py"),
                  "--self-test"], "评测集 JishiEval 标准答案自测"):
         return 1

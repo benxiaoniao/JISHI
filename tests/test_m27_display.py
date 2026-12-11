@@ -30,7 +30,6 @@ sys.path.insert(0, ".")
 
 from conftest import tmp_bc_path   # noqa: E402
 
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import serialize                       # noqa: E402
 from oracle.jishi import vm as vm_mod                    # noqa: E402
 from oracle.jishi.compiler import compile_source         # noqa: E402
@@ -57,15 +56,8 @@ def _pvm(src: str) -> str:
     return buf.getvalue()
 
 
-def _cvm(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _all_agree(src: str) -> str:
-    got = {"树遍历": _tree(src), "Python VM": _pvm(src), "C VM": _cvm(src)}
+    got = {"树遍历": _tree(src), "Python VM": _pvm(src)}
     assert len(set(got.values())) == 1, f"三执行器输出不一致：{got}"
     return next(iter(got.values()))
 

@@ -320,7 +320,7 @@ fn run_file(o: &Opts) -> ExitCode {
     };
 
     let module = jishi_frontend::compiler::compile_program_embedded(
-        &prog, &filename, crate::内嵌库模块(), false);
+        &prog, &filename, crate::内嵌库模块());
     // 🔴 **M231**：编译期错误（目前只有一种：「循环外读循环体里才引入的名字」）。
     // 运行期报不了这个 —— 模块级变量在全局里有个格子，`LOAD_GLOBAL` 照样读得到。
     if let Some((名, 行, 列)) = module.errors.first() {

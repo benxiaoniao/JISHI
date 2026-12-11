@@ -5,7 +5,7 @@
 
 `examples/tutorial/11_记账数据库.jsh` 讲的是「把账存进 SQLite」：
 建表 → 记号几笔 → 查最近的 → 按金额倒序查大额 → 分类汇总 → 改一笔 →
-删一笔 → 手写一句 SQL → 关库并清理。要求**四个执行器输出逐字相同**，
+删一笔 → 手写一句 SQL → 关库并清理。要求**三个执行器输出逐字相同**，
 而且跑完**不留 `账目.db`**（其余教程示例都这样）。
 
 ## 二、写教程撞出来的两个东西（这是这一站真正值钱的部分）
@@ -21,7 +21,7 @@
 
 ### ② `整数(精确小数)` / `小数(精确小数)` 在宿主上报错
 
-| 表达式 | Python / 树遍历 / C VM | Rust / Node（改前） |
+| 表达式 | Python / 树遍历 | Rust / Node（改前） |
 |---|---|---|
 | `整数(精确(8.5))` | `8`（`int(Decimal)`） | 报「「8.5」不能转成整数」 |
 | `小数(精确(1.5))` | `1.5` | 报「「1.5」不能转成小数」 |
@@ -42,25 +42,6 @@ sys.path.insert(0, ".")
 
 from conftest import ROOT, rust_exe_path, 去掉遮蔽提示          # noqa: E402
 
-CVM驱动 = '''\
-import sys
-sys.path.insert(0, r"{root}")
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(newline="\\n")
-    except Exception:
-        pass
-from oracle.jishi import cvm_bind, errors as E
-
-src = open("程序.jsh", encoding="utf-8").read()
-try:
-    cvm_bind.run_source_c(src, filename="程序.jsh")
-except E.JishiError as e:
-    e.with_source(src.replace("\\r\\n", "\\n").split("\\n"))
-    sys.stderr.write(e.render() + "\\n")
-    sys.exit(1)
-'''
-
 
 def _五份(源码: str, tmp_path: Path) -> dict:
     from oracle.jishi import serialize
@@ -69,7 +50,6 @@ def _五份(源码: str, tmp_path: Path) -> dict:
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
-        "C VM": [sys.executable, "驱动.py"],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -81,15 +61,13 @@ def _五份(源码: str, tmp_path: Path) -> dict:
         # 以前四个共用 `tmp_path`：这个示例会建 `账目.db` 再自己删掉，
         # 一旦**删失败**（Windows 上文件刚关就被占用；沙箱环境把 `unlink`
         # 换成了回收站，也可能失败），下一个执行器就把前一个的数据**接着用** ——
-        # 症状是「树遍历 5 笔、Python VM 9 笔、C VM 13 笔」，看着像引擎不一致，
+        # 症状是「树遍历 5 笔、Python VM 9 笔」，看着像引擎不一致，
         # 其实是同一个库被读了三遍。
         #
         # ⇒ 各跑各的目录之后，「不一致」就只可能是真的不一致。
         工作 = tmp_path / 名字.replace(" ", "_")
         工作.mkdir()
         (工作 / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
-        (工作 / "驱动.py").write_text(
-            CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
         r = subprocess.run(命令, cwd=str(工作), capture_output=True,
                            timeout=120, input=b"")    # 空 stdin：`输入()` 才会撞结束
         出[名字] = 去掉遮蔽提示((r.stdout + r.stderr).decode("utf-8", "replace"))
@@ -100,13 +78,13 @@ def _去掉调用链(文本: str) -> str:
     """把「调用链（从外到内）：」那一段整块删掉（M202b）。
 
     🔴 为什么要按引擎删：`数据库` 现在是**基石库层**（`.jsh`，编译期展开成普通函数）。
-    库层里抛的错，行号落在保留带（`库层行号带` 起）；四个执行器都能把位置换回
-    「用户的调用点」并印出调用链，**C VM 不能**（它的帧上报里没有用户那一帧 ——
+    库层里抛的错，行号落在保留带（`库层行号带` 起）；三个执行器都能把位置换回
+    「用户的调用点」并印出调用链（当年的 C VM 不能，它的帧上报里没有用户那一帧）——
     细节见 CHANGELOG M202b 的「已知边界」）。位置 / 消息 / 源码行 / `^` 都对得上，
     差的只是那三行调用链。
 
     ⇒ 这条判据拿掉调用链再比（**位置与消息仍然逐字比**）；调用链本身由
-      `tools/check_engines.py` 的真语料对拍盯着（那里 C VM 也要对得上）。
+      `tools/check_engines.py` 的真语料对拍盯着。
     """
     if "调用链（从外到内）：" not in 文本:
         分支 = 文本.split("\n")
@@ -125,7 +103,7 @@ def _去掉调用链(文本: str) -> str:
         跳 = False
         留.append(ln)
     # 尾部那些只有竖线的空框（`  │`）与空行也算排版：删掉调用链之后，
-    # 各引擎留下的收尾行数不同（C VM 没有链、会多留一条 `  │`）。
+    # 各引擎留下的收尾行数不同（历史原因：没有调用链的实现会多留一条 `  │`）。
     while 留 and 留[-1].strip() in ("", "│"):
         留.pop()
     return "\n".join(留)
@@ -134,7 +112,7 @@ def _去掉调用链(文本: str) -> str:
 def _一致(源码: str, tmp_path: Path) -> str:
     出 = {k: _去掉调用链(v) for k, v in _五份(源码, tmp_path).items()}
     值 = set(出.values())
-    assert len(值) == 1, "四个执行器说法不一致：\n" + "\n".join(
+    assert len(值) == 1, "三个执行器说法不一致：\n" + "\n".join(
         f"—— {k} ——\n{v}" for k, v in 出.items())
     return 值.pop()
 

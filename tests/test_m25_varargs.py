@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M25：变长参数（`*参数` / `**选项`）与星号解包（`令 甲, *余 = …`）。
 
-这批特性是**唯一改动 C 代码**的语法扩展（参数绑定在 C VM 的 `bind_args`
+这批特性当年是**唯一改动 C 代码**的语法扩展（参数绑定在 C VM 的 `bind_args`
 里实现，且扁平字节码 `code_params` 的 stride 从 3 变成 4）。因此这里的
 每条断言都跑**三执行器对拍**——C 侧的引用计数与边界最需要这个保护网。
 
@@ -22,7 +22,6 @@ sys.path.insert(0, ".")
 
 from conftest import tmp_bc_path   # noqa: E402
 
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import opcodes as O                    # noqa: E402
 from oracle.jishi import runtime as R                    # noqa: E402
 from oracle.jishi import serialize                       # noqa: E402
@@ -52,15 +51,8 @@ def _pvm(src: str) -> str:
     return buf.getvalue()
 
 
-def _cvm(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _all_agree(src: str) -> str:
-    got = {"树遍历": _tree(src), "Python VM": _pvm(src), "C VM": _cvm(src)}
+    got = {"树遍历": _tree(src), "Python VM": _pvm(src)}
     assert len(set(got.values())) == 1, f"三执行器输出不一致：{got}"
     return next(iter(got.values()))
 
@@ -225,7 +217,7 @@ def test_method_annotation_is_actually_enforced():
            '        自身.值 = 值\n'
            '令 a = 新建 甲()\n'
            'a.设置("文本")\n')
-    for run in (_tree, _pvm, _cvm):
+    for run in (_tree, _pvm):
         with pytest.raises(JishiError) as ei:
             run(src)
         assert "要求是「整数」" in ei.value.message
@@ -246,7 +238,7 @@ def test_method_annotation_accepts_correct_type():
 # ---------------------------------------------------------------------------
 
 def test_too_many_args_without_star():
-    for run in (_tree, _pvm, _cvm):
+    for run in (_tree, _pvm):
         with pytest.raises(JishiError) as ei:
             run('函数 f(甲)：\n    返回 甲\n打印(f(1, 2))\n')
         assert "1 个参数" in ei.value.message
@@ -254,7 +246,7 @@ def test_too_many_args_without_star():
 
 
 def test_unknown_kwarg_without_dstar():
-    for run in (_tree, _pvm, _cvm):
+    for run in (_tree, _pvm):
         with pytest.raises(JishiError) as ei:
             run('函数 f(甲)：\n    返回 甲\n打印(f(1, 乙 = 2))\n')
         assert "没有叫「乙」的参数" in ei.value.message
@@ -345,7 +337,7 @@ def test_plain_unpack_still_works():
 
 
 def test_star_unpack_too_short():
-    for run in (_tree, _pvm, _cvm):
+    for run in (_tree, _pvm):
         with pytest.raises(JishiError) as ei:
             run('令 甲, *余 = []\n')
         assert "至少需要" in ei.value.message
@@ -440,18 +432,6 @@ def test_param_kind_is_wired_through():
 def test_param_kind_defaults_to_normal():
     cm = compile_source('函数 f(a, b = 1)：\n    返回 1\n', "<t>")
     assert cm.codes[1].param_kind == [O.ParamKind.NORMAL] * 2
-
-
-def test_cvm_callback_table_has_pack_kwargs():
-    """新增宿主回调必须两端对齐——曾因字段错位导致 ctypes 崩溃。"""
-    from oracle.jishi.cvm_bind import JsHost
-    assert "pack_kwargs" in [f[0] for f in JsHost._fields_]
-
-
-def test_unpack_callback_signature_has_star():
-    """unpack 回调必须带 star 参数（C 侧把 UNPACK 的 b 传过来）。"""
-    c_src = (ROOT / "cvm" / "include" / "jsvm.h").read_text(encoding="utf-8")
-    assert "int (*unpack)(JVal *value, int n, int star, JVal *out" in c_src
 
 
 def test_serialize_roundtrip_keeps_param_kind():

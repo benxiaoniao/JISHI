@@ -169,10 +169,9 @@ def test_命令行路_dump_bytecode能出字节码(tmp_path):
 
 
 def test_嵌入指南引用的文件都在():
-    """文档里点名的路径（`jsvm.h` / `hello.c`）必须真的存在。
+    """文档里点名的路径（`hello.c` 等）必须真的存在。
 
     ⚠️ 这类「文档指向不存在的文件」最伤：读者照着找，找不到就卡住。
     """
-    for 路径 in ["cvm/include/jsvm.h", "examples/embed/hello.c",
-                 "examples/embed/README.md"]:
+    for 路径 in ["examples/embed/hello.c", "examples/embed/README.md"]:
         assert (ROOT / 路径).is_file(), f"文档引用的 {路径} 不存在"

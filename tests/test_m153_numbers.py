@@ -33,37 +33,15 @@ sys.path.insert(0, ".")
 
 from conftest import ROOT, rust_exe_path, 去掉遮蔽提示          # noqa: E402
 
-CVM驱动 = '''\
-import sys
-sys.path.insert(0, r"{root}")
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(newline="\\n")
-    except Exception:
-        pass
-from oracle.jishi import cvm_bind, errors as E
-
-src = open("程序.jsh", encoding="utf-8").read()
-try:
-    cvm_bind.run_source_c(src, filename="程序.jsh")
-except E.JishiError as e:
-    e.with_source(src.replace("\\r\\n", "\\n").split("\\n"))
-    sys.stderr.write(e.render() + "\\n")
-    sys.exit(1)
-'''
-
 
 def _五份(源码: str, tmp_path: Path) -> dict:
     from oracle.jishi import serialize
     from oracle.jishi.compiler import compile_source
 
     (tmp_path / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
-    (tmp_path / "驱动.py").write_text(
-        CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
-        "C VM": [sys.executable, "驱动.py"],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -78,7 +56,7 @@ def _五份(源码: str, tmp_path: Path) -> dict:
 def _一致(源码: str, tmp_path: Path, 期望: str) -> None:
     出 = _五份(源码, tmp_path)
     值 = set(出.values())
-    assert len(值) == 1, "四个执行器说法不一致：\n" + "\n".join(
+    assert len(值) == 1, "三个执行器说法不一致：\n" + "\n".join(
         f"—— {k} ——\n{v}" for k, v in 出.items())
     assert 值.pop().strip() == 期望, f"结果不对：{源码!r}"
 

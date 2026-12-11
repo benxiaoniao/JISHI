@@ -17,7 +17,7 @@ M158 写第 13 章教程时，照着卡片写代码 —— 连撞三次：
 
 ## 这个文件怎么防
 
-把「卡片上的说法」逐条写成**探针**，四个执行器各跑一遍，断言：
+把「卡片上的说法」逐条写成**探针**，三个执行器各跑一遍，断言：
 ① 五个说法相同（跨引擎一致）；② 与卡片承诺的行为一致。
 改行为或改文案，这条就会红 —— 逼着两边一起改。
 """
@@ -32,25 +32,6 @@ import pytest
 sys.path.insert(0, ".")
 
 from conftest import ROOT, rust_exe_path, 去掉遮蔽提示          # noqa: E402
-
-CVM驱动 = '''\
-import sys
-sys.path.insert(0, r"{root}")
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(newline="\\n")
-    except Exception:
-        pass
-from oracle.jishi import cvm_bind, errors as E
-
-src = open("程序.jsh", encoding="utf-8").read()
-try:
-    cvm_bind.run_source_c(src, filename="程序.jsh")
-except E.JishiError as e:
-    e.with_source(src.replace("\\r\\n", "\\n").split("\\n"))
-    sys.stderr.write(e.render() + "\\n")
-    sys.exit(1)
-'''
 
 #: 一张「卡片说法 → 探针」的表。每行由探针打印 `<编号> <观察到的事实>`。
 探针 = '''\
@@ -120,12 +101,9 @@ def _五份(tmp_path: Path) -> dict:
     from oracle.jishi.compiler import compile_source
 
     (tmp_path / "程序.jsh").write_text(探针, encoding="utf-8", newline="\n")
-    (tmp_path / "驱动.py").write_text(
-        CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")), encoding="utf-8")
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
-        "C VM": [sys.executable, "驱动.py"],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -138,10 +116,10 @@ def _五份(tmp_path: Path) -> dict:
     return 出
 
 
-def test_八个说法四个执行器一致(tmp_path):
+def test_八个说法三个执行器一致(tmp_path):
     出 = _五份(tmp_path)
     值 = set(出.values())
-    assert len(值) == 1, "四个执行器说法不一致：\n" + "\n".join(
+    assert len(值) == 1, "三个执行器说法不一致：\n" + "\n".join(
         f"—— {k} ——\n{v}" for k, v in 出.items())
 
 

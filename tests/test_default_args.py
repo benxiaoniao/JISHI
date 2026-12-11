@@ -10,7 +10,7 @@ Rust VM / Node）在**运行期**用 `None`/`null` 同时表示两件事：
 * 「这个形参的默认值就是 `空`」。
 
 而 `空` 在值层面**就是** `None` ⇒ `函数 f(a, b = 空)` 在 `f(1)` 时被判成
-「缺少参数：b」。**C VM 一直是按「下标折算」（`first_def = npos - ndefaults`）
+「缺少参数：b」。**当年 C VM 按「下标折算」（`first_def = npos - ndefaults`）
 做的，所以只有它是对的** —— 这条差异只在「默认值写成 `空`」时才现形，
 而 `oracle/jishi/stdlib-jishi/参数.jsh` 里就有 `参数们 = 空`，是一直踩着的。
 
@@ -45,7 +45,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from conftest import rust_exe_path, tmp_bc_path   # noqa: E402
 
-from oracle.jishi import cvm_bind                 # noqa: E402
 from oracle.jishi import serialize                # noqa: E402
 from oracle.jishi import vm as vm_mod             # noqa: E402
 from oracle.jishi.compiler import compile_source  # noqa: E402
@@ -77,15 +76,8 @@ def _pvm(src: str) -> str:
     return buf.getvalue()
 
 
-def _cvm(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _三一致(src: str) -> str:
-    got = {"树遍历": _树(src), "Python VM": _pvm(src), "C VM": _cvm(src)}
+    got = {"树遍历": _树(src), "Python VM": _pvm(src)}
     assert len(set(got.values())) == 1, f"三执行器输出不一致：{got}"
     return next(iter(got.values()))
 

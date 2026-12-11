@@ -311,7 +311,7 @@ pub fn compile_source(text: &str, filename: &str) -> Result<String, JishiError> 
     // 所以不需要把 `.jsh` 源码编进来 —— 单二进制也就**不依赖源码目录**。
     // 行为与「展开了基石库层」的 Python 侧一致（M52 立的规矩，对拍盯着）。
     let m = jishi_frontend::compiler::compile_program_embedded(
-        &prog, filename, crate::内嵌库模块(), false);
+        &prog, filename, crate::内嵌库模块());
     // M231：编译期错误（见 `run.rs` 同一段的说明）
     if let Some((名, 行, 列)) = m.errors.first() {
         return Err(crate::JishiError {

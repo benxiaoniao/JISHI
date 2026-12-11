@@ -22,7 +22,8 @@ M50 把标准库从 19 个模块扩到 25 个、分了两批做。做完之后�
 
 ## 三个执行器 + 两个宿主 = 四引擎
 
-树遍历 / Python VM / C VM（三执行器）+ Node / Rust（两跨语言宿主）。
+树遍历 / Python VM（两个进程内执行器）+ Rust（跨语言宿主）。
+（C VM 在 M287 退役；Node 宿主在 0.3.7 退役。）
 """
 
 from __future__ import annotations
@@ -490,11 +491,6 @@ def _py_vm_run(src: str) -> str:
     return _capture(lambda: vm_mod.VM(compile_source(src, "<t>"), "<t>").run())
 
 
-def _cvm_run(src: str) -> str:
-    from oracle.jishi import cvm_bind
-    return _capture(cvm_bind.run_source_c, src, "<t>")
-
-
 def _host_run(exe: list[str], src: str, tag: str) -> tuple[bool, str]:
     """跑一个跨语言宿主。返回 `(是否正常退出, 输出+报错)`。"""
     bc = tmp_bc_path(ROOT / f"_tmp_m51_{tag}.json")
@@ -513,7 +509,7 @@ def _host_run(exe: list[str], src: str, tag: str) -> tuple[bool, str]:
 
 
 def _engines():
-    """四引擎的统一视图：`(名字, 跑一段源码 → (是否正常退出, 输出或错误文本))`。"""
+    """三个引擎的统一视图：`(名字, 跑一段源码 → (是否正常退出, 输出或错误文本))`。"""
     def tree(src):
         try:
             return True, _capture(tree_run, src)
@@ -526,13 +522,7 @@ def _engines():
         except JishiError as e:
             return False, f"{getattr(e, 'title', '')} {e}"
 
-    def cvm(src):
-        try:
-            return True, _cvm_run(src)
-        except JishiError as e:
-            return False, f"{getattr(e, 'title', '')} {e}"
-
-    out = [("树遍历", tree), ("Python VM", pyvm), ("C VM", cvm)]
+    out = [("树遍历", tree), ("Python VM", pyvm)]
     if RUST.exists():
         out.append(("Rust", lambda s: _host_run([str(RUST)], s, "rust")))
     return out
@@ -694,7 +684,7 @@ def test_M56_超出错时四引擎都报类型错误():
         ok, out = run(src)
         assert not ok, f"{label} 本该报错却跑通了：{out[:200]!r}"
         outs[label] = out
-    for label in ("树遍历", "Python VM", "C VM"):
+    for label in ("树遍历", "Python VM"):
         assert "E2002" in outs[label] and "没有基类" in outs[label], (
             f"{label} 报的不是 E2002「没有基类」：{outs[label][:200]!r}")
     hosts = {k: v for k, v in outs.items() if k in ("Node", "Rust")}
@@ -777,7 +767,7 @@ def test_M56_超出错时四引擎都报类型错误():
         ok, out = run(src)
         assert not ok, f"{label} 本该报错却跑通了：{out[:200]!r}"
         outs[label] = out
-    for label in ("树遍历", "Python VM", "C VM"):
+    for label in ("树遍历", "Python VM"):
         assert "E2002" in outs[label] and "没有基类" in outs[label], (
             f"{label} 报的不是 E2002「没有基类」：{outs[label][:200]!r}")
     hosts = {k: v for k, v in outs.items() if k in ("Node", "Rust")}

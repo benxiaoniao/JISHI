@@ -65,6 +65,11 @@ pub const LIST_APPEND: i64 = 47;
 pub const BUILD_SLICE: i64 = 48;
 /// **M231（块级作用域）**：把单元表第 a 格换成新单元（循环体每轮开头）。
 pub const NEW_CELL: i64 = 50;
+/// 🔴 **已退役（M287）：C VM 专属的方法调用融合指令，编号保留、永不再用。**
+///
+/// 不删这个编号是因为名字表按号对齐（删了 50+ 的下标整体前移，端上
+/// `opcode_names` 与宿主就对不上 —— M237 的教训是「绝不重写指令下标」）；
+/// 留着它还能让老字节码报「METHOD_CALL 已退役」而不是「未知指令」。
 pub const METHOD_CALL: i64 = 49;
 // M247（P1 超指令）：`LOAD_FAST+LOAD_FAST+BIN_OP` / `LOAD_FAST+LOAD_CONST+BIN_OP` 合一
 pub const BIN_FF: i64 = 51;
@@ -124,8 +129,8 @@ pub const OP_NAMES: [&str; 55] = [
     "UNPACK",
     "LIST_APPEND",
     "BUILD_SLICE",
-    // 49 / 50：**Rust VM 没有融合指令**（`METHOD_CALL` 只有 C VM 用），但名字表
-    // 必须与 Python 侧的 `OP_NAMES` **逐位对齐** —— 它要原样写进字节码的
+    // 49 / 50：**Rust VM 没有融合指令**（`METHOD_CALL` 只有 C VM 用过，M287 已退役），
+    // 但名字表必须与 Python 侧的 `OP_NAMES` **逐位对齐** —— 它要原样写进字节码的
     // `opcode_names`，两个前端产出的 JSON 才算逐字节相同（`test_m62` 盯着）。
     "METHOD_CALL",
     "NEW_CELL",

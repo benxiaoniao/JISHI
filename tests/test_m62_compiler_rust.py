@@ -14,7 +14,7 @@ R5 要证四件事：
 3. **指令表与浮点写法不许漂** —— Rust 侧是那份编号的第**三**份拷贝
    （另两份是两个宿主），浮点的 JSON 文本要等于 Python 的 `repr`。
    这两样都「不能靠眼看」，只能拿数据对拍。
-4. **`fuse_method_call` 旗标**（C VM 专属指令）也要跟着一起搬对。
+4. （`fuse_method_call` 那一条随 C VM 在 M287 删除 —— 现在没有这个旗标了。）
 """
 
 import json
@@ -49,7 +49,7 @@ def _core():
     return T._core()
 
 
-def _both(src: str, filename: str, *, fuse: bool = False):
+def _both(src: str, filename: str):
     """按两个前端各编译一次，返回 `("ok", json文本)` 或 `("err", 指纹)`。"""
     got = {}
     for front in ("python", "rust"):
@@ -57,8 +57,7 @@ def _both(src: str, filename: str, *, fuse: bool = False):
         os.environ[T.FRONTEND_ENV] = front
         try:
             try:
-                got[front] = ("ok", _C.compile_to_json(src, filename,
-                                                       fuse_method_call=fuse))
+                got[front] = ("ok", _C.compile_to_json(src, filename))
             except JishiError as e:
                 got[front] = ("err", (type(e).__name__, e.code, e.line, e.col,
                                       str(e)))
@@ -135,30 +134,6 @@ def test_随机源码对拍():
                 print("对拍不一致：", repr(src), "\n  py:", str(got["python"])[:200],
                       "\n  rs:", str(got["rust"])[:200])
     assert bad == 0, f"{bad} 处不一致"
-
-
-@need_rust
-def test_方法调用融合旗标():
-    """`fuse_method_call=True`（C VM 专属的 `METHOD_CALL`）也要一致。"""
-    srcs = [
-        # ⚠️ `X.追加(单参)` 走的是**更早**的 LIST_APPEND 优化（M11），
-        # 压根轮不到融合 —— 两边的行为都要照做，别拿它当融合的例子。
-        "令 甲 = [1, 2]\n甲.追加(3)\n打印(甲)\n",
-        "令 甲 = 甲\n甲.叫(3)\n",
-        "打印(文本(1).长度())\n",
-    ]
-    fused = 0
-    for src in srcs:
-        got = _both(src, "融合.jsh", fuse=True)
-        assert got["python"] == got["rust"], f"{src!r} 融合产物不一致"
-        if got["python"][0] != "ok":
-            continue
-        body = json.loads(got["python"][1])
-        ops = [ins[0] for cd in body["payload"]["codes"]
-               for ins in [cd["instrs"][i:i + 6]
-                           for i in range(0, len(cd["instrs"]), 6)]]
-        fused += ops.count(O.Op.METHOD_CALL)
-    assert fused, "一个 METHOD_CALL 都没融合出来 —— 旗标没起作用"
 
 
 # ---------------------------------------------------------------------------
@@ -298,7 +273,6 @@ def test_三执行器端到端一致():
     import contextlib
     import io as _io
 
-    from oracle.jishi import cvm_bind
     from oracle.jishi.interpreter import run_source
     from oracle.jishi.vm import VM
 
@@ -330,7 +304,6 @@ def test_三执行器端到端一致():
                     got[front] = (
                         run(lambda: run_source(src, "端到端.jsh")),
                         run(lambda: VM(compile_source_(src), "端到端.jsh").run()),
-                        run(lambda: cvm_bind.run_source_c(src, "端到端.jsh")),
                     )
                 finally:
                     if old is None:

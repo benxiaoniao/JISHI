@@ -34,25 +34,6 @@ sys.path.insert(0, ".")
 
 from conftest import ROOT, rust_exe_path                            # noqa: E402
 
-CVM驱动 = '''\
-import sys
-sys.path.insert(0, r"{root}")
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(newline="\\n")
-    except Exception:
-        pass
-from oracle.jishi import cvm_bind, errors as E
-
-src = open("程序.jsh", encoding="utf-8").read()
-try:
-    cvm_bind.run_source_c(src, filename="程序.jsh")
-except E.JishiError as e:
-    e.with_source(src.replace("\\r\\n", "\\n").split("\\n"))
-    sys.stderr.write(e.render() + "\\n")
-    sys.exit(1)
-'''
-
 #: 建站程序：写两页 + 自定义样式。**只改输出目录名**，逻辑完全相同。
 程序 = '''\
 导入 站点
@@ -131,7 +112,6 @@ def _引擎表(tmp: Path):
     表 = {
         "树遍历": [sys.executable, "-m", "oracle.jishi.cli", "--tree", "程序.jsh"],
         "Python VM": [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"],
-        "C VM": [sys.executable, "驱动.py", "程序.jsh"],
     }
     rs = rust_exe_path()
     if rs.is_file():
@@ -148,9 +128,6 @@ def _各引擎建站(tmp_path: Path):
         家.mkdir()
         源码 = 程序.format(出="站")
         (家 / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
-        (家 / "驱动.py").write_text(
-            CVM驱动.format(root=str(ROOT).replace("\\", "\\\\")),
-            encoding="utf-8", newline="\n")
         r = subprocess.run(命令, cwd=str(家), capture_output=True, timeout=180,
                            input=b"")
         文 = (r.stdout + r.stderr).decode("utf-8", "replace")
@@ -164,7 +141,7 @@ def _各引擎建站(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 def test_写站四引擎逐字一致(tmp_path):
-    """同一份程序在四个执行器上写出的站，**文件名与内容都逐字节相同**。
+    """同一份程序在三个执行器上写出的站，**文件名与内容都逐字节相同**。
 
     比的是「树」：相对路径集合 + 每个文件的 sha256。少了 sitemap、指纹不同、
     CSS 少一行，都会在这里红。
@@ -310,7 +287,7 @@ def test_建站两宿主产物一致(tmp_path):
 def test_三宿主都有站点模块():
     """Rust / Node 的模块表里都得有这 7 个函数。
 
-    ⚠️ 为什么要源码级判据：C VM 与 Python 走同一份实现，**缺的永远是 Rust / Node**，
+    ⚠️ 为什么要源码级判据：Python 侧走同一份实现，**缺的永远是 Rust / Node**，
     而它们缺了只会在「真正导入时」才暴露（`test_m51` 会发现，但那条报的是
     「标准库宽度不一致」，不告诉你缺哪个函数）。
     """

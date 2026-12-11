@@ -471,32 +471,32 @@ fn 检查编译错误(py: Python<'_>, m: &compiler::Module, prog: &parser::Node)
 }
 
 /// 源码 → **字节码 JSON 文本**（R5 的契约产物；全程原生，不经 Python 对象）。
+///
+/// 📌 **M287**：`fuse_method_call` 参数已删 —— 那是 C VM 专属的 `METHOD_CALL`
+/// 融合开关，C VM 退役后没人认那条指令（Python 侧 `compiler.py` 同步删了）。
 #[pyfunction]
-#[pyo3(signature = (source, filename="<输入>", lib_dir=None,
-                    fuse_method_call=false))]
+#[pyo3(signature = (source, filename="<输入>", lib_dir=None))]
 fn compile(py: Python<'_>, source: &str, filename: &str,
-           lib_dir: Option<&str>, fuse_method_call: bool) -> PyResult<String> {
+           lib_dir: Option<&str>) -> PyResult<String> {
     let prog = parser::parse(source, filename).map_err(|e| to_parse_err(py, e))?;
     let base = localpkg::脚本目录(filename);
     let prog = localpkg::expand_at(&prog, base.as_deref())
         .map_err(|e| to_pkg_err(py, e))?;
-    let m = compiler::compile_program(&prog, filename, lib_dir, fuse_method_call);
+    let m = compiler::compile_program(&prog, filename, lib_dir);
     检查编译错误(py, &m, &prog)?;
     Ok(serialize::dump_json(&m))
 }
 
-/// 源码 → 真正的 `CompiledModule`（给 Python VM / C VM / 调试器用）。
+/// 源码 → 真正的 `CompiledModule`（给 Python VM / 调试器用）。
 #[pyfunction]
-#[pyo3(signature = (source, filename="<输入>", lib_dir=None,
-                    fuse_method_call=false))]
+#[pyo3(signature = (source, filename="<输入>", lib_dir=None))]
 fn compile_module(py: Python<'_>, source: &str, filename: &str,
-                  lib_dir: Option<&str>, fuse_method_call: bool)
-    -> PyResult<Py<PyAny>> {
+                  lib_dir: Option<&str>) -> PyResult<Py<PyAny>> {
     let prog = parser::parse(source, filename).map_err(|e| to_parse_err(py, e))?;
     let base = localpkg::脚本目录(filename);
     let prog = localpkg::expand_at(&prog, base.as_deref())
         .map_err(|e| to_pkg_err(py, e))?;
-    let m = compiler::compile_program(&prog, filename, lib_dir, fuse_method_call);
+    let m = compiler::compile_program(&prog, filename, lib_dir);
     检查编译错误(py, &m, &prog)?;
     to_py_module(py, &m)
 }

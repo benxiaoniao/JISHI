@@ -2396,8 +2396,8 @@ pub struct VM {
     ///
     /// 报错路径要它：「找不到名字」的候选提示，池子不只是「本文件里出现过的
     /// 名字」，还包括**全部内建** —— `打印(长渡([1]))` 里根本没出现「长度」，
-    /// 但提示要说「你是不是想写「长度」？」。C VM 侧就是这么做的
-    /// （`cvm_bind.py`：`pool = dict(self.globals)` 再补用户全局名）。
+    /// 但提示要说「你是不是想写「长度」？」。内建全铺进池子才做得到
+    /// （曾经 C VM 那套宿主桥接也是这么做的，那份代码 M287 已删）。
     /// ⚠️ 我第一版只拿「`names` 里已定义的槽位」当池子，于是**候选提示没了**
     /// —— 被 `test_m51_consistency.py` 的「宿主也给候选名」抓住。
     builtin_names: Vec<String>,
@@ -2459,8 +2459,8 @@ pub struct VM {
 /// 建全局表：长度 = 名字个数，**内建按名字预填**，其余留 `None`。
 /// 顺带给出「全部内建名」（报错路径的候选池用，见 `builtin_names`）。
 ///
-/// 照 C VM 的做法（`cvm_bind.py` 那边也是「按 names 顺序把内建铺成数组」
-/// 再交给 C）—— 两个宿主的全局表就同构了。
+/// 内建按 names 顺序预铺 —— Python VM 也是同一套形状（那边是把内建铺进
+/// `globals` 字典），两个宿主的全局表就同构了。
 fn init_globals(module: &Module) -> (Vec<Option<Val>>, Vec<String>) {
     let builtins = new_builtins();
     let names = builtins.keys().cloned().collect();
@@ -4179,6 +4179,10 @@ impl VM {
                     }
                 }
                 op::HALT => return Ok(Flow::Halt),
+                49 => return Err(err("运行期错误",
+                    "这条字节码里有 METHOD_CALL（指令 49）—— 它是 C VM 专属的\
+                     方法调用融合指令，已在 0.4 随 C VM 退役（M287）。\
+                     请用当前版本重新编译这个脚本。".to_string())),
                 _ => return Err(err("运行期错误", format!("未知指令 {}", ins.op))),
             }
         }
@@ -4863,7 +4867,7 @@ impl BuiltinHost for VM {
 
         let 假名 = format!("<包:{名字}>");
         let cmod = jishi_frontend::compiler::compile_program_embedded(
-            &程序, &假名, crate::内嵌库模块(), false);
+            &程序, &假名, crate::内嵌库模块());
         if let Some((n, 行, 列)) = cmod.errors.first() {
             return Err(JishiError {
                 type_name: "找不到这个名字".to_string(),
@@ -8708,7 +8712,7 @@ pub fn 编译到字节码(源: &str, 名: &str) -> Result<String, String> {
         })
     })?;
     let module = jishi_frontend::compiler::compile_program_embedded(
-        &prog, 名, crate::内嵌库模块(), false);
+        &prog, 名, crate::内嵌库模块());
     // M231：编译期错误（块外读块里的名字）—— 与 CLI 同一句文案、同一个 hint
     if let Some((错名, 行, 列)) = module.errors.first() {
         let 名们 = crate::run::顶层名字们(&prog);

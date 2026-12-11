@@ -299,11 +299,10 @@ def _期望_脚本() -> str:
 
 
 def test_四执行器一致_M108():
-    """树遍历 / 字节码 VM / Rust VM / Node 逐字节一致（C VM 走宿主标准库）。"""
+    """树遍历 / 字节码 VM / Rust VM / Node 逐字节一致。"""
     import check_engines as ce
     from oracle.jishi.vm import VM
     from oracle.jishi.compiler import compile_source
-    import oracle.jishi.cvm_bind as cvm_bind
 
     rel = "m108.jsh"
     run_dir = os.path.join(tempfile.gettempdir(), f"_m108_{os.getpid()}")
@@ -317,8 +316,6 @@ def test_四执行器一致_M108():
             out["树遍历"] = ce._run(lambda: run_source(_脚本, rel), lines)[0]
             out["字节码VM"] = ce._run(
                 lambda: VM(compile_source(_脚本, rel), rel).run(), lines)[0]
-            out["C VM"] = ce._run(
-                lambda: cvm_bind.run_source_c(_脚本, rel), lines)[0]
         if RUST_EXE.is_file():
             out["Rust VM"] = ce._run_rust_vm(_脚本, rel, run_dir)[0]
     finally:

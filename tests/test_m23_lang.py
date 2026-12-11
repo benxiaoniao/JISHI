@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M23 语言功能扩展（A 档）：断言 / 在·不在 / 是·不是 / 是实例 / 类变量 / 超()。
 
-每个特性都做**三执行器对拍**（树遍历 / Python VM / C VM 逐字节一致），
+每个特性都做**两执行器对拍**（树遍历 / Python VM 逐字节一致），
 另加中文报错质量与边界用例。抓 bug 的能力主要来自对拍——语法特性最容易
 出现「树遍历对、VM 不对」的偏差。
 """
@@ -15,7 +15,6 @@ import pytest
 
 sys.path.insert(0, ".")
 
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import opcodes as O                    # noqa: E402
 from oracle.jishi import vm as vm_mod                    # noqa: E402
 from oracle.jishi.compiler import compile_source         # noqa: E402
@@ -47,16 +46,9 @@ def _pvm(src: str) -> str:
     return buf.getvalue()
 
 
-def _cvm(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _all_agree(src: str) -> str:
     """断言三执行器输出一致，返回输出（顺便当「对拍」用）。"""
-    got = {"树遍历": _tree(src), "Python VM": _pvm(src), "C VM": _cvm(src)}
+    got = {"树遍历": _tree(src), "Python VM": _pvm(src)}
     assert len(set(got.values())) == 1, f"三执行器输出不一致：{got}"
     return next(iter(got.values()))
 
@@ -70,7 +62,7 @@ def test_assert_passes_and_returns_none():
 
 
 def test_assert_raises_assertion_error():
-    for run in (_tree, _pvm, _cvm):
+    for run in (_tree, _pvm):
         with pytest.raises(JishiError) as ei:
             run('断言(假, "故意失败")\n')
         assert ei.value.code == "E2008"
@@ -226,7 +218,7 @@ def test_membership_in_comprehension_result():
 
 
 def test_membership_bad_container_gives_chinese_error():
-    for run in (_tree, _pvm, _cvm):
+    for run in (_tree, _pvm):
         with pytest.raises(JishiError) as ei:
             run("打印(1 在 5)\n")
         assert "不能在" in ei.value.message
@@ -552,16 +544,10 @@ def test_opcode_table_covers_new_comparisons():
     """新增的语义比较必须在 SYMBOL_TO_CMPOP 里（编译器靠它查码）。"""
     for sym in ("在", "不在", "是", "不是"):
         assert sym in O.SYMBOL_TO_CMPOP
-    # CMPOP_TO_SYMBOL 是反向表（码 → 符号），C VM 回调靠它还原语义
+    # CMPOP_TO_SYMBOL 是反向表（码 → 符号），宿主回调靠它还原语义
     for code, sym in ((O.CmpOp.IN, "在"), (O.CmpOp.NOT_IN, "不在"),
                       (O.CmpOp.IS, "是"), (O.CmpOp.IS_NOT, "不是")):
         assert O.CMPOP_TO_SYMBOL[code] == sym
-
-
-def test_new_cmpops_are_outside_cvm_fast_path():
-    """0-5 是 C VM 的快路径，新码必须 > 5 才能落回宿主（零 C 改动的前提）。"""
-    new = [O.CmpOp.IN, O.CmpOp.NOT_IN, O.CmpOp.IS, O.CmpOp.IS_NOT]
-    assert all(code > O.CmpOp.GE for code in new)
 
 
 def test_apply_compare_directly():

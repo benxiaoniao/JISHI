@@ -50,7 +50,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from oracle.jishi import cvm_bind                                        # noqa: E402
 from oracle.jishi.compiler import compile_source, compile_to_json        # noqa: E402
 from oracle.jishi.interpreter import run_source as run_tree              # noqa: E402
 from oracle.jishi.vm import VM                                           # noqa: E402
@@ -288,13 +287,12 @@ def main(argv: "list[str] | None" = None) -> int:
     outs: dict[str, str] = {
         "树遍历": _cap(lambda: run_tree(src, REL)),
         "Python VM": _cap(lambda: VM(compile_source(src, REL), REL).run()),
-        "C VM": _cap(lambda: cvm_bind.run_source_c(src, REL)),
     }
     tmp = Path(tempfile.gettempdir()) / "_probe_stdlib.json"
     tmp.write_text(compile_to_json(src, REL), encoding="utf-8")
     # ⚠️ 名字要**分平台**：Windows 是 `jishi-rs.exe`，Linux/macOS 是 `jishi-rs`。
     #    以前这里写死 `.exe` ⇒ **CI（Linux）上查不到 Rust 宿主**，静默少一个执行器
-    #    （四执行器对拍变成四执行器，还只在打印里提一句）。
+    #    （四执行器对拍变成三执行器，还只在打印里提一句）。
     rust = ROOT / "rust/target/release" / (
         "jishi-rs.exe" if os.name == "nt" else "jishi-rs")
     if rust.exists():

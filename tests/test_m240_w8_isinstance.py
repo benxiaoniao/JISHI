@@ -45,54 +45,42 @@ def _跑(源: str, tmp: Path, 名: str, 法: str) -> str:
         cmd = [sys.executable, "-m", "oracle.jishi.cli", str(文件)]
     elif 法 == "Rust VM":
         cmd = [_rust_exe(), str(文件)]
-    else:  # C VM：走内部 API（没有 CLI 开关）
-        脚本 = tmp / f"cvm-{os.getpid()}.py"
-        脚本.write_text(
-            "import sys\n"
-            f"sys.path.insert(0, {str(ROOT)!r})\n"
-            "from oracle.jishi.cvm_bind import run_source_c\n"
-            "try:\n"
-            "    run_source_c(open(sys.argv[1], encoding='utf-8').read(), 't')\n"
-            "except Exception as e:\n"
-            "    print(str(e).splitlines()[0])\n",
-            encoding="utf-8")
-        cmd = [sys.executable, str(脚本), str(文件)]
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                        timeout=180, cwd=str(ROOT), env=env)
     行们 = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
     return 行们[0] if 行们 else ""
 
 
-def _四者一致(源: str, tmp: Path, 名: str) -> str:
+def _各法一致(源: str, tmp: Path, 名: str) -> str:
     """四个执行器都必须给同一个结果，返回那个结果。"""
     结果 = {}
-    for 法 in ("树遍历", "Rust 前端", "Rust VM", "C VM"):
+    for 法 in ("树遍历", "Rust 前端", "Rust VM"):
         try:
             结果[法] = _跑(源, tmp, 名, 法)
         except Exception as e:  # noqa: BLE001
             pytest.fail(f"{法} 跑不起来：{e}")
-    assert len(set(结果.values())) == 1, f"四个执行器不一致：{结果}"
+    assert len(set(结果.values())) == 1, f"各执行器不一致：{结果}"
     return 结果["树遍历"]
 
 
 def test_是实例_类型名不写引号(tmp_path):
     """`是实例({}, 字典)` → 真；`是实例([], 字典)` → 假（W8 的核心诉求）。"""
-    assert _四者一致('打印(是实例({}, 字典))\n', tmp_path, "w8-dict") == "真"
-    assert _四者一致('打印(是实例([], 字典))\n', tmp_path, "w8-dict2") == "假"
+    assert _各法一致('打印(是实例({}, 字典))\n', tmp_path, "w8-dict") == "真"
+    assert _各法一致('打印(是实例([], 字典))\n', tmp_path, "w8-dict2") == "假"
 
 
 def test_是实例_其它类型名(tmp_path):
     """`列表` / `文本` 这些同样可以不带引号。"""
-    assert _四者一致('令 甲 = [1, 2]\n打印(是实例(甲, 列表))\n',
+    assert _各法一致('令 甲 = [1, 2]\n打印(是实例(甲, 列表))\n',
                      tmp_path, "w8-list") == "真"
-    assert _四者一致('打印(是实例("abc", 文本))\n', tmp_path, "w8-str") == "真"
+    assert _各法一致('打印(是实例("abc", 文本))\n', tmp_path, "w8-str") == "真"
 
 
 def test_是实例_用户定义了同名变量时用变量(tmp_path):
     """🔴 **反向守卫**：用户真写了 `令 字典 = "自定义"`，那 `字典` 就是变量，
     不能被当成类型名 —— 会报「「自定义」不是内建类型名」（因为传进去的是字符串
     `"自定义"`，不是合法类型名）。这条防止「一律当类型名」把用户变量吃掉。"""
-    出 = _四者一致('令 字典 = "自定义"\n打印(是实例({}, 字典))\n', tmp_path, "w8-shadow")
+    出 = _各法一致('令 字典 = "自定义"\n打印(是实例({}, 字典))\n', tmp_path, "w8-shadow")
     assert "不是内建类型名" in 出, 出
 
 
@@ -102,7 +90,7 @@ def test_是实例_定义类照旧(tmp_path):
           '    令 名字 = "甲"\n'
           '令 实例 = 甲()\n'
           '打印(是实例(实例, 甲))\n')
-    assert _四者一致(源, tmp_path, "w8-cls") == "真"
+    assert _各法一致(源, tmp_path, "w8-cls") == "真"
 
 
 def test_两份类型名表逐字一致():

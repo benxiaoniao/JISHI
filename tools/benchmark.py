@@ -4,17 +4,18 @@
 场景全部用基石源码写就，同一份代码分别交给：
   1. 树遍历解释器（M0，oracle/jishi/interpreter.py）—— 语义基准
   2. Python 字节码虚拟机（M4a，oracle/jishi/vm.py）
-  3. C 字节码虚拟机（M4b，cvm/bin/jsvm.dll）
-  4. **Rust 字节码虚拟机（R6 起：`rust/target/release/jishi-rs`，独立二进制）**
+  3. **Rust 字节码虚拟机（R6 起：`rust/target/release/jishi-rs`，独立二进制）**
 
-## 第 4 个执行器怎么量才算公平
+（📌 **M287**：原来的 C 字节码虚拟机已退役 —— 它不随发行、比 Rust VM 慢
+1~2 个数量级，实测见 `docs/路径图-0.4.x.md` §1。）
 
-它是个**独立进程**，所以「跑一次」里必然含**进程启动**。这一点必须**摆在明面上**：
+## 第 3 个执行器怎么量才算公平
+
+Rust VM 是个**独立进程**，所以「跑一次」里必然含**进程启动**。这一点必须**摆在明面上**：
 
 * 本脚本在末尾**单独公布启动成本**（跑一个空程序的时间）；
-* 拿它跟 C VM 比时，只有**单轮耗时远大于启动成本**的场景才说明问题 ——
-  也就是「内建调用密集」那种：C VM 的墙是**宿主回调**（约 2.4 µs/次），
-  而同进程的 Rust 原生标准库**没有这道边界**。R6 要定「C VM 留不留」，量的就是这个。
+* 量它时只有**单轮耗时远大于启动成本**的场景才说明问题 ——
+  也就是「内建调用密集」那种；`--quick` 那档尤其要留神别把启动算进 VM。
 
 ⚠️ **这是 R6 的度量起点，不是结论**：一次 subprocess 里含启动、含读文件、
 含进程初始化。本项目的老规矩：**先量再说，量完再定，不预设。**
@@ -200,11 +201,10 @@ SCENARIOS = {
         3),
 }
 
-#: 四个执行器。**C VM / Rust VM 缺了就自动少一列**（不假装它跑过）。
+#: 三个执行器（C VM 在 M287 退役）。**Rust VM 缺了就自动少一列**（不假装它跑过）。
 EXECUTORS_ALL = [
     ("树遍历", "run_tree"),
     ("Python VM", "run_vm"),
-    ("C VM", "run_cvm"),
     ("Rust VM", "run_rust"),
 ]
 
@@ -214,13 +214,6 @@ def _available_executors() -> list[tuple[str, str]]:
 
     out = []
     for label, key in EXECUTORS_ALL:
-        if key == "run_cvm":
-            try:
-                from oracle.jishi import cvm_bind
-                cvm_bind.load_lib()
-            except Exception:                                  # noqa: BLE001
-                print("C VM 动态库不可用，少了那一列")
-                continue
         if key == "run_rust":
             if not _rust_exe().exists():
                 print("Rust 宿主二进制不存在，少了那一列"
@@ -244,14 +237,6 @@ def _run_vm(src: str) -> None:
     buf = io.StringIO()
     with redirect_stdout(buf):
         vm_mod.run_source(src, filename="<基准>")
-
-
-def _run_cvm(src: str) -> None:
-    from oracle.jishi import cvm_bind
-
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, filename="<基准>")
 
 
 #: Rust 宿主二进制（**按平台**取名 —— 见 `tests/conftest.py::rust_exe_path`）
@@ -291,7 +276,7 @@ def _run_rust(src: str) -> None:
                    capture_output=True, input=b"")
 
 
-_RUNNERS = {"run_tree": _run_tree, "run_vm": _run_vm, "run_cvm": _run_cvm,
+_RUNNERS = {"run_tree": _run_tree, "run_vm": _run_vm,
             "run_rust": _run_rust}
 
 
@@ -311,7 +296,7 @@ def _rust_startup() -> float:
 
     ⚠️ 为什么要单独量并**从那一列里扣掉**：Rust VM 是独立进程，一次 `subprocess`
     里含进程创建 + 动态库加载 + 读文件 + 退出。不扣的话，「近 0 耗时」的场景
-    （比如只要 3 ms 的 C VM 场景）会显示成 10 ms 级的差距，
+    （比如只要 3 ms 的空转场景）会显示成 10 ms 级的差距，
     结论就从「VM 快慢」悄悄变成了「进程启动快慢」—— **指标选错，结论就会错**。
     """
     import subprocess
@@ -405,18 +390,6 @@ def main() -> int:
               f"启动成本 {startup * 1000:.1f} ms/轮）")
 
     print("\n已知架构边界（透明记录，不是待修缺陷）：")
-    print("  ① 文本下标 / 切片：必须回调宿主——C 侧看不见 Python 的切片协议，")
-    print("     也没法自己去执行它。每次下标/切片要「参数进去、结果出来」两趟转换，")
-    print("     而树遍历直接调 Python 的 C 级 str.__getitem__/切片对象。")
-    print("     所以这两项 C VM 追不上树遍历；M47 把文本改成 C 侧原生字符串后，")
-    print("     过路字符串的转换成本比原来的 HOST 句柄高约 1.2µs，两项各退约 8%")
-    print("     （0.64x→0.59x / 0.41x→0.38x）——这是「字符串统一由 C 侧持有」")
-    print("     换来的代价，换来的是拼接 8.4x、比较 11.6x 的提速。")
-    print("  ② 文本列表遍历 / 遍历文本：循环体里每元素至少一次宿主回调")
-    print("     （`长度`、取字符等），每次回调固定约 2.4µs。M47 已把文本迭代的")
-    print("     元素构造改成一次 FFI 建整批（`jsvm_str_new_batch`），")
-    print("     再往上要动「内建函数也走 C 侧」那一层。")
-
     return 0
 
 

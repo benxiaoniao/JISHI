@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
 """执行器体检：**全部语料**在四个执行器上跑出来逐字节相同。
 
-四个执行器 = 树遍历（语义基准）/ Python VM / C VM / **Rust VM**（R6 起）
-/ **Node 宿主**（R6.4 起）。
+三个执行器 = 树遍历（语义基准）/ Python VM / **Rust VM**（R6 起）。
+（第四个 C VM 在 **M287 退役**了 —— 它不随发行、慢 1~2 个数量级，理由与实测见
+`docs/路径图-0.4.x.md` §1。退役前这里比四路，退役后是三路。）
 
 为什么需要它（这是本项目第 1 条硬约束的日常闸门）：
 
 - `tools/conformance.py` 比的是**前端产物**（tokens / ast / bytecode / diagnostics）
   —— 产物一样**不等于**跑起来一样。R5.1 抓到的「`BUILD_CLASS` 撞掉帧栈基址」
   就是**产物完全一致、VM 独自跑错**（`conformance.py check` 全程是绿的）。
-- `tests/test_cvm.py` 已经在对拍，但它的语料是写死的一批；这个工具**扫全仓库**，
+- `tests/test_m63_scope_engines.py` 等判据也在对拍，但它们的语料是写死的一批；这个工具**扫全仓库**，
   连 `tests/error_cases/*.jsh` 也跑（**报错文本也是可观察行为** ——
   调用链丢失那个 bug 就只在报错文本里看得出来）。
 
@@ -68,7 +69,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from oracle.jishi import cvm_bind                                        # noqa: E402
 from oracle.jishi import tokenizer as T                                  # noqa: E402
 from oracle.jishi.compiler import compile_source, compile_to_json        # noqa: E402
 from oracle.jishi.errors import JishiError                               # noqa: E402
@@ -88,8 +88,11 @@ SOURCES = (
 #: （照本项目的规矩：豁免必须能复核 —— 说得出「为什么它不一样是对的」。）
 EXEMPT: dict[str, str] = {
     "tests/frontend_cases/01_超范围整数.jsh":
-        "故意的：Python 整数任意精度、C VM 是 64 位。见 conformance.py 里 "
-        "`frontend` 类别的说明（这类语料**只给前端看**，不参与运行期对拍）",
+        "故意的：Python 两个执行器是任意精度（超范围整数照样算），"
+        "Rust VM 是 64 位会报错。见 conformance.py 里 `frontend` 类别的说明"
+        "（这类语料**只给前端看**，不参与运行期对拍）。"
+        "📌 M287 之前理由是「Python 任意精度 / C VM 64 位」，C VM 退了之后"
+        "这条差异**仍然存在**（换成了 Rust VM），所以豁免照留、理由改写。",
     "examples/projects/排序跑分/排序.jsh":
         "只因为**打印墙上时间**（毫秒）—— 三次跑天然不同，是噪声不是语义差异。"
         "📌 2026-11-02 复核时这条还踩着一个缺口：它用 `时间.计时()`，而那个函数在"
@@ -228,11 +231,11 @@ def _node_exe() -> "str | None":
 #: 🔴 **为什么要剥掉它**（M128，2026-10-23）：
 #:    这条提示由 `runtime._warned_shadow` **按进程去重** —— 一个进程里说过就不再重复。
 #:    树遍历是**同进程**连着跑上百条语料 ⇒ 只有「第一条 `导入 文本` 的语料」会打；
-#:    C VM / Rust / Node 是**一条语料一个子进程** ⇒ 每条都打。
+#:    独立进程的执行器（当时的 C VM / Rust VM）是**一条语料一个子进程** ⇒ 每条都打。
 #:    ⇒ 对拍必然有一条（或每条）对不上，**豁免到哪条就冒下一条** —— 打地鼠。
 #:
 #:    试过「每条语料前清那个集合」，结果**从 1 条红涨到 17 条**：清了之后树遍历也每条都打，
-#:    但 C VM 那边并不是（它自己也有别的判断），反而更不等价。
+#:    但子进程执行器那边并不是（它自己也有别的判断），反而更不等价。
 #:
 #:    ⇒ 结论：**这条提示的「打几次」本身就是进程模型的副产物，不是语言语义**。
 #:    对拍该比的是「程序算出了什么、怎么失败的」，不是「进程内的去重计数器走到哪了」。
@@ -269,14 +272,14 @@ def _run(fn, lines: "list[str] | None" = None) -> tuple[str, str]:
     #    那些不是工具的问题 —— 是执行器真的不一致，该一个个修（M128 就是干这个的）。
     # ⚠️ **这里曾经试过「每条语料前清 `runtime._warned_shadow`」——回退了**（M128）：
     #    清了之后对拍的**不一致从 1 条涨到 17 条**：原因是那条集合是「这条提示只打一次」的
-    #    **进程级**去重，清了就等于**每条语料都重新打**，而 CVM 是子进程、保持原样 ⇒
+    #    **进程级**去重，清了就等于**每条语料都重新打**，而独立进程的执行器保持原样 ⇒
     #    两边对不上。**同进程对拍天生与子进程不等价**，这不是执行器的问题。
 
     # 🔴 **但「为什么要清」这件事本身是真的**（下面保留原因，等有更好的隔离手段再谈）：
     #    `runtime._warned_shadow` 是「这条提示已经打过就别再打」的去重集合，**模块级全局**。
     #    树遍历是**同进程**跑所有语料 ⇒ 前面某条语料打过「`文本` 遮蔽内建」之后，
-    #    `25_异常与导入.jsh` 就**不打了**；而 CVM 是**独立子进程**，每条都干净、每条都打。
-    #    ⇒ 对拍报「CVM 多一行」—— **不是执行器分叉，是这条工具没隔离状态**。
+    #    `25_异常与导入.jsh` 就**不打了**；而独立进程的执行器（今天的 Rust VM）每条都干净。
+    #    ⇒ 对拍会报「多一行」—— **不是执行器分叉，是这条工具没隔离状态**。
     #    📌 判据：**同进程跑一百条语料，就要有一百次「干净的初始化」**；
     #       任何模块级可变状态都是对拍的敌人。
     out_buf = io.StringIO()
@@ -331,7 +334,7 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--frontend", choices=["python", "rust"], default="python",
                     help="用哪个前端编译（默认 python）")
     ap.add_argument("--no-rust-vm", action="store_true",
-                    help="不把 Rust VM（独立二进制）算作第四个执行器")
+                    help="不把 Rust VM（独立二进制）算作第三个执行器")
     args = ap.parse_args(argv)
 
     # 🔴 M225：**Node 宿主已退役**（0.3.7）。这里不再有 `--no-node` ——
@@ -394,17 +397,14 @@ def main(argv: "list[str] | None" = None) -> int:
 
         _树 = _备("树遍历")
         _VM = _备("PythonVM")
-        _C = _备("CVM")
         _R = _备("RustVM")
         with _in_dir(_树):
             tree_out, tree_err = _run(lambda: run_tree(src, rel), lines)
         with _in_dir(_VM):
             vm_out, vm_err = _run(lambda: VM(compile_source(src, rel), rel).run(),
                                   lines)
-        with _in_dir(_C):
-            cvm_out, cvm_err = _run(lambda: cvm_bind.run_source_c(src, rel), lines)
         # 两段都比：**报错前的输出**与**报错文本**都是可观察行为
-        ok = (tree_out, tree_err) == (vm_out, vm_err) == (cvm_out, cvm_err)
+        ok = (tree_out, tree_err) == (vm_out, vm_err)
         if use_rust_vm:
             # ⚠️ `compile_to_json` 对**编译不过**的语料会抛（`error_cases` 里一堆）
             # —— 那种语料根本没字节码，Rust VM 无从跑起，直接跳过（不是不一致）。
@@ -429,7 +429,7 @@ def main(argv: "list[str] | None" = None) -> int:
         if args.verbose:
             print(("✅ " if ok else "❌ ") + rel)
         if not ok and not any(b[0] == rel for b in bad):
-            bad.append((rel, tree_out, tree_err, vm_out, vm_err, cvm_out, cvm_err))
+            bad.append((rel, tree_out, tree_err, vm_out, vm_err))
 
     total = len(files)
     also = []
@@ -458,7 +458,7 @@ def main(argv: "list[str] | None" = None) -> int:
     for rel, *outs in bad[:8]:
         print(f"\n❌ {rel}")
         for nm, o in zip(("树遍历.stdout", "树遍历.报错", "PythonVM.stdout",
-                          "PythonVM.报错", "CVM.stdout", "CVM.报错"), outs):
+                          "PythonVM.报错"), outs):
             print(f"   {nm}: {o[:220]!r}")
     for item in rust_stdout_bad[:4]:
         rel, a, b = item[0], item[1], item[2]

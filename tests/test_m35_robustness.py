@@ -6,7 +6,7 @@
 1. **类体校验搬到解析期**。M35 实测发现类体里写错东西时，三个执行器给的
    答案各不相同，一个比一个糟：
 
-   | 类体里写了 | 树遍历 | Python VM / C VM |
+   | 类体里写了 | 树遍历 | Python VM |
    |---|---|---|
    | `打印("…")` | 报「不支持 ExprStmt」 | **静默忽略**（副作用没发生） |
    | `x += 5` | 报「不支持 Assign」 | 当成 `x = 5` **静默算错** |
@@ -43,7 +43,6 @@ import pytest
 sys.path.insert(0, ".")
 
 from conftest import tmp_bc_path                  # noqa: E402
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import vm as vm_mod                    # noqa: E402
 from oracle.jishi.compiler import compile_source         # noqa: E402
 from oracle.jishi.errors import JishiError               # noqa: E402
@@ -73,17 +72,10 @@ def _py(src: str) -> str:
     return buf.getvalue()
 
 
-def _c(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _outcomes(src: str) -> dict:
     """三个执行器各自的结果：正常则给出输出，失败则给出错误第一行。"""
     out = {}
-    for label, fn in (("树遍历", _tree), ("Python VM", _py), ("C VM", _c)):
+    for label, fn in (("树遍历", _tree), ("Python VM", _py)):
         try:
             out[label] = ("ok", fn(src))
         except JishiError as e:
@@ -100,7 +92,7 @@ def _outcomes(src: str) -> dict:
 def test_class_body_placeholder_ok():
     """空类占位（单独一行冒号）三个执行器都要能用。"""
     src = "类 空类：\n    :\n打印(新建 空类())\n"
-    assert _tree(src) == _py(src) == _c(src) == "<空类 实例>\n"
+    assert _tree(src) == _py(src) == "<空类 实例>\n"
 
 
 def test_class_body_methods_and_vars_ok():
@@ -113,7 +105,7 @@ def test_class_body_methods_and_vars_ok():
            'a.加()\n'
            'a.加()\n'
            '打印(甲.计数)\n')
-    assert _tree(src) == _py(src) == _c(src) == "2\n"
+    assert _tree(src) == _py(src) == "2\n"
 
 
 @pytest.mark.parametrize("body,expect_kw", [
@@ -162,7 +154,7 @@ def test_empty_class_in_all_three_engines_consistent():
            '        返回 "你好"\n'
            '打印(新建 子().打招呼())\n'
            '打印(是实例(新建 子(), 基))\n')
-    assert _tree(src) == _py(src) == _c(src) == "你好\n真\n"
+    assert _tree(src) == _py(src) == "你好\n真\n"
 
 
 # ---------------------------------------------------------------------------

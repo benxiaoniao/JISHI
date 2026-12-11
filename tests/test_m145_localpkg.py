@@ -17,7 +17,7 @@
     panicked: index out of bounds: the len is 1 but the index is 19
 
 因为字节码里函数值只记「本模块代码表的下标」，跨模块调用必然越界 ——
-这正是 `jishilib.py` 文档里写的「跨 VM 调用」那个坑。而且 Node / C VM
+这正是 `jishilib.py` 文档里写的「跨 VM 调用」那个坑。而且 Node（以及当年的 C VM）
 **没有编译器**，读不了 `.jsh` 源码，运行时加载对它们根本不通。
 ⇒ 展开成函数：四个引擎跑同一份字节码，问题从根上没有了（见 `test_展开成函数`）。
 """

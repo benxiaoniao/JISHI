@@ -11,10 +11,10 @@ D63 §三 登记的那个形状：
 令 对 = 甲()
 对.方法()
 
-→ 树遍历 5:5    Python VM 2:1    C VM 2:1    Rust 5:5    Node 5:5
+→ 树遍历 5:5    Python VM 2:1    Rust 5:5
 ```
 
-树遍历与两个宿主报**调用点**（`对.方法()` 那一行），VM / C VM 报**函数定义处** ——
+树遍历与宿主报**调用点**（`对.方法()` 那一行），VM 报**函数定义处** ——
 同一件事两个答案，违反硬约束「三执行器语义必须一致」。
 
 ## 根因不是一个，是**三个**（而且分散在三种语言里）
@@ -23,7 +23,7 @@ D63 §三 登记的那个形状：
 |---|---|
 | 树遍历 | 调用的 AST 节点 —— 本来就是对的 |
 | Python VM | `VM.call_function` 里 `_bind(..., line=code.firstlineno, col=1)` —— **写死定义处** |
-| C VM | C 侧 `jsvm_call_function` 里 `bind_args(..., 0, 0)` —— **把宿主传下来的调用点丢了** |
+| （C VM，已退役） | C 侧 `jsvm_call_function` 里 `bind_args(..., 0, 0)` —— 当年把宿主传下来的调用点丢了 |
 
 修法：让「Python 侧回流」的两个入口都用**调用点** —— VM 用 `_pending_call_site`
 （`_do_call` 在「可能进基石函数」的调用前记下的），C 侧直接用宿主传下来的
@@ -36,14 +36,15 @@ D63 §三 登记的那个形状：
   `&[], &[]` —— `对.方法(不存在的名=1)` 报成「缺少参数：x」（看着像另一件事），
   而其它四个报「函数「方法」没有叫「不存在」的参数」。
 * **树遍历的类构造参数错没有行列**：`甲()` → 「初始化」缺参时位置是空的
-  （VM / C VM / 两个宿主都有）。在共享的 `runtime.make_instance` 上补一次。
+  （VM / 宿主都有）。在共享的 `runtime.make_instance` 上补一次。
 
-## 还有一条「改了没生效」（不在三执行器语义里，但在工具链里）
+## 还有一条「改了没生效」（历史，已随 C VM 退役）
 
-`oracle/jishi/_native/jsvm.dll`（wheel 预编译）与 `cvm/bin/jsvm.dll`（`python cvm/build.py`
-的产物）是**两份**：`_lib_path()` 原先**优先前者** —— 于是「改了 `cvm/src/jsvm.c`、
-也跑了 `cvm/build.py`，但 Python 加载的仍是那份 9 天前的旧 dll」，
-**改了没生效、还一句提示都没有**。本文件末尾有一条测试盯着这件事。
+当年 C VM 有**两份** dll（wheel 预编译的 `_native/jsvm.dll` 与源码树 `cvm/bin/` 的产物），
+`_lib_path()` 原先**优先前者** —— 于是「改了 `cvm/src/jsvm.c`、也跑了 `cvm/build.py`，
+但加载的仍是那份 9 天前的旧 dll」，改了没生效、一句提示都没有。
+**M287 把 C VM 与那条测试一起删了**；这里留一段，是因为教训通用：
+**同一份东西有两个来源时，「谁优先」必须能自证。**
 """
 
 import io
@@ -61,7 +62,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from oracle.jishi import cvm_bind                                        # noqa: E402
 from oracle.jishi.compiler import compile_source, compile_to_json        # noqa: E402
 from oracle.jishi.interpreter import run_source as run_tree              # noqa: E402
 from oracle.jishi.vm import VM                                           # noqa: E402
@@ -115,10 +115,8 @@ def _py(src: str, kind: str) -> str:
         with redirect_stdout(buf):
             if kind == "tree":
                 run_tree(src, "x.jsh")
-            elif kind == "vm":
-                VM(compile_source(src, "x.jsh"), "x.jsh").run()
             else:
-                cvm_bind.run_source_c(src, "x.jsh")
+                VM(compile_source(src, "x.jsh"), "x.jsh").run()
         return "no-err:" + buf.getvalue().strip()
     except BaseException as e:                                    # noqa: BLE001
         return _pos(str(e)) + " " + str(e).splitlines()[0]
@@ -138,21 +136,21 @@ def _host(src: str, which: str) -> str:
     return _pos(err) + " " + err.splitlines()[0]
 
 
-def _five(src: str) -> dict[str, str]:
-    out = {"tree": _py(src, "tree"), "PyVM": _py(src, "vm"), "CVM": _py(src, "cvm")}
+def _各执行器(src: str) -> dict[str, str]:
+    out = {"tree": _py(src, "tree"), "PyVM": _py(src, "vm")}
     if RUST.exists():
         out["Rust"] = _host(src, "rust")
     return out
 
 
 # ---------------------------------------------------------------------------
-# 一、四执行器必须说同一句话（位置 + 消息）
+# 一、各执行器必须说同一句话（位置 + 消息）
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("tag", sorted(_CASES))
 def test_参数绑定错在四执行器上逐字一致(tag):
     """`(行:列, 首行)` 五处完全相同 —— 位置与文案都不许分岔。"""
-    outs = _five(_CASES[tag])
+    outs = _各执行器(_CASES[tag])
     base_name, base = next(iter(outs.items()))
     for name, got in outs.items():
         assert got == base, (
@@ -171,11 +169,11 @@ def test_参数绑定错在四执行器上逐字一致(tag):
 def test_位置落在调用点而不是定义处(tag, where):
     """**不只是「一致」，还要落在对的地方。**
 
-    ⚠️ 只断言「五个一样」是不够的：当初 VM / C VM **一起**错成函数定义处
+    ⚠️ 只断言「几个都一样」是不够的：当初 VM 与 C VM **一起**错成函数定义处
     （`:2:1`）也是「一致」。用户要的是「我写的那行调用有问题」，
     不是「你那个函数的第 2 行有问题」。
     """
-    for name, got in _five(_CASES[tag]).items():
+    for name, got in _各执行器(_CASES[tag]).items():
         assert got.startswith(where), f"{tag}：{name} 报到 {got[:20]!r}，应为 {where}"
 
 
@@ -186,9 +184,9 @@ def test_对照形状没被带偏(tag="内建方法少给"):
     * 标准库（`数.开方()`）→ **调用点**（`(`）—— 模块属性不是 `BoundMethod`；
     * 普通函数（`f()`）→ 调用点。
     """
-    assert _five(_CASES["内建方法少给"])["tree"].startswith("2:2")
-    assert _five(_CASES["标准库少给"])["tree"].startswith("2:5")
-    assert _five(_CASES["普通函数少给"])["tree"].startswith("3:2")
+    assert _各执行器(_CASES["内建方法少给"])["tree"].startswith("2:2")
+    assert _各执行器(_CASES["标准库少给"])["tree"].startswith("2:5")
+    assert _各执行器(_CASES["普通函数少给"])["tree"].startswith("3:2")
 
 
 # ---------------------------------------------------------------------------
@@ -203,27 +201,13 @@ def test_Rust用户方法不再静默丢关键字参数():
     kwargs 被**静默丢掉**，于是报成「缺少参数：x」（像另一件事）。
     宿主静默丢参数是本项目最恨的那类 bug（M51 修过同款：`加密.摘要` 的 kwargs）。
     """
-    got = _five(_CASES["实例方法关键字错"])["Rust"]
+    got = _各执行器(_CASES["实例方法关键字错"])["Rust"]
     assert "没有叫「不存在」的参数" in got, got
 
 
 # ---------------------------------------------------------------------------
 # 三、C 动态库：「改了没生效」不许再发生
 # ---------------------------------------------------------------------------
-
-def test_C动态库优先用源码树产物():
-    """`cvm/bin/` 存在时就用它 —— 否则「改了 C 源码、重建了，跑的还是旧 dll」。
-
-    ⚠️ R6.7 真踩到：C 侧的修法像是**完全没起作用**，查了半天才发现
-    `_lib_path()` 把 wheel 预编译的 `oracle/jishi/_native/jsvm.dll`（9 天前那份）
-    排在 `cvm/bin/` **前面** —— 改了没生效，还一句提示都没有。
-    """
-    dev = cvm_bind._BIN / cvm_bind._lib_name()
-    if not dev.exists():
-        pytest.skip("源码树里没有 cvm/bin 的动态库（没跑过 python cvm/build.py）")
-    assert cvm_bind._lib_path() == dev, (
-        f"加载的是 {cvm_bind._lib_path()}，而不是源码树里刚编的 {dev}")
-
 
 def test_语料里有这个形状():
     """登记时说过「定下来之前不要进语料」——现在定下来了，它就该在。

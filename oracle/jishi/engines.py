@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""四执行器统一调用 + 对比（M246 / J1）。
+"""三执行器统一调用 + 对比（M246 / J1；M287 退掉 C VM 之后是三个）。
 
 🔴 **这一站的意义不是「又一个工具」，是让用户看得见**：基石最硬的那条优势是
 「一份代码四处跑、逐字一致」，但这能力以前只活在 `tools/check_engines.py`
@@ -7,9 +7,12 @@
 
     jishi 程序.jsh --全部执行器
 
-📌 **不另造语义**：四个入口与 `tools/check_engines.py` 用的**完全一样**
-（树遍历 / Python VM / C VM / Rust VM），只是包装成「跑一个程序、拿
+📌 **不另造语义**：三个入口与 `tools/check_engines.py` 用的**完全一样**
+（树遍历 / Python VM / Rust VM），只是包装成「跑一个程序、拿
 (stdout, 报错)」。谁要是改了执行器的调用方式，两边一起改（判据盯着）。
+
+📌 **C VM 已退役（M287）**：它不随发行、慢 1~2 个数量级、每改一处还要补一份 C 侧
+（理由与实测见 `docs/路径图-0.4.x.md` §1）。`--全部执行器` 现在报三个。
 
 ⚠️ **两个原则**：
 · **只报「能跑到什么」，不报「应该是什么」** —— 某个执行器不可用（比如没编出
@@ -31,7 +34,7 @@ from .errors import JishiError
 
 
 #: 执行器的固定顺序（输出里按这个顺序排，方便眼睛对）
-引擎顺序 = ["树遍历", "Python VM", "C VM", "Rust VM"]
+引擎顺序 = ["树遍历", "Python VM", "Rust VM"]
 
 
 def _跑一次(fn: Callable[[], None], 源码行: Optional[list[str]] = None) -> tuple[str, str]:
@@ -67,13 +70,6 @@ def 跑_python_vm(源码: str, 文件名: str) -> tuple[str, str]:
 
     行 = 源码.split("\n")
     return _跑一次(lambda: VM(compile_source(源码, 文件名), 文件名).run(), 行)
-
-
-def 跑_c_vm(源码: str, 文件名: str) -> tuple[str, str]:
-    from . import cvm_bind
-
-    行 = 源码.split("\n")
-    return _跑一次(lambda: cvm_bind.run_source_c(源码, 文件名), 行)
 
 
 def 找_rust_exe() -> Optional[str]:
@@ -112,13 +108,12 @@ def 跑_rust_vm(源码: str, 文件名: str) -> tuple[str, str]:
 跑法表: dict[str, Callable[[str, str], tuple[str, str]]] = {
     "树遍历": 跑树遍历,
     "Python VM": 跑_python_vm,
-    "C VM": 跑_c_vm,
     "Rust VM": 跑_rust_vm,
 }
 
 
 def 全跑(源码: str, 文件名: str) -> dict[str, dict]:
-    """四个执行器各跑一遍 → `{引擎名: {out, err, ok, 备注}}`。"""
+    """三个执行器各跑一遍 → `{引擎名: {out, err, ok, 备注}}`。"""
     结果: dict[str, dict] = {}
     for 名 in 引擎顺序:
         try:

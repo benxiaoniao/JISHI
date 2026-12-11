@@ -73,19 +73,6 @@ def _rust_vm(src: str) -> str:
     return r.stdout.decode("utf-8", "replace")
 
 
-def _cvm(src: str):
-    """C VM：返回 `(打印出来的文本, 抛出来的异常或 None)`。"""
-    from oracle.jishi import cvm_bind
-
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf):
-            cvm_bind.run_source_c(src, filename="x.jsh")
-        return buf.getvalue(), None
-    except BaseException as e:                                   # noqa: BLE001
-        return buf.getvalue(), e
-
-
 # ---------------------------------------------------------------------------
 # 一、已修：列表的活迭代（正向断言）
 # ---------------------------------------------------------------------------
@@ -218,35 +205,3 @@ _ALIAS_CASES = (
 )
 
 
-@pytest.mark.parametrize("name,src,want", _LIST_CASES,
-                         ids=[c[0] for c in _LIST_CASES])
-def test_CVM遍历中改列表_与规范逐字一致(name, src, want):
-    """C VM 的这一族改法都要与规范（树遍历）**逐字一致**。
-
-    这几条曾被「批量预取超前一截」吞掉（删掉的元素还吐出来 / 改了看不见）。
-    修法是「变更即失效」，见 `docs/设计决策.md` D77 §二。
-    """
-    want_tree, exc = _tree(src)
-    assert exc is None, f"{name}：规范侧（树遍历）报错了？{exc!r}"
-    assert want_tree == want, f"{name}：规范侧输出与写死值不符（口径变了？）{want_tree!r}"
-    got, cexc = _cvm(src)
-    assert cexc is None, f"{name}：C VM 报错了 {cexc!r}"
-    assert got == want, (
-        f"{name}：C VM 给 {got!r}，规范给 {want!r} —— 预取缓冲没被"
-        f"「变更即失效」丢掉？（D77 §二）")
-
-
-@pytest.mark.parametrize("name,src,want", _ALIAS_CASES,
-                         ids=[c[0] for c in _ALIAS_CASES])
-def test_CVM经别名改被遍历的列表(name, src, want):
-    """⚠️ **B2 的关键判据**：宿主每次 `py2c` 都发**新句柄号**，所以
-    `对象.属性` / `列[0]` 这类**重新求值**拿到的容器与 `遍历` 那一刻**号不同**
-    —— 按句柄号认容器会**漏判**（静默算错）。这几条走的就是那些路，
-    它们逼着判定按**对象身份**做（见 `cvm_bind._iter_register` 的说明）。
-    """
-    want_tree, exc = _tree(src)
-    assert exc is None, f"{name}：规范侧报错了？{exc!r}"
-    assert want_tree == want, f"{name}：规范侧输出变了？{want_tree!r}"
-    got, cexc = _cvm(src)
-    assert cexc is None, f"{name}：C VM 报错了 {cexc!r}"
-    assert got == want, f"{name}：C VM 给 {got!r}，规范给 {want!r}（D77 §二）"

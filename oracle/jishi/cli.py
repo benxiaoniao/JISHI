@@ -926,23 +926,13 @@ def _cmd_doctor(args) -> int:
     except Exception:  # noqa: BLE001
         print("  安装位置：未知")
 
-    # 4. C VM 是否加载成功
-    try:
-        from . import cvm_bind as _cvm
-        _cvm.load_lib()
-        print("  C VM：已加载 [OK]")
-    except Exception as e:  # noqa: BLE001
-        ok = False
-        print(f"  C VM：加载失败 [异常]（{e}）")
-        print("    建议：运行 python cvm/build.py 重新构建动态库")
-
-    # 5. 终端编码
+    # 4. 终端编码
     enc = getattr(_sys.stdout, "encoding", None) or "未知"
     print(f"  终端编码：{enc}")
     if enc and enc.lower() not in ("utf-8", "utf8", "cp65001"):
         print("    提示：建议使用 UTF-8 编码终端（Windows 可执行 chcp 65001）")
 
-    # 6. MCP 可用性
+    # 5. MCP 可用性
     try:
         from . import mcp_server
         print("  MCP Server：可用 [OK]")
@@ -1817,10 +1807,10 @@ def build_debug_session(engine: str, source: str, filename: str,
     「谁来跑、怎么编译」随执行器而变，但**会话参数是同一套**——放在一处，
     命令行（`jishi 调试`）与编辑器（`jishi dap`）两条入口才不会漂移。
 
-    `engine` 取 `树遍历` / `vm` / `cvm`；`program` 传解析好的 AST 可省一次解析。
+    `engine` 取 `树遍历` / `vm`（C VM 已退役，见 M287）；`program` 传解析好的 AST 可省一次解析。
     出错抛 `JishiError`：调用方自己决定怎么呈现（CLI 打源码，DAP 回 error）。
     """
-    from .debugger import CvmDebugger, Debugger, VmDebugger
+    from .debugger import Debugger, VmDebugger
 
     if program is None:
         program = parse_source(source, filename)
@@ -1833,36 +1823,20 @@ def build_debug_session(engine: str, source: str, filename: str,
 
         cmod = compile_program(program, filename, lines)
         return VmDebugger(VM(cmod, filename), **common)
-    if engine == "cvm":
-        from .compiler import compile_program
-        from .cvm_bind import CvmRunner
-
-        cmod = compile_program(program, filename, lines)
-        return CvmDebugger(CvmRunner(cmod, filename), **common)
     return Debugger(Interpreter(filename=filename), program, **common)
 
 
 def _cmd_debug(args) -> int:
-    """`jishi 调试 脚本.jsh [--执行器 树遍历|vm|cvm]`：跑一场调试会话。
+    """`jishi 调试 脚本.jsh [--执行器 树遍历|vm]`：跑一场调试会话。
 
     与 `jishi 脚本.jsh` 的唯一差别是先挂上调试器再跑，于是能在断点处停下看
-    变量与调用栈。**三个执行器都能调**（M40 起齐了）：默认树遍历（M37 · B1），
-    `--执行器 vm` 走字节码 Python VM（M39 · B5），`--执行器 cvm` 走 C 虚拟机
-    （M40），三者的会话记录逐字相同。
+    变量与调用栈。两个执行器都能调：默认树遍历（M37 · B1），
+    `--执行器 vm` 走字节码 Python VM（M39 · B5），两者的会话记录逐字相同。
+    （第三个调试会话是 C VM 的 M40，随 C VM 在 M287 一起退役。）
     """
     from .debugger import parse_lines
 
     engine = args.engine or "树遍历"
-    if engine == "cvm":
-        # 三条执行器的调试器都齐了（M40 起），这里只剩「动态库在不在」这一件事
-        try:
-            from . import cvm_bind as _cvm
-            _cvm.load_lib()
-        except Exception as e:              # noqa: BLE001
-            print(f"用不了 C 虚拟机：{e}\n"
-                  "请先构建：python cvm/build.py，或改用 --执行器 树遍历 / vm",
-                  file=sys.stderr)
-            return 2
 
     source, filename = _read_source(args.file)
     lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -2231,7 +2205,7 @@ def _run_tool_cmd(argv: list[str]) -> int:
         prog="jishi", description="基石工具")
     sub = parser.add_subparsers(dest="subcommand", metavar="命令", required=True)
 
-    p_doctor = sub.add_parser("医生", help="环境自检（安装位置/版本/C VM/编码/MCP/包索引）")
+    p_doctor = sub.add_parser("医生", help="环境自检（安装位置/版本/编码/MCP/包索引）")
     p_doctor.add_argument("--no-net", action="store_true",
                           help="跳过联网检查（包索引可达性）")
     p_doctor.set_defaults(func=_cmd_doctor)
@@ -2284,15 +2258,15 @@ def _run_tool_cmd(argv: list[str]) -> int:
                        help="按顺序自动执行的调试命令（用分号分隔），"
                             "供演示与自动化；命令用完会自动继续")
     p_dbg.add_argument("--执行器", dest="engine", default=None,
-                       choices=["树遍历", "vm", "cvm"],
+                       choices=["树遍历", "vm"],
                        help="在哪个执行器上调试：树遍历（默认）/ vm（字节码 "
-                            "Python VM）/ cvm（C 虚拟机）")
+                            "Python VM）。C VM 已退役（M287）")
     p_dbg.set_defaults(func=_cmd_debug)
 
     p_dap = sub.add_parser(
         "dap", help="以 Debug Adapter Protocol 服务编辑器（M43）")
     p_dap.add_argument("--执行器", dest="engine", default=None,
-                       choices=["树遍历", "vm", "cvm"],
+                       choices=["树遍历", "vm"],
                        help="在哪个执行器上调试（默认树遍历）")
     p_dap.set_defaults(func=_cmd_dap)
 
@@ -2403,10 +2377,32 @@ def _装好错误流() -> None:
     sys.stderr = _先冲stdout的错误流(sys.stderr)
 
 
+#: C VM 退役（M287）之后，`--执行器 cvm` 要**明说已退役** ——
+#: 不能退化成 argparse 的 `invalid choice: 'cvm'`（那看着像我们忘了这个选项）。
+_退役执行器说明 = (
+    "C VM 已在 0.4 退役（M287）：它不随发行、比 Rust VM 慢 1~2 个数量级，"
+    "每改一处还要补一份 C 侧实现。\n"
+    "　　 现在能用的执行器：树遍历（默认）/ vm（Python 字节码 VM）/ rust（独立二进制）。"
+    "\n　　 老脚本里的 `--执行器 cvm` 请改成 `--执行器 vm` 或直接去掉。")
+
+
+def _说了退役执行器(argv: list[str]) -> bool:
+    """命令行里有没有 `--执行器 cvm` / `--执行器=cvm`。"""
+    for i, a in enumerate(argv):
+        if a == "--执行器" and i + 1 < len(argv) and argv[i + 1] == "cvm":
+            return True
+        if a in ("--执行器=cvm", "--executor=cvm"):
+            return True
+    return False
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     _setup_io()
     if argv is None:
         argv = sys.argv[1:]
+    if _说了退役执行器(argv):
+        print(f"错误：{_退役执行器说明}", file=sys.stderr)
+        return 2
     # 包管理子命令（安装/卸载/列表/发布/索引/检查）走独立解析器，
     # 避免与「运行文件」位置参数冲突
     if argv and argv[0] in ("安装", "卸载", "列表", "发布", "索引", "检查"):
@@ -2434,7 +2430,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                              "**不重排表达式、不改 token 布局、不做缩进层级重算** —— "
                              "那要 AST 回转源码，是后续的事。配 `--fmt-写回` 原地改")
     parser.add_argument("--全部执行器", dest="all_engines", action="store_true",
-                        help="四个执行器（树遍历 / Python VM / C VM / Rust VM）各跑一遍，"
+                        help="三个执行器（树遍历 / Python VM / Rust VM）各跑一遍，"
                              "报告输出是否逐字一致（不可用的执行器如实标出，不算分叉）")
     parser.add_argument("--doc-格式", dest="doc_format", choices=("md", "json"),
                         default="md",

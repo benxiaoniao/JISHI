@@ -81,12 +81,8 @@ def _engines(tag: str = "a"):
     def pyvm(src):
         return _capture(lambda: vm_mod.VM(compile_source(src, "<t>"), "<t>").run())
 
-    def cvm(src):
-        from oracle.jishi import cvm_bind
-        return _capture(cvm_bind.run_source_c, src, "<t>")
-
     out = [("树遍历", wrap(lambda s: _capture(tree_run, s))),
-           ("Python VM", wrap(pyvm)), ("C VM", wrap(cvm))]
+           ("Python VM", wrap(pyvm))]
     if RUST.exists():
         out.append(("Rust", lambda s: _host_run([str(RUST)], s, tag)))
     return out
@@ -147,7 +143,7 @@ def test_序数的错误路径一致():
             ok, out = run(f"打印({expr})\n")
             assert not ok, f"{label} 本该报错却跑通了（{name}）"
             outs[label] = out
-        for label in ("树遍历", "Python VM", "C VM"):
+        for label in ("树遍历", "Python VM"):
             assert "E2002" in outs[label] or "E2005" in outs[label], (
                 f"{name}：{label} 报的不是类型/值错误 —— {outs[label][:140]!r}")
         first = {l: outs[l].strip().splitlines()[0]
@@ -231,7 +227,7 @@ def test_参数个数不对时三执行器给中文类型错误():
             ok, out = run(f"打印({expr})\n")
             assert not ok, f"{label} 本该报错"
             outs[label] = out
-        for label in ("树遍历", "Python VM", "C VM"):
+        for label in ("树遍历", "Python VM"):
             assert want in outs[label], (
                 f"{expr}：{label} 文案不对 —— {outs[label][:140]!r}")
         # Rust 侧 M55 也补上了同类检查与同一句文案（宿主渲染前缀不同）

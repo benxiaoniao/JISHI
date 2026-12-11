@@ -37,17 +37,6 @@ def _have_rust() -> bool:
     return T.rust_available()
 
 
-def _have_cvm() -> bool:
-    try:
-        from oracle.jishi import cvm_bind
-        cvm_bind.load_lib()
-        return True
-    except Exception:                                              # noqa: BLE001
-        return False
-
-
-HAS_RUST = _have_rust()
-HAS_CVM = _have_cvm()
 
 # ---------------------------------------------------------------------------
 # 工具：在两个前端 × 三个执行器上跑同一段源码，逐字节比
@@ -69,6 +58,9 @@ def _unpin_stdin():
         sys.stdin = _SAVED_STDIN
 
 
+HAS_RUST = T.rust_available()
+
+
 def _run(fn) -> str:
     """跑一次，返回 stdout（正常）或**完整报错文本**（出错）。"""
     buf = io.StringIO()
@@ -82,7 +74,7 @@ def _run(fn) -> str:
 
 
 def _all_engines(src: str, filename: str = "冒烟.jsh") -> dict:
-    """`{前端: (树遍历, Python VM, C VM)}` —— 前端用环境变量切。"""
+    """`{前端: (树遍历, Python VM)}` —— 前端用环境变量切。"""
     got = {}
     for front in ("python", "rust"):
         if front == "rust" and not HAS_RUST:
@@ -94,26 +86,23 @@ def _all_engines(src: str, filename: str = "冒烟.jsh") -> dict:
                 _run(lambda: run_tree(src, filename)),
                 _run(lambda: VM(compile_source(src, filename), filename).run()),
             ]
-            if HAS_CVM:
-                from oracle.jishi import cvm_bind
-                row.append(_run(lambda: cvm_bind.run_source_c(src, filename)))
-            got[front] = tuple(row)
         finally:
             if old is None:
                 os.environ.pop(T.FRONTEND_ENV, None)
             else:
                 os.environ[T.FRONTEND_ENV] = old
+        got[front] = tuple(row)
     return got
 
 
 def _assert_agree(src: str, filename: str = "冒烟.jsh"):
-    """两个前端 × 三个执行器，六个结果逐字节相同。"""
+    """两个前端 × 两个执行器，四个结果逐字节相同。"""
     _pinned_stdin()
     try:
         got = _all_engines(src, filename)
     finally:
         _unpin_stdin()
-    names = ("树遍历", "Python VM") + (("C VM",) if HAS_CVM else ())
+    names = ("树遍历", "Python VM")
     ref_front, ref = next(iter(got.items()))
     for front, row in got.items():
         for name, a, b in zip(names, ref, row):

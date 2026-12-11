@@ -44,7 +44,7 @@ from oracle.jishi.compiler import compile_source          # noqa: E402
 
 PY = sys.executable
 RUST = ROOT / "rust" / "target" / "release" / ("jishi-rs.exe" if os.name == "nt" else "jishi-rs")
-宿主们 = ["树遍历", "Python VM", "C VM", "Rust"]   # M225：Node 宿主已退役
+宿主们 = ["树遍历", "Python VM", "Rust"]   # Node（M225）/ C VM（M287）已退役
 
 
 def _临时(名: str, 后缀: str) -> Path:
@@ -65,11 +65,6 @@ def _跑(宿: str, 源: str, 名: str) -> tuple[int, str, str]:
                 "from oracle.jishi import vm as v;"
                 "p=sys.argv[1];s=open(p,encoding='utf-8').read();"
                 "v.VM(c(s,p),p).run()", str(文件)]
-    elif 宿 == "C VM":
-        命令 = [PY, "-c",
-                "import sys;from oracle.jishi import cvm_bind;"
-                "p=sys.argv[1];cvm_bind.run_source_c(open(p,encoding='utf-8').read(),p)",
-                str(文件)]
     else:                                                    # pragma: no cover
         raise AssertionError(宿)
     r = subprocess.run(命令, cwd=str(ROOT), capture_output=True, text=True,

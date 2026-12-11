@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """M24 语言功能扩展（B 档）：集合 / 迭代协议 / 切片赋值 / 类型标注 / 匿名函数。
 
-每个特性都做**三执行器对拍**（树遍历 / Python VM / C VM 逐字节一致）。
+每个特性都做**两执行器对拍**（树遍历 / Python VM 逐字节一致）。
 对拍是这批特性的主要防线：它们都改了「表达式求值」或「函数对象构造」，
-最容易出现「树遍历对、VM 或 C VM 不对」的偏差。
+最容易出现「树遍历对、VM 不对」的偏差。
 """
 
 import io
@@ -15,7 +15,6 @@ import pytest
 
 sys.path.insert(0, ".")
 
-from oracle.jishi import cvm_bind                        # noqa: E402
 from oracle.jishi import runtime as R                    # noqa: E402
 from oracle.jishi import vm as vm_mod                    # noqa: E402
 from oracle.jishi.compiler import compile_source         # noqa: E402
@@ -42,15 +41,8 @@ def _pvm(src: str) -> str:
     return buf.getvalue()
 
 
-def _cvm(src: str) -> str:
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        cvm_bind.run_source_c(src, "<t>")
-    return buf.getvalue()
-
-
 def _all_agree(src: str) -> str:
-    got = {"树遍历": _tree(src), "Python VM": _pvm(src), "C VM": _cvm(src)}
+    got = {"树遍历": _tree(src), "Python VM": _pvm(src)}
     assert len(set(got.values())) == 1, f"三执行器输出不一致：{got}"
     return next(iter(got.values()))
 
@@ -295,7 +287,7 @@ def test_annotation_parses_and_runs():
 
 def test_annotation_checked_in_all_executors():
     src = '函数 折扣(价格: 小数)：\n    返回 价格\n打印(折扣(100))\n'
-    for run in (_tree, _pvm, _cvm):
+    for run in (_tree, _pvm):
         with pytest.raises(JishiError) as ei:
             run(src)
         assert "要求是「小数」" in ei.value.message

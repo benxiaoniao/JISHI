@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """M5b：面向对象（类/继承/新建）单元测试。
 
-覆盖树遍历解释器的类语义；字节码 VM 与 C VM 的一致性由
-tests/test_cvm.py 的对拍测试保证。
+覆盖树遍历解释器的类语义；字节码 VM 的一致性由
+tools/check_engines.py 的全量对拍保证。
 """
 
 import io

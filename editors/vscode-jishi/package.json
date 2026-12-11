@@ -102,11 +102,10 @@
                 "type": "string",
                 "enum": [
                   "树遍历",
-                  "vm",
-                  "cvm"
+                  "vm"
                 ],
                 "default": "树遍历",
-                "description": "在哪个执行器上调试（三个执行器行为一致；cvm 不支持在暂停处求值）"
+                "description": "在哪个执行器上调试（两路行为一致；C VM 已在 0.4 退役）"
               }
             }
           }

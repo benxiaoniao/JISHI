@@ -15,9 +15,9 @@ R7.5 把调试**会话核心**（`rust/src/debugger.rs`，对应 `debugger.py` �
   不 spawn Python，R8 之后 Python 退场它仍然要绿。
 
 ⚠️ **已知且刻意保留的差异**（如实登记，见 `AGENTS.md` 的 R7 段）：
-Rust 只支持**树遍历**执行器；`--执行器 vm/cvm` **明确拒绝**（退码 2），
+Rust 只支持**树遍历**执行器；`--执行器 vm` **明确拒绝**（退码 2），
 不静默降级 —— 字节码执行器的调试钩子还没搬过来（与 `jishi-rs dap` 同一条）。
-所以本文件的对拍**不覆盖** `--执行器 vm/cvm`。
+所以本文件的对拍**不覆盖** `--执行器 vm`。
 
 ⚠️ 顺带修掉的一个**宿主真 bug**（由本轮的 `变量 全部` 对拍照出来）：宿主把内建
 函数渲染成 `<内建函数 打印>`、异常类型渲染成裸的 `值错误`，而 Python/Node 是
@@ -244,7 +244,7 @@ def test_独立_帮助表写死(tmp_path):
 def test_独立_只支持树遍历执行器(tmp_path):
     """字节码执行器的调试钩子还没搬 —— 要**明确拒绝**，不静默降级。"""
     prog = _write(tmp_path, "v.jsh", "打印(1)\n")
-    for eng in ("vm", "cvm"):
+    for eng in ("vm",):
         r = subprocess.run([str(EXE), "调试", prog, "--执行器", eng],
                            input=b"", capture_output=True, env=_env(),
                            cwd=str(ROOT), timeout=60)

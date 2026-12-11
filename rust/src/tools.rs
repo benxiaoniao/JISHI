@@ -921,7 +921,7 @@ fn run_one(名: &str) -> Result<(), Option<String>> {
         }
     };
     let module = jishi_frontend::compiler::compile_program_embedded(
-        &prog, 名, crate::内嵌库模块(), false);
+        &prog, 名, crate::内嵌库模块());
     if let Some((坏名, 行, 列)) = module.errors.first() {
         eprintln!("  ⚠️ 找不到名字「{坏名}」（第 {行} 行第 {列} 列）—— 它只在循环体内有效");
         return Err(None);

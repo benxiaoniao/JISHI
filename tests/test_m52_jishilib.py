@@ -3,7 +3,7 @@
 
 ## 这个文件钉什么
 
-1. **一致性**：同一段程序在树遍历 / Python VM / C VM / Node / Rust 上逐字节一致，
+1. **一致性**：同一段程序在树遍历 / Python VM / Node / Rust 上逐字节一致，
    而且与**宿主层实现**（`oracle/jishi/stdlib/*.py`）也逐字节一致 ——
    「换一种实现方式」不能改变行为，这是迁移的底线。
 2. **机制**：`导入 统计` 拿到的仍是**模块对象**（`统计.求和` 照旧能用、
@@ -81,11 +81,6 @@ def _py_vm(src: str) -> str:
     return _capture(lambda: vm_mod.VM(compile_source(src, "<t>"), "<t>").run())
 
 
-def _cvm(src: str) -> str:
-    from oracle.jishi import cvm_bind
-    return _capture(cvm_bind.run_source_c, src, "<t>")
-
-
 def _host_run(exe: list, src: str, tag: str) -> tuple:
     # ⚠️ 写到**系统临时目录**，不要写仓库根（AGENTS §1 ②）：仓库根的文件会被并行
     #    的另一路抢、也会被沙箱的写保护拦下（2026-10-18 实测就是这么红的）。
@@ -119,13 +114,7 @@ def _engines(tag: str = "a"):
         except JishiError as e:
             return False, f"{getattr(e, 'title', '')} {e}"
 
-    def cvm(src):
-        try:
-            return True, _cvm(src)
-        except JishiError as e:
-            return False, f"{getattr(e, 'title', '')} {e}"
-
-    out = [("树遍历", tree), ("Python VM", pyvm), ("C VM", cvm)]
+    out = [("树遍历", tree), ("Python VM", pyvm)]
     if RUST.exists():
         out.append(("Rust", lambda s: _host_run([str(RUST)], s, tag)))
     return out
@@ -207,7 +196,7 @@ _模块用例 = {
 
 @pytest.mark.parametrize("mod", sorted(_模块用例))
 def test_模块在四引擎逐字节一致(mod):
-    """四个模块的用例在树遍历 / Python VM / C VM / Node / Rust 上完全一致。
+    """四个模块的用例在树遍历 / Python VM / Node / Rust 上完全一致。
 
     ✅ **M54 起 Rust 没有豁免了**（2026-09-27）：M53 记下的三条 Rust 缺口
     （`容器` / `迭代` / `参数`）根因是**同一个** —— Rust 的闭包单元（cell）
@@ -390,7 +379,7 @@ def test_关掉这层就回落宿主层():
 def test_循环体里捕获之后继续循环():
     """⚠️ M53 顺手抓到的**真 bug** 的回归测试（2026-09-26）。
 
-    症状：下面这段在 Python VM / C VM / Node / Rust 上崩
+    症状：下面这段在 Python VM / Node / Rust 上崩
     `TypeError: 'RunTypeError' object is not an iterator`，而树遍历是对的。
 
     根因（在**编译器**，不在执行器）：`尝试/捕获` 生成的字节码里多了一句
@@ -497,7 +486,7 @@ def test_未绑定局部与单元的报错一致():
 
     M54 之前有两处漏的：
 
-    - C VM 的 `LOAD_DEREF` 未命中单元时报 `RunError`（E2000 运行期错误），
+    - （C VM 的那条已随 M287 删掉；现在只剩下面这几种。）
       而 `LOAD_FAST` 未命中局部报 `SemanticNameError`（E0301 找不到这个名字）——
       **同一个执行器两套写法**，对拍测试恰好没覆盖「单元未绑定」。
     - Rust 两条路径都**静默返回 `空`**。`空` 是合法值，跟「没赋过值」
@@ -536,8 +525,8 @@ def test_未绑定局部与单元的报错一致():
             ok, out = run(src)
             assert not ok, f"{label} 本该报「找不到名字」却跑通了（{kind}）"
             outs[label] = out
-        # 三个 Python 执行器 + **两个宿主**：码、类型名、**消息**都要一样
-        for label in ("树遍历", "Python VM", "C VM", "Rust", "Node"):
+        # 两个 Python 执行器 + **两个宿主**：码、类型名、**消息**都要一样
+        for label in ("树遍历", "Python VM", "Rust", "Node"):
             if label not in outs:
                 continue
             assert "E0301" in outs[label] and "找不到这个名字" in outs[label], (
@@ -552,37 +541,5 @@ def test_未绑定局部与单元的报错一致():
         # 不再只有通用说法 —— 这条边界消掉了（见 `docs/前端契约.md` §12.3）。
         # ⚠️ 但判据仍按宿主分开写：`outs` 里**有** Node 才比 —— 「宿主」不等于
         # 「都一样」，别的边界（如 `从 python 导入`）还在。
-
-
-def test_虚拟机销毁后回收函数值不崩():
-    """⚠️ **M54 修的另一个真 bug**：C VM 的「用后释放」崩溃。
-
-    `run_source_c` 在 `finally` 里销毁 VM（`host.vm = None`），可这次运行
-    **返回出去的基石函数值**（`CvmFunction`）还活着。等 Python 的 GC 顺手
-    回收它，`__del__` 就拿着 `None` 去回调 C 库 —— ctypes 把 `None` 当 NULL，
-    C 侧解引用空指针 → `Windows fatal exception: access violation`。
-
-    最坑的是**它崩在 GC 里**：报错位置跟出错的那行代码八竿子打不着，
-    而且 `try/except` 捕不住段错误。M53 的全量回归里就有一堆这种噪音
-    （`git stash -u` 回退到 M52/M53 状态复跑同样崩 → 既有问题，不是 M54 引入的）。
-
-    放**子进程**里跑：真回归了挂的是这个子进程，不会把整个测试进程带走。
-    """
-    snippet = (
-        "import sys, gc\n"
-        "sys.path.insert(0, r'%s')\n"
-        "from oracle.jishi import cvm_bind\n"
-        "val = cvm_bind.run_source_c('函数 f():\\n    返回 1\\nf\\n', '<t>')\n"
-        "del val\n"
-        "gc.collect()\n"
-        "print('OK')\n" % str(ROOT)
-    )
-    r = subprocess.run([sys.executable, "-c", snippet],
-                       capture_output=True, text=True, encoding="utf-8",
-                       cwd=str(ROOT), timeout=120)
-    assert r.returncode == 0 and "OK" in (r.stdout or ""), (
-        "C VM 销毁 VM 之后再回收函数值就崩了（用后释放回归）\n"
-        f"退出码 {r.returncode}\nstdout: {(r.stdout or '')[:300]}\n"
-        f"stderr: {(r.stderr or '')[:400]}")
 
 

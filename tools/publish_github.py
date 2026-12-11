@@ -38,7 +38,7 @@ GitHub CLI / IDE / PR / blame。
 3. AI 跑分密钥（`内部运维.md` 里那几行）当隐私模式：**哪份文件出现它就中止**。
 
 ⚠️ 以前还有一步「按行刮掉 `build.py` 里的个人 gcc 路径」—— 2026-11-25 起
-不需要了：那些路径搬进了 `cvm/.gcc-paths.txt` / `core/.mingw-paths.txt`
+不需要了：那些路径搬进了 `core/.mingw-paths.txt`
 （本地文件，同样在 `.git/info/exclude` 里），仓库里干干净净。
 
 🔴 **改这个文件之后必须跑那三条判据**（2026-11-07 用血换的教训）：
@@ -446,7 +446,7 @@ def _sanitize(snapshot: Path) -> None:
     #    ⚠️ **在这里集中列出**（2026-10-01 R2 起）：下次新加一个 crate
     #    又要写一份 gcc/dlltool 候选路径时，**只改这一行** —— 漏了的话
     #    终检会以「含 'CLion'」为由直接中止发布，等于白跑一趟。
-    for _rel in ("cvm/build.py", "core/build.py"):
+    for _rel in ("core/build.py",):
         p = snapshot / _rel
         if not p.exists():
             continue
