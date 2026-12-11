@@ -27,6 +27,10 @@ const 清单名: &str = "清单.json";
 
 struct 选项 {
     名字: String,
+    /// M286：**显示名**（开始菜单 / 「应用和功能」/ 任务栏读的那一个）。空 = 用 `名字`。
+    /// 为什么单列：`名字` 同时是安装目录与产物文件名，改成中文会让老用户
+    /// 升级时在新目录装第二份（M283 同款坑）。
+    显示名: String,
     版本: String,
     平台: String,
     入口: String,
@@ -155,6 +159,7 @@ fn 读选项(v: Option<&Val>) -> Result<选项, crate::JishiError> {
     };
     Ok(选项 {
         名字: 取文(&源, "名字")?,
+        显示名: 取文(&源, "显示名")?,
         版本: 取文(&源, "版本")?,
         平台: 取文(&源, "平台")?,
         入口: 取文(&源, "入口")?,
@@ -297,6 +302,10 @@ fn 清单成值(项们: &[一项], 选: &选项, 总: i128) -> Val {
         (Val::Str("平台".into()), Val::Str(选.平台.clone().into())),
         (Val::Str("入口".into()), Val::Str(选.入口.clone().into())),
     ];
+    // M286：有显示名才写 —— 老包的清单键序/字节完全不变（与 M222 `关联` 同口径）。
+    if !选.显示名.is_empty() {
+        键.push((Val::Str("显示名".into()), Val::Str(选.显示名.clone().into())));
+    }
     // M222：有关联才写 —— 老包（没有关联）的清单键序/字节完全不变。
     if !选.关联.is_empty() {
         let 列: Vec<Val> = 选
@@ -344,6 +353,10 @@ fn 清单文本(项们: &[一项], 选: &选项, 总: i128) -> String {
     L.push(format!("  \"版本\": \"{}\",", 转义(&选.版本)));
     L.push(format!("  \"平台\": \"{}\",", 转义(&选.平台)));
     L.push(format!("  \"入口\": \"{}\",", 转义(&选.入口)));
+    // M286：位置钉在 `入口` 之后（三个宿主逐字一致靠这个顺序）
+    if !选.显示名.is_empty() {
+        L.push(format!("  \"显示名\": \"{}\",", 转义(&选.显示名)));
+    }
     if !选.关联.is_empty() {
         let 项 = 选
             .关联
@@ -452,15 +465,23 @@ fn 清单成值从json(j: &crate::json::Json) -> Val {
                 .collect()
         })
         .unwrap_or_default();
-    crate::dict_new(vec![
+    let mut 重建 = vec![
         (Val::Str("名字".into()), Val::Str(取文("名字").into())),
         (Val::Str("版本".into()), Val::Str(取文("版本").into())),
         (Val::Str("平台".into()), Val::Str(取文("平台").into())),
         (Val::Str("入口".into()), Val::Str(取文("入口").into())),
+    ];
+    // M286：有才写（老清单没有这个键），位置与 `清单文本` 一致
+    let 显示名 = 取文("显示名");
+    if !显示名.is_empty() {
+        重建.push((Val::Str("显示名".into()), Val::Str(显示名.into())));
+    }
+    重建.extend([
         (Val::Str("文件数".into()), Val::Int(crate::jint::JInt::new(取数("文件数")))),
         (Val::Str("字节数".into()), Val::Int(crate::jint::JInt::new(取数("字节数")))),
         (Val::Str("文件们".into()), crate::list_new(文件们)),
-    ])
+    ]);
+    crate::dict_new(重建)
 }
 
 fn 校验结果(通过: bool, 问题们: Vec<String>, 清单: Val) -> Val {

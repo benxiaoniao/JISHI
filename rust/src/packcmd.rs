@@ -305,8 +305,8 @@ fn 拷树(从: &Path, 到: &Path) -> Result<(), String> {
 
 /// 打一个包（调语言层那份实现，`基础` = 源目录，来源 = 显式文件列表）。
 #[allow(clippy::too_many_arguments)]
-fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, 版本: &str,
-            入口: &str, 平台值: &str, 带运行时: bool,
+fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, 显示名: &str,
+            版本: &str, 入口: &str, 平台值: &str, 带运行时: bool,
             引擎: &str, 关联: &[(String, String)]) -> Result<String, JishiError> {
     let 列表 = crate::list_new(
         文件们.iter().map(|p| Val::Str(p.clone().into())).collect(),
@@ -318,6 +318,10 @@ fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, �
         (Val::Str("入口".into()), Val::Str(入口.to_string().into())),
         (Val::Str("基础".into()), Val::Str(源.to_string().into())),
     ];
+    // M286：显示名。空不写 —— 老包清单字节不变。
+    if !显示名.is_empty() {
+        对.push((Val::Str("显示名".into()), Val::Str(显示名.to_string().into())));
+    }
     // M222：文件关联（`--关联 .jishi` / `打包.json` 的「关联」）——
     // 声明写进清单，安装器照着写注册表 / Info.plist / .desktop。
     if !关联.is_empty() {
@@ -697,6 +701,9 @@ fn 编译iss(
         &子.display().to_string(),
         临时,
         名字,
+        // 这一层载荷只是 Inno 编出来的 setup.exe（壳才是给用户的那个包，
+        // 显示名在**外层**清单里）—— 与下面 `&[]` 不背关联同一个道理。
+        "",
         版本,
         "",
         平台("安装包"),
@@ -732,7 +739,7 @@ fn 找存根() -> String {
 }
 
 fn 用法() -> String {
-    "用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--版本 X] [--入口 X]\n\
+    "用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--显示名 X] [--版本 X] [--入口 X]\n\
      \x20               [--存根 路径] [--目标 便携,安装包,应用,压缩包]\n\
      \x20               [--安装器 自研|inno] [--保留iss] [--安静]\n"
         .to_string()
@@ -742,8 +749,9 @@ fn 用法() -> String {
 
 pub fn run_pack(argv: &[String]) -> ExitCode {
     let mut 目录 = ".".to_string();
-    let (mut 出, mut 名字, mut 版本, mut 入口, mut 存根, mut 目标们) =
-        (String::new(), String::new(), String::new(), String::new(), String::new(), String::new());
+    let (mut 出, mut 名字, mut 版本, mut 入口, mut 存根, mut 目标们, mut 显示名) =
+        (String::new(), String::new(), String::new(), String::new(), String::new(),
+         String::new(), String::new());
     let mut 安静 = false;
     // M177：自带运行时
     let mut 带运行时 = false;
@@ -765,6 +773,8 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
         match a {
             "--出" | "--out" => 出 = 取值(&mut i),
             "--名字" | "--name" => 名字 = 取值(&mut i),
+            // M286：显示名（开始菜单 /「应用和功能」/ 任务栏读的那个）。默认 = 名字。
+            "--显示名" | "--display-name" => 显示名 = 取值(&mut i),
             "--版本" | "--version" => 版本 = 取值(&mut i),
             "--入口" | "--entry" => 入口 = 取值(&mut i),
             "--存根" | "--stub" => 存根 = 取值(&mut i),
@@ -828,6 +838,9 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             let 取 = |k: &str| j.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
             if 名字.is_empty() {
                 名字 = 取("名字");
+            }
+            if 显示名.is_empty() {
+                显示名 = 取("显示名");
             }
             if 版本.is_empty() {
                 版本 = 取("版本");
@@ -976,14 +989,14 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
     let mut 成品: Vec<(String, String)> = Vec::new();
     let 结果 = (|| -> Result<(), String> {
         if 要哪些.iter().any(|t| t == "便携") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &版本, &入口, 平台("便携"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("便携"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 目标 = format!("{出}/{}", 文件名(&包));
             fs::copy(&包, &目标).map_err(|e| format!("复制便携包失败：{e}"))?;
             成品.push(("便携".to_string(), 目标));
         }
         if 要哪些.iter().any(|t| t == "安装包") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &版本, &入口, 平台("安装包"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("安装包"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 目标 = format!("{出}/{名字}-{版本}-windows-x64-setup.exe");
             let 原包字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
@@ -1016,7 +1029,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             }
         }
         if 要哪些.iter().any(|t| t == "应用") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &版本, &入口, 平台("应用"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("应用"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
             let 束 = 临时.join(format!("{名字}.app"));
@@ -1038,7 +1051,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             成品.push(("应用".to_string(), tar));
         }
         if 要哪些.iter().any(|t| t == "压缩包") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &版本, &入口, 平台("压缩包"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("压缩包"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
             let 顶层 = format!("{名字}-{版本}-linux-x64");

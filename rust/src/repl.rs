@@ -277,7 +277,7 @@ fn exec_source(walker: &mut crate::walk::Walker, source: &str) -> bool {
 }
 
 /// `jishi -i` / `jishi-rs -i`。
-/// 把控制台标题设成「基石 jishi vX.Y.Z」。
+/// 把控制台标题设成「基石 vX.Y.Z」。
 ///
 /// **M284**：Windows 上控制台标题默认是**命令行**（`jishi.exe …`），
 /// Windows Terminal 的标签页、任务栏悬浮提示都照抄它 —— 用户升完级会说
@@ -291,7 +291,9 @@ fn 设窗口标题() {
     extern "system" {
         fn SetConsoleTitleW(题目: *const u16) -> i32;
     }
-    let 文 = format!("基石 jishi {}", crate::langdata::LANG_VERSION);
+    // M286：任务栏 / 窗口标题读的是这个 —— 用户要看到「基石」，不是 `jishi`
+    // （命令名、目录名、产物名都还是 `jishi`，那是标识，不是显示名）。
+    let 文 = format!("基石 {}", crate::langdata::LANG_VERSION);
     let mut 宽: Vec<u16> = 文.encode_utf16().collect();
     宽.push(0);
     unsafe {

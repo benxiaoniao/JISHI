@@ -16,7 +16,7 @@
 |---|---|
 | `jishi` 敲不出来 | `加path` 按**入口所在目录**算（`bin/`），并在升级时把「原来 PATH 里有它」这件事接过来 |
 | 没有 logo | `build.rs` 用 windres 把 `assets/基石.ico` + VERSIONINFO 嵌进 exe；快捷方式图标指 `share/基石.ico` |
-| 名称不显示 | VERSIONINFO 的 `FileDescription` / `ProductName` = `基石 jishi`；REPL 把控制台标题也设成它 |
+| 名称不显示 | VERSIONINFO 的 `FileDescription` / `ProductName` = `基石`（M286 前是 `基石 jishi`）；REPL 把控制台标题也设成它 |
 
 ⚠️ **windres 打不开中文路径**（实测 `can't open icon file ... Invalid argument`）：
 先把图标复制成 OUT_DIR 里的 `logo.ico`，`.rc` 只写相对名、`current_dir(OUT_DIR)`。
@@ -135,7 +135,11 @@ def test_加PATH加的是入口所在目录(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_exe带图标与版本说明():
-    """exe 里要有 `基石 jishi` 的 VERSIONINFO —— 任务栏/属性里靠它显示名字。
+    """exe 里要有 `基石` 的 VERSIONINFO —— 任务栏/属性里靠它显示名字。
+
+    M286 起 `FileDescription` / `ProductName` 是**干净的「基石」**
+    （0.3.12 是「基石 jishi」）。这里把**以 NUL 结尾**的那一串找出来，
+    免得只匹配到「基石」两个字（图标路径里也有它）。
 
     ⚠️ 没有 windres 的构建会退化成「无图标」（build.rs 只警告），这里就会红 ——
     那正是我们要知道的（发版机 / CI 都得有 mingw）。
@@ -145,8 +149,8 @@ def test_exe带图标与版本说明():
     if not RUST_EXE.is_file():
         pytest.skip("没有 cargo 产物")
     数据 = RUST_EXE.read_bytes()
-    assert "基石 jishi".encode("utf-16-le") in 数据, (
-        "exe 里没有 VERSIONINFO（任务栏会显示 jishi 而不是「基石 jishi」）")
+    assert "基石".encode("utf-16-le") + b"\x00\x00" in 数据, (
+        "exe 里没有「基石」的 VERSIONINFO（任务栏会显示 jishi）")
     assert "jishi.exe".encode("utf-16-le") in 数据, "VERSIONINFO 里该有 OriginalFilename"
 
 

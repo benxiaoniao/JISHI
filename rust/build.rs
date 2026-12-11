@@ -203,8 +203,8 @@ fn 生成图标资源() {
          \x20 BEGIN\n\
          \x20   BLOCK \"080404b0\"\n\
          \x20   BEGIN\n\
-         \x20     VALUE \"FileDescription\", \"基石 jishi\"\n\
-         \x20     VALUE \"ProductName\", \"基石 jishi\"\n\
+         \x20     VALUE \"FileDescription\", \"基石\"\n\
+         \x20     VALUE \"ProductName\", \"基石\"\n\
          \x20     VALUE \"FileVersion\", \"{版本}\"\n\
          \x20     VALUE \"ProductVersion\", \"{版本}\"\n\
          \x20     VALUE \"OriginalFilename\", \"jishi.exe\"\n\

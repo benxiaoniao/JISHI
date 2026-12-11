@@ -554,6 +554,7 @@ def 打包命令(argv: list) -> int:
     目录 = "."
     出 = ""
     名字 = ""
+    显示名 = ""
     版本 = ""
     入口 = ""
     存根 = ""
@@ -570,6 +571,11 @@ def 打包命令(argv: list) -> int:
         elif a in ("--名字", "--name"):
             i += 1
             名字 = argv[i] if i < len(argv) else ""
+        elif a in ("--显示名", "--display-name"):
+            # M286：开始菜单 /「应用和功能」/ 任务栏读的名字（默认 = `名字`）。
+            # 与 `名字` 分开：后者是安装目录与产物文件名，不能变成中文。
+            i += 1
+            显示名 = argv[i] if i < len(argv) else ""
         elif a in ("--版本", "--version"):
             i += 1
             版本 = argv[i] if i < len(argv) else ""
@@ -593,7 +599,7 @@ def 打包命令(argv: list) -> int:
         elif a in ("--保留iss", "--keep-iss"):
             保留iss = True
         elif a in ("-h", "--help"):
-            print("用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--版本 X] "
+            print("用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--显示名 X] [--版本 X] "
                   "[--入口 X] [--存根 路径] [--目标 便携,安装包,应用,压缩包] "
                   "[--安装器 自研|inno] [--保留iss] [--安静]")
             print()
@@ -614,6 +620,7 @@ def 打包命令(argv: list) -> int:
 
     配置 = _读配置(源)
     名字 = 名字 or str(配置.get("名字") or "").strip() or os.path.basename(源)
+    显示名 = 显示名 or str(配置.get("显示名") or "").strip()
     版本 = 版本 or str(配置.get("版本") or "").strip() or "0.0.0"
     入口 = 入口 or str(配置.get("入口") or "").strip()
     出 = os.path.abspath(出 or os.path.join(源, "_出"))
@@ -694,6 +701,8 @@ def 打包命令(argv: list) -> int:
         def 打一个包(平台: str) -> str:
             选项 = {"名字": 名字, "版本": 版本, "平台": 平台,
                     "入口": 入口, "基础": 源}
+            if 显示名:
+                选项["显示名"] = 显示名
             return 打包模块.生成(文件们, 临时, 选项)
 
         if "便携" in 要哪些:

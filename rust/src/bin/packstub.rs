@@ -127,6 +127,9 @@ fn 找载荷(自身: &[u8]) -> Option<(usize, usize)> {
 
 struct 包 {
     名字: String,
+    /// M286：开始菜单 /「应用和功能」/ 任务栏读的**显示名**（清单里的 `显示名`）。
+    /// 空 = 退回 `名字`。老包没有这个键 ⇒ 行为与以前逐字相同。
+    显示名: String,
     版本: String,
     平台: String,
     入口: String,
@@ -192,8 +195,11 @@ fn 读包(载荷: &[u8]) -> Result<包, String> {
                 .collect()
         })
         .unwrap_or_default();
+    let 名字 = 取文(&j, "名字");
+    let 显示名字段 = 取文(&j, "显示名");
     Ok(包 {
-        名字: 取文(&j, "名字"),
+        显示名: if 显示名字段.is_empty() { 名字.clone() } else { 显示名字段 },
+        名字,
         版本: 取文(&j, "版本"),
         平台: 取文(&j, "平台"),
         入口: 取文(&j, "入口"),
@@ -1149,7 +1155,9 @@ fn 安装(
             卸载路径.display().to_string()
         };
         for (名, 值) in [
-            ("DisplayName", 包.名字.clone()),
+            // M286：这里读的是**显示名**（用户要在「应用和功能」看到「基石」，
+            // 而安装目录 / 注册表键名仍是 `名字`，不跟着变 —— 变了老用户升级会装第二份）
+            ("DisplayName", 包.显示名.clone()),
             ("DisplayVersion", 包.版本.clone()),
             ("InstallLocation", 目录文.clone()),
             ("DisplayIcon", 图标),
@@ -1239,7 +1247,20 @@ fn 安装(
     }
 
     // ---- 开始菜单 / 桌面 ----
-    let 快捷方式 = 快捷方式路径(&包.名字);
+    // M286：`.lnk` 的文件名与说明用**显示名**（「基石」），安装目录仍是 `名字`。
+    // 🔴 升级过来的机器上留着旧名字那份 `jishi.lnk`（0.3.x 建的）——
+    //    同名目录 = 同一个程序，直接收掉，否则开始菜单里一次出现两个。
+    if 包.显示名 != 包.名字 {
+        let 旧开始 = 快捷方式路径(&包.名字);
+        if 旧开始.is_file() {
+            let _ = fs::remove_file(&旧开始);
+        }
+        let 旧桌面 = 桌面快捷方式路径(&包.名字);
+        if 旧桌面.is_file() {
+            let _ = fs::remove_file(&旧桌面);
+        }
+    }
+    let 快捷方式 = 快捷方式路径(&包.显示名);
     let mut 快捷问题: Option<String> = None;
     let mut 桌面问题: Option<String> = None;
     if 跳过.is_none() && !包.名字.is_empty() {
@@ -1260,14 +1281,14 @@ fn 安装(
             &快捷方式.display().to_string(),
             &快捷目标,
             &目录文,
-            &format!("{} 命令", 包.名字),
+            &format!("{} 命令", 包.显示名),
             &快捷参数,
             &快捷图标,
         ) {
             快捷问题 = Some(e);
         }
         if 要桌面 {
-            let 桌面 = 桌面快捷方式路径(&包.名字);
+            let 桌面 = 桌面快捷方式路径(&包.显示名);
             if let Some(父) = 桌面.parent() {
                 let _ = fs::create_dir_all(父);
             }
@@ -1275,7 +1296,7 @@ fn 安装(
                 &桌面.display().to_string(),
                 &快捷目标,
                 &目录文,
-                &format!("{} 命令", 包.名字),
+                &format!("{} 命令", 包.显示名),
                 &快捷参数,
                 &快捷图标,
             ) {
@@ -1502,6 +1523,9 @@ fn 卸载(目标: &Path, 静默: bool) -> Result<(), String> {
         .map_err(|e| format!("读不到「{}」：{e}（这个目录不是打包装出来的？）", 清单路径.display()))?;
     let j = jishi_ffi::json::parse(&文本).map_err(|e| format!("清单解析失败：{e}"))?;
     let 名字 = 取文(&j, "名字");
+    // M286：快捷方式按**显示名**建；老清单没有这个键 ⇒ 退回名字（老装法）。
+    let 显示名字段 = 取文(&j, "显示名");
+    let 显示名 = if 显示名字段.is_empty() { 名字.clone() } else { 显示名字段 };
     let 路径们: Vec<String> = j
         .get("文件们")
         .and_then(|v| v.as_array())
@@ -1614,8 +1638,13 @@ fn 卸载(目标: &Path, 静默: bool) -> Result<(), String> {
         //    「文件删得干干净净，退出码却是 1」—— 用户看到报错会以为没卸掉。
         let _ = reg::删键(&键);
         // 快捷方式也要收走 —— 否则卸载完还留着点了没反应的图标。
-        let _ = fs::remove_file(快捷方式路径(&名字));
-        let _ = fs::remove_file(桌面快捷方式路径(&名字));
+        // M286：显示名那份 + 老名字那份（升级过来的机器上两份都可能有）。
+        let _ = fs::remove_file(快捷方式路径(&显示名));
+        let _ = fs::remove_file(桌面快捷方式路径(&显示名));
+        if 显示名 != 名字 {
+            let _ = fs::remove_file(快捷方式路径(&名字));
+            let _ = fs::remove_file(桌面快捷方式路径(&名字));
+        }
     }
     // **M284**：PATH 里加的是**入口所在目录**（`bin/`，M284 之前是安装目录根），
     // 升级过来的老机器上两种都可能有 ⇒ 两个都尝试去掉，别只清一个。
