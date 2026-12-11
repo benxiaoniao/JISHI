@@ -90,8 +90,10 @@ jobs:
       #    `tools/build_release.py::_build_installer`）—— 发版走的就是
       #    用户自己 `jishi 打包` 的那条路，两套安装器并存的状态到此结束。
 
-      - name: 构建 C 虚拟机
-        run: python cvm/build.py
+      # 📌 **M287：C VM 已退役**，这一步（`python cvm/build.py`）随之删除。
+      #    0.4 那一刻起 `cvm/` 目录就不存在了 —— 留着它 CI 每一轮都会在
+      #    「构建 C 虚拟机」这一步 55 秒内挂掉（M287 推送实测）。
+      #    mingw/gcc 那两步**留着**：`rust/build.rs` 用 windres 嵌图标与 VERSIONINFO。
 
       # 🔴 2026-10-09：同上 ——「全量测试」之前必须把 Rust 两份产物编出来，
       # 否则 74 个对拍/工具用例**静默跳过**（是 skip，不是 fail）。

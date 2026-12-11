@@ -80,8 +80,10 @@ jobs:
         shell: bash
         run: gcc --version | head -1
 
-      - name: 构建 C 虚拟机
-        run: python cvm/build.py
+      # 📌 **M287：C VM 已退役**，这一步（`python cvm/build.py`）随之删除。
+      #    0.4 那一刻起 `cvm/` 目录就不存在了 —— 留着它 CI 每一轮都会在
+      #    「构建 C 虚拟机」这一步 55 秒内挂掉（M287 推送实测）。
+      #    mingw/gcc 那两步**留着**：`rust/build.rs` 用 windres 嵌图标与 VERSIONINFO。
 
       # 🔴 2026-10-09：**测试前必须把 Rust 那两份产物编出来**，否则「全量测试」
       # 名不副实 —— 实测：没有 `rust/target/release/jishi-rs` 时，74 个
