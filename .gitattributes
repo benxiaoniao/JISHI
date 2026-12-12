@@ -35,3 +35,14 @@
 *.dylib binary
 *.zip  binary
 *.tar.gz binary
+
+# ---- GitHub 语言识别（Linguist）----
+# .jsh 是「基石」源码的后缀，但 Linguist 的 Java 条目里就包含 .jsh
+# （Java: .java / .jav / .jsh），于是 GitHub 把这些文件全算成了 Java。
+#
+# Linguist 尚未收录「基石」，而 linguist-language 只能映射到已收录的语言，
+# 没法凭空显示成自定义名称；因此这里先把这批文件从语言统计中排除，
+# 至少不再谎报成 Java。
+#
+# 将来 Linguist 收录「基石」（建议届时改用独占后缀 .jishi）后，删掉下面这行即可。
+*.jsh linguist-detectable=false
