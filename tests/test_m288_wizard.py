@@ -94,6 +94,10 @@ def _打安装包(tmp: Path, *, 名字: str = "m288demo", 显示名: str = "demo
     assert 码 == 0, 文[-800:]
     候 = sorted(出.glob("*setup.exe"))
     assert 候, f"没打出安装包：{文[-500:]}"
+    # 🔴 POSIX 上 `fs::write` 出来的文件**没有可执行位** —— 下面几条要**直接跑**它
+    #    （`--打印页面` 是给判据用的，纯 stdout，不开窗）。M198 在别处踩过同一条。
+    if os.name != "nt":
+        候[0].chmod(0o755)
     return 候[0]
 
 
@@ -236,6 +240,30 @@ def test_语言参数认不出来就报错(tmp_path):
     码, 文 = _跑([包, "--打印页面", "--语言", "fr"])
     assert 码 == 2, 文[-400:]
     assert "zh" in 文 and "en" in 文, 文[-400:]
+
+
+def test_写进脚本的路径是合法的_JS_字面量(tmp_path):
+    """页面脚本里的 `ALL_DIR` 必须是**合法的 JS 字符串字面量**。
+
+    🔴 这是 M288 收口时逮到的真 bug：`var ALL_DIR = "{{所有用户目录}}"` 把
+    Windows 路径**原样**塞进脚本 —— JS 会把 `\\U` `\\b` 之类当成转义：
+    `C:\\Users\\…` 静默变成 `C:Users…`（`\\b` 还会变成退格），
+    `C:\\x…` 直接 SyntaxError 让整段 `<script>` 不执行（窗口开着、按钮全死）。
+    判据做法：把那一行按 JSON 解析（JS 与 JSON 的字符串字面量在这几个转义上同构），
+    解析出来的值必须**逐字等于**安装器真会用的那个目录。
+    """
+    import json
+    import re
+
+    包 = _打安装包(tmp_path, 显示名="demo")
+    码, 文 = _跑([包, "--打印页面", "--语言", "zh"])
+    assert 码 == 0, 文[-400:]
+    m = re.search(r"var ALL_DIR = (\"(?:[^\"\\\\]|\\\\.)*\");", 文)
+    assert m, "页面里找不到 `var ALL_DIR = \"…\";` 这一行"
+    值 = json.loads(m.group(1))
+    基 = os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles", "")
+    if 基:
+        assert 值.lower().startswith(基.lower()), f"ALL_DIR 解析出来是 {值!r}，不是 Program Files 下"
 
 
 # ---------------------------------------------------------------------------

@@ -85,7 +85,10 @@ def _装(包: Path, 目录: Path, *额外, 系统: bool = False):
     在 fixture 里 `finally` 清干净。
     """
     环境 = None if 系统 else dict(os.environ, JISHI_SETUP_NO_SYSTEM="1")
-    return _跑([包, "--目标", 目录, *额外], 环境=环境)
+    # 🔴 **M288 起必须钉语言**：`--语言` 缺省 `auto`（跟系统界面语言），
+    #    CI 的 Windows runner 是英文 ⇒ 「输出里要有『允许降级』」这类断言
+    #    在英文机器上必红（实测）。判据不该依赖跑它的机器说什么语言。
+    return _跑([包, "--语言", "zh", "--目标", 目录, *额外], 环境=环境)
 
 
 def _写假清单(目录: Path, 版本: str, 文件们=()):

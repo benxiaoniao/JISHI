@@ -142,6 +142,11 @@ pub fn 问(概: &概况, 任务: Box<任务>) -> 结局 {
     let 任务 = Mutex::new(Some(任务));
     let 概2 = 概.clone();
     native_window::设外部处理器(Some(Box::new(move |正文: &str| -> bool {
+        // 排查用：`JISHI_SETUP_LOG_IPC=1` 时把每条 IPC 与脚本执行结果写进
+        // `安装.log`。「窗口开着、点了没反应」这种毛病，没有这行日志只能靠猜。
+        if std::env::var_os("JISHI_SETUP_LOG_IPC").is_some() {
+            jishi_ffi::installer::日志(&format!("IPC：{正文}"));
+        }
         let Ok(j) = jishi_ffi::json::parse(正文) else {
             return false;
         };
@@ -458,6 +463,12 @@ pub fn 页面(概: &概况) -> String {
             // 空 = 直接放在「开始菜单 → 所有程序」下面（老行为，不多套一层）
             ("默认菜单组", 转义网页(&概.菜单组)),
             ("所有用户目录", 转义网页(&所有用户目录)),
+            // 🔴 **写进 `<script>` 的路径必须按 JS 字面量转义**（M288 收口时逮到的真 bug）：
+            //    上面那个是给 HTML 用的；脚本里 `var ALL_DIR = "C:\Users\…"` 会被 JS
+            //    当成 `\U` 这种**非法转义**，整个 `<script>` 直接 SyntaxError ——
+            //    窗口照开、页面照显示，但**一个按钮都不work**（`ready` 也不发，
+            //    `JISHI_SETUP_AUTO` 更不会触发），看起来只是「卡住了」。
+            ("所有用户目录JS", 引号(&所有用户目录)),
             ("升级说明", 升级说明),
             ("许可区", 许可区),
             ("组件区", 组件区),
@@ -597,7 +608,7 @@ const 模板: &str = r#"<!DOCTYPE html>
   var HAS_LICENSE = {{许可默认}};
   var HAS_COMPONENTS = {{组件默认}};
   var DEFAULT_ALL = {{所有用户默认}};
-  var ALL_DIR = "{{所有用户目录}}";
+  var ALL_DIR = {{所有用户目录JS}};
 
   function send(o) {
     var s = JSON.stringify(o);

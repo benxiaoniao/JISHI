@@ -87,7 +87,11 @@ def _造安装包(tmp_path, 名字):
 def _存根(setup, *参数, cwd=None):
     import subprocess
 
-    r = subprocess.run([str(setup)] + list(参数), cwd=str(cwd) if cwd else None,
+    # 🔴 **M288 起必须钉语言**：`--语言` 缺省是 `auto`（跟系统界面语言），
+    #    CI 的 Windows runner 是英文 —— 不钉的话所有「输出里要有『完成』」
+    #    这类断言在英文机器上必红（实测）。判据不该依赖跑它的机器说什么语言。
+    r = subprocess.run([str(setup), "--语言", "zh"] + list(参数),
+                       cwd=str(cwd) if cwd else None,
                        capture_output=True, timeout=300, input=b"")
     return (r.stdout + r.stderr).decode("utf-8", "replace"), r.returncode
 
