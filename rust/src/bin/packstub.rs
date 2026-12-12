@@ -973,6 +973,10 @@ mod reg {
     pub fn 读数根(_: isize, _: &str, _: &str) -> Option<u32> {
         None
     }
+    /// 老名字（HKCU）——桌面目录那一处还在用它，两边都要有。
+    pub fn 读值(_: &str, _: &str) -> Option<String> {
+        None
+    }
     pub fn 安排重启后删除(_: &str) -> bool {
         false
     }
