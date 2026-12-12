@@ -1,4 +1,4 @@
-//! 自研安装向导（M200）：**不依赖 Inno** 的图形界面。
+//! 自研安装向导（M200 起；**M288 改成多页**）：**不依赖 Inno** 的图形界面。
 //!
 //! ## 为什么复用 `native_window` 而不是自己起 tao/wry
 //!
@@ -10,17 +10,31 @@
 //! 所以只借底层，界面和协议归安装器：`native_window::设外部处理器` 是唯一的洞
 //! （语言侧永远是 `None`，见那里的说明）。
 //!
-//! ## 这一版做了什么（M200 第二轮，按用户实测反馈补）
+//! ## M288：单页 → 多页
 //!
-//! * **进度条**：安装跑在后台线程，进度经 `后台执行脚本` 回主线程注入页面。
-//!   为什么一定要后台线程：装 3000 个文件要几秒，在主线程装 = 窗口白屏、
-//!   鼠标转圈、用户以为死了（Windows 超过 5 秒不响应就会变「未响应」）。
-//! * **桌面快捷方式**：勾了才建，卸载时按同一个路径删。
-//! * **装完不弹消息框**：页面自己说「装好了」，停 1.2 秒再关窗 —— 比
-//!   「窗口突然消失 + 弹一个框」连贯。
-//! * **可以自动化**（`JISHI_SETUP_AUTO=<目录>[|path][|desk]`）：判据要能跑完
-//!   整条 UI 路径。做法是页面**真的点一下**那个按钮（不是绕过 UI 直接调安装），
-//!   所以「按钮 → IPC → 安装」这整段也在判据覆盖里。
+//! 页序（`许可` 只在包里有协议文本时才出现）：
+//!
+//! ```text
+//! 欢迎 → [许可] → 组件与任务 → 安装位置 → 安装中 → 完成
+//! ```
+//!
+//! 🔴 **每页的默认值必须与静默安装一致**（判据盯着）：用户在界面上什么都不改、
+//!    直接点「安装」，装出来的结果要等于 `setup.exe /S` 装出来的结果。
+//!    这一条不是洁癖 —— 两套默认值意味着「同一台机器上，点鼠标装的和脚本装的
+//!    不一样」，出了问题谁也复现不了。
+//!
+//! ## 🔴 页面里的 JS 标识符一律 ASCII
+//!
+//! 以前叫 `window.__安装` / `收到` / `进度`。M288 加英文界面之后，
+//! 判据要断言「`--语言 en` 的页面里没有一个中文字符」—— 中文标识符会让那条
+//! 判据永远红（而且它测的本来是**用户看得见的字**）。顺手全改成 ASCII。
+//!
+//! ## 自动化（`JISHI_SETUP_AUTO`）
+//!
+//! `JISHI_SETUP_AUTO=<目录>[|path][|desk][|all][|组=名字][|不装=a,b][|lang=zh|en]`
+//!
+//! 判据要能跑完**整条 UI 路径**。做法是页面**真的点一下**那个按钮（不是绕过 UI
+//! 直接调安装），所以「按钮 → IPC → 安装」这整段也在判据覆盖里。
 //!
 //! ⚠️ **机器上没有 WebView2 时**（Win7 / 精简系统 / 被组策略禁掉）：
 //! `打开` 会失败，返回 `结局::开不了窗`，主程序弹一句「请用 /S 静默安装」。
@@ -28,11 +42,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::形态;
+use crate::语言;
+
 /// 用户的选择 + 装的结果 —— 页面与主线程之间就靠这一个槽。
 struct 槽 {
-    /// 用户点了「安装」时填进来（`None` = 还没点）。
     选择: Option<选择>,
-    /// 后台线程装完填进来。
     结果: Option<Result<(), String>>,
 }
 
@@ -45,43 +60,56 @@ static 共享: Mutex<槽> = Mutex::new(槽 {
 #[derive(Debug, Clone)]
 pub struct 选择 {
     pub 目录: PathBuf,
+    pub 档: 形态::档,
     pub 加PATH: bool,
     pub 要桌面: bool,
+    pub 要开始菜单: bool,
+    /// 勾掉的组件前缀（不落盘）
+    pub 跳过前缀: Vec<String>,
+    /// 开始菜单里套的文件夹名（空 = 直接放「所有程序」下）
+    pub 菜单组: String,
+}
+
+/// 打包好的「这个包/这台机器」的事实 —— 向导只读它，不去翻包。
+#[derive(Debug, Clone, Default)]
+pub struct 概况 {
+    /// 界面上显示的名字（清单里的 `显示名`）
+    pub 名字: String,
+    pub 版本: String,
+    pub 字节数: i64,
+    pub 默认目录: PathBuf,
+    /// 这台机器上已装的版本（`None` = 全新安装）
+    pub 已装: Option<String>,
+    /// 包里的许可协议全文（`None` = 不显示许可页）
+    pub 许可: Option<String>,
+    /// `(名字, 说明, 默认勾选, 前缀)` —— 空 = 不显示组件页
+    pub 组件: Vec<(String, String, bool, String)>,
+    pub 菜单组: String,
+    /// 这次默认装哪一档（升级时 = 原来那一档）
+    pub 档: 形态::档,
+    /// 另一档已装的目录（`Some` ⇒ 要在界面上说「两档不能并存」）
+    pub 另一档: Option<String>,
 }
 
 /// 向导的结局。
 pub enum 结局 {
-    /// 用户点了取消 / 直接关窗（没装）。
     取消,
-    /// 装好了。
     装好,
-    /// 装了，但失败了（页面已经给用户看过原因，调用方再弹一次兜底）。
     失败(String),
-    /// 窗口根本起不来（没有 WebView2 / 没有桌面）。
     开不了窗(String),
 }
 
-/// 后台线程要执行的那件事：`(目录, 加PATH, 要桌面, 进度回调) -> 结果`。
+/// 后台线程要执行的那件事：`(选择, 进度回调) -> 结果`。
 ///
 /// `'static`：它会被 `std::thread::spawn` 送到后台线程 —— 捕获住的东西必须是
 /// 自己拥有的（`Arc` 之类），不能是借用（借用活不过那个线程）。
-pub type 任务 = dyn Fn(&Path, bool, bool, &进度报) -> Result<(), String> + Send + 'static;
+pub type 任务 = dyn Fn(&选择, &进度报) -> Result<(), String> + Send + 'static;
 
 /// 进度回调：`(0..=1, 一句话)`。
 type 进度报<'a> = dyn Fn(f32, &str) + 'a;
 
 /// 开向导，**阻塞**到装完 / 用户取消。
-///
-/// 真正的安装不在这里写：调用方把 `任务` 传进来。界面与副作用分开，
-/// 以后换成命令行问答也不用动安装逻辑。
-pub fn 问(
-    名字: &str,
-    版本: &str,
-    字节数: i64,
-    默认目录: &Path,
-    已装版本: Option<&str>,
-    任务: Box<任务>,
-) -> 结局 {
+pub fn 问(概: &概况, 任务: Box<任务>) -> 结局 {
     use jishi_ffi::native_window;
 
     if let Ok(mut g) = 共享.lock() {
@@ -91,9 +119,8 @@ pub fn 问(
         };
     }
 
-    //: `JISHI_SETUP_AUTO=<目录>[|path][|desk]` —— 判据用（见模块文档）。
     let 自动 = std::env::var("JISHI_SETUP_AUTO").ok().filter(|s| !s.is_empty());
-    let 网页 = 页面(名字, 版本, 字节数, 默认目录, 已装版本);
+    let 网页 = 页面(概);
 
     // 🔴 **`with_html` 直接把页面喂给 WebView**，不走 `file://` 临时文件：
     //    2026-11-14 实测，`file://` 页面只要发一次 IPC，wry 就会在
@@ -101,7 +128,8 @@ pub fn 问(
     //    （`http::Error(InvalidUri(InvalidFormat))`）——**按钮一点就崩**，
     //    而窗口看起来完全正常（所以「截图能过」不等于「能用」）。
     //    代价：`document.URL` 是 `about:blank`（这个页面不依赖它）。
-    let 号 = match native_window::打开HTML(&format!("安装 {名字}"), 660.0, 560.0, &网页) {
+    let 标题 = format!("{} {}", 语言::取("安装"), 概.名字);
+    let 号 = match native_window::打开HTML(&标题, 720.0, 620.0, &网页) {
         Ok(v) => v,
         Err(e) => {
             jishi_ffi::installer::日志(&format!("开窗失败：{e}"));
@@ -112,18 +140,22 @@ pub fn 问(
     // 页面 → 宿主。**在主线程被调**（WebView2 的 IPC 回调就在 UI 线程），
     // 所以这里可以放心开系统对话框、执行脚本、请求关闭。
     let 任务 = Mutex::new(Some(任务));
+    let 概2 = 概.clone();
     native_window::设外部处理器(Some(Box::new(move |正文: &str| -> bool {
         let Ok(j) = jishi_ffi::json::parse(正文) else {
             return false;
         };
-        let 动作 = j.get("动作").and_then(|v| v.as_str()).unwrap_or("");
+        let 动作 = j.get("action").and_then(|v| v.as_str()).unwrap_or("");
         match 动作 {
             // 系统目录选择框。**必须在主线程调**（IPC 回调就在主线程）——
             // 后台线程开这种模态框在 Windows 上会挂住事件循环。
-            "选目录" => {
-                if let Some(d) = rfd::FileDialog::new().set_title("装到哪儿").pick_folder() {
+            "pick" => {
+                if let Some(d) = rfd::FileDialog::new()
+                    .set_title(&*语言::取("目录.装到哪儿"))
+                    .pick_folder()
+                {
                     let js = format!(
-                        "__安装.收到({{\"事件\":\"目录\",\"值\":{}}})",
+                        "window.__setup.recv({{\"event\":\"dir\",\"value\":{}}})",
                         引号(&d.display().to_string())
                     );
                     native_window::执行脚本(号, &js);
@@ -133,40 +165,79 @@ pub fn 问(
             // 页面每 250ms 问一次「你在了吗」。为什么用轮询而不是页面 onload 发一次：
             // 宿主是在 `打开()` **之后**才装上处理器的，页面可能已经加载完 ——
             // 那一次就丢了，而窗口是好的、按钮也能点，只有自动化那条路径永远不触发。
-            // 轮询 + 宿主回一句「在」= 不管谁先谁后都能接上，代价只是几次 IPC。
-            "就绪" => {
-                let _ = native_window::执行脚本(号, "__安装.在 = true;");
+            "ready" => {
+                let _ = native_window::执行脚本(号, "window.__setup.ready = true;");
                 if let Some(值) = &自动 {
                     // 页面自己填表 + **真的点一下**「安装」按钮：
                     // 走的是 onclick → IPC → 安装，和用户手点完全同一条路。
-                    let 片: Vec<&str> = 值.split('|').collect();
-                    let 目录 = 片.first().copied().unwrap_or("");
+                    let mut 目录 = String::new();
+                    let (mut path, mut desk, mut all) = (false, false, false);
+                    let (mut 组, mut 不装) = (String::new(), String::new());
+                    for (i, 片) in 值.split('|').enumerate() {
+                        if i == 0 {
+                            目录 = 片.to_string();
+                        } else if 片 == "path" {
+                            path = true;
+                        } else if 片 == "desk" {
+                            desk = true;
+                        } else if 片 == "all" {
+                            all = true;
+                        } else if let Some(v) = 片.strip_prefix("组=") {
+                            组 = v.to_string();
+                        } else if let Some(v) = 片.strip_prefix("不装=") {
+                            不装 = v.to_string();
+                        }
+                    }
                     let js = format!(
-                        "__安装.自动({{目录:{}, path:{}, desk:{}}});",
-                        引号(目录),
-                        片.iter().any(|x| *x == "path"),
-                        片.iter().any(|x| *x == "desk"),
+                        "window.__setup.auto({{dir:{}, path:{}, desk:{}, all:{}, group:{}, skip:{}}});",
+                        引号(&目录),
+                        path,
+                        desk,
+                        all,
+                        引号(&组),
+                        引号(&不装),
                     );
                     native_window::执行脚本(号, &js);
                 }
                 true
             }
-            "安装" => {
+            "install" => {
                 let 目录 = j
-                    .get("目录")
+                    .get("dir")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .trim()
                     .to_string();
-                let 加PATH = j.get("path").and_then(|v| v.as_bool()).unwrap_or(false);
-                let 要桌面 = j.get("桌面").and_then(|v| v.as_bool()).unwrap_or(false);
                 if 目录.is_empty() {
                     let _ = native_window::执行脚本(
                         号,
-                        "__安装.收到({\"事件\":\"错误\",\"值\":\"先选一个安装目录\"})",
+                        &format!(
+                            "window.__setup.recv({{\"event\":\"error\",\"value\":{}}})",
+                            引号(&语言::取("先选目录"))
+                        ),
                     );
                     return true;
                 }
+                let 档 = if j.get("all").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    形态::档::所有用户
+                } else {
+                    形态::档::每用户
+                };
+                let 跳过: Vec<String> = j
+                    .get("skip")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let 菜单组 = j
+                    .get("group")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
                 if let Ok(mut g) = 共享.lock() {
                     // 双击两下「安装」不该装两遍（页面也会 disable 按钮，
                     // 但两条 IPC 可能都在 disable 之前就发出去了）
@@ -175,8 +246,12 @@ pub fn 问(
                     }
                     g.选择 = Some(选择 {
                         目录: PathBuf::from(目录),
-                        加PATH,
-                        要桌面,
+                        档,
+                        加PATH: j.get("path").and_then(|v| v.as_bool()).unwrap_or(false),
+                        要桌面: j.get("desk").and_then(|v| v.as_bool()).unwrap_or(false),
+                        要开始菜单: j.get("menu").and_then(|v| v.as_bool()).unwrap_or(true),
+                        跳过前缀: 跳过,
+                        菜单组,
                     });
                 }
                 let 选 = {
@@ -187,13 +262,10 @@ pub fn 问(
                 let Some(任务) = 任务.lock().ok().and_then(|mut g| g.take()) else {
                     return true;
                 };
-                // ① 页面切到「安装中」
-                let _ = native_window::执行脚本(
-                    号,
-                    "__安装.开始();",
-                );
-                // ② 装 —— **后台线程**（见模块文档：主线程装 = 窗口未响应）
+                let _ = native_window::执行脚本(号, "window.__setup.start();");
+                // 装 —— **后台线程**（见模块文档：主线程装 = 窗口未响应）
                 let 号2 = 号;
+                let 概3 = 概2.clone();
                 std::thread::spawn(move || {
                     let 进度 = |x: f32, s: &str| {
                         // 记一行：界面是不是真在动，事后只能靠日志看
@@ -201,10 +273,10 @@ pub fn 问(
                         jishi_ffi::installer::日志(&format!("进度 {:3.0}% {s}", x * 100.0));
                         native_window::后台执行脚本(
                             号2,
-                            &format!("__安装.进度({x}, {});", 引号(s)),
+                            &format!("window.__setup.progress({x}, {});", 引号(s)),
                         );
                     };
-                    let r = 任务(&选.目录, 选.加PATH, 选.要桌面, &进度);
+                    let r = 任务(&选, &进度);
                     let 错 = match &r {
                         Ok(()) => None,
                         Err(e) => Some(e.clone()),
@@ -217,7 +289,11 @@ pub fn 问(
                             // 让「✓ 装好了」停一下再关窗 —— 立刻消失用户会以为崩了
                             let _ = native_window::后台执行脚本(
                                 号2,
-                                "__安装.成功(\"装好了。去开始菜单里找它就能打开。\");",
+                                &format!(
+                                    "window.__setup.ok({}, {});",
+                                    引号(&语言::取("装好了")),
+                                    引号(&format!("{} {}", 概3.名字, 概3.版本))
+                                ),
                             );
                             std::thread::sleep(std::time::Duration::from_millis(1200));
                             native_window::请求关闭(号2, false);
@@ -226,7 +302,7 @@ pub fn 问(
                             // 失败**不关窗**：用户得看见原因。按钮变成「关闭」。
                             let _ = native_window::后台执行脚本(
                                 号2,
-                                &format!("__安装.失败({});", 引号(&e)),
+                                &format!("window.__setup.fail({});", 引号(&e)),
                             );
                         }
                     }
@@ -234,7 +310,7 @@ pub fn 问(
                 true
             }
             // 「取消」与「关闭」是同一个动作：还没装 = 取消；装完失败 = 关窗。
-            "取消" | "关闭" => {
+            "cancel" | "close" => {
                 let _ = native_window::请求关闭(号, false);
                 true
             }
@@ -254,11 +330,10 @@ pub fn 问(
     };
     match (选过, 结果) {
         (false, _) => 结局::取消,
-        // 装完失败后用户又点了关窗：结果还在，别当成「取消」
         (true, Some(Ok(()))) => 结局::装好,
         (true, Some(Err(e))) => 结局::失败(e),
         // 选了但结果还没填上 —— 只可能是窗口在安装途中被强杀（任务管理器）
-        (true, None) => 结局::失败("安装窗口被关掉了，没装完。".to_string()),
+        (true, None) => 结局::失败(语言::取("错.窗口被杀").to_string()),
     }
 }
 
@@ -303,152 +378,371 @@ fn 转义网页(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn 页面(名字: &str, 版本: &str, 字节数: i64, 默认目录: &Path, 已装: Option<&str>) -> String {
-    let 升级说明 = match 已装 {
-        Some(旧) => format!(
-            r#"<div class="up">这台机器上装着 <b>{}</b>，这次会把它升到 <b>{}</b>。你放在安装目录里的文件不会被删。</div>"#,
-            转义网页(旧),
-            转义网页(版本)
+/// 页数（含条件页）—— 页脚的「第 N 步 / 共 M 步」用。
+pub fn 页数(概: &概况) -> usize {
+    let mut n = 5; // 欢迎 / 组件与任务 / 位置 / 安装中 / 完成
+    if 概.许可.is_some() {
+        n += 1;
+    }
+    n
+}
+
+pub fn 页面(概: &概况) -> String {
+    let 升级说明 = match &概.已装 {
+        Some(旧) => 语言::取("升级.说明")
+            .replace("{{旧}}", &转义网页(旧))
+            .replace("{{新}}", &转义网页(&概.版本)),
+        None => String::new(),
+    };
+    // 许可页：`<pre>` 里原样显示（换行是协议的一部分），**不做 Markdown**
+    let 许可区 = match &概.许可 {
+        Some(文) => format!(
+            r#"<div class="pane" data-pane="license">
+      <h2>{{{{页.许可}}}}</h2>
+      <p class="sub">{{{{许可.说明}}}}</p>
+      <pre class="license">{}</pre>
+      <div class="row"><label><input type="radio" name="lic" id="lic-ok" value="ok"> {{{{许可.接受}}}}</label></div>
+      <div class="row"><label><input type="radio" name="lic" id="lic-no" value="no" checked> {{{{许可.不接受}}}}</label></div>
+      <div class="hint">{{{{许可.必须接受}}}}</div>
+    </div>"#,
+            转义网页(文)
         ),
         None => String::new(),
     };
-    模板
-        .replace("{名字}", &转义网页(名字))
-        .replace("{版本}", &转义网页(版本))
-        .replace("{大小}", &人类大小(字节数))
-        .replace("{默认目录}", &转义网页(&默认目录.display().to_string()))
-        .replace("{升级说明}", &升级说明)
+    let 组件区 = if 概.组件.is_empty() {
+        String::new()
+    } else {
+        let mut 行 = String::new();
+        for (i, (名, 说明, 默认, 前缀)) in 概.组件.iter().enumerate() {
+            行.push_str(&format!(
+                r#"<div class="row"><label><input type="checkbox" class="comp" data-i="{}" data-pre="{}" {}> {}<span class="hint2">{}</span></label></div>"#,
+                i,
+                转义网页(前缀),
+                if *默认 { "checked" } else { "" },
+                转义网页(名),
+                转义网页(说明)
+            ));
+        }
+        format!(
+            r#"<div class="grp">{{{{组件.组}}}}</div>
+      <div class="hint">{{{{组件.说明}}}}</div>
+      {行}"#
+        )
+    };
+    let 互斥提示 = match &概.另一档 {
+        Some(目录) => format!(
+            r#"<div class="warn">{}</div>"#,
+            语言::取("档.已装另一个")
+                .replace("{{名字}}", &转义网页(&概.名字))
+                .replace("{{旧}}", &转义网页(目录))
+        ),
+        None => String::new(),
+    };
+    let 所有用户目录 = 形态::默认目录(&概.名字, 形态::档::所有用户)
+        .display()
+        .to_string();
+    let 步 = |n: usize| {
+        语言::取("第几步")
+            .to_string()
+            .replace("{0}", &n.to_string())
+            .replace("{1}", &页数(概).to_string())
+    };
+    // 欢迎页的步号固定是 1；其余页的步号在 JS 里算（页序随「有没有许可」变）
+    语言::填(
+        模板,
+        &[
+            ("名字", 转义网页(&概.名字)),
+            ("版本", 转义网页(&概.版本)),
+            ("大小", 人类大小(概.字节数)),
+            ("默认目录", 转义网页(&概.默认目录.display().to_string())),
+            // 空 = 直接放在「开始菜单 → 所有程序」下面（老行为，不多套一层）
+            ("默认菜单组", 转义网页(&概.菜单组)),
+            ("所有用户目录", 转义网页(&所有用户目录)),
+            ("升级说明", 升级说明),
+            ("许可区", 许可区),
+            ("组件区", 组件区),
+            ("互斥提示", 互斥提示),
+            ("步", 步(1)),
+            ("页数", 页数(概).to_string()),
+            (
+                "许可默认",
+                if 概.许可.is_some() { "true" } else { "false" }.to_string(),
+            ),
+            (
+                "组件默认",
+                if 概.组件.is_empty() { "false" } else { "true" }.to_string(),
+            ),
+            (
+                "所有用户默认",
+                if 概.档 == 形态::档::所有用户 {
+                    "true"
+                } else {
+                    "false"
+                }
+                .to_string(),
+            ),
+            ("语言", 语言::现在().代码().to_string()),
+        ],
+    )
 }
 
 const 模板: &str = r#"<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>安装</title>
+<html lang="{{语言}}"><head><meta charset="utf-8"><title>{{安装}}</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
   body { margin:0; height:100vh; display:flex; flex-direction:column;
          font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;
          background:#f5f6f8; color:#1a1a1a; font-size:14px; }
-  header { padding:22px 28px 18px; background:#fff; border-bottom:1px solid #e5e7ea; }
-  h1 { margin:0 0 6px; font-size:20px; font-weight:600; }
-  .sub { color:#6b7280; font-size:13px; }
-  main { flex:1; padding:20px 28px; overflow:auto; }
+  header { padding:20px 28px 14px; background:#fff; border-bottom:1px solid #e5e7ea; }
+  h1 { margin:0 0 4px; font-size:19px; font-weight:600; }
+  h2 { margin:0 0 8px; font-size:16px; font-weight:600; }
+  .sub { color:#6b7280; font-size:13px; margin:0; }
+  main { flex:1; padding:18px 28px; overflow:auto; }
+  .pane { display:none; }
+  .pane.on { display:block; }
   .card { background:#fff; border:1px solid #e5e7ea; border-radius:10px; padding:16px 18px; }
   .up { margin-top:8px; padding:8px 10px; background:#fff7ed; border:1px solid #fed7aa;
         border-radius:6px; color:#9a3412; font-size:13px; }
-  .row { display:flex; gap:10px; align-items:center; margin-top:12px; }
-  input[type=text] { flex:1; padding:9px 11px; border:1px solid #d1d5db; border-radius:6px;
+  .warn { margin:10px 0; padding:9px 11px; background:#fef2f2; border:1px solid #fecaca;
+          border-radius:6px; color:#b91c1c; font-size:13px; }
+  .row { display:flex; gap:10px; align-items:center; margin-top:10px; }
+  input[type=text] { flex:1; padding:8px 10px; border:1px solid #d1d5db; border-radius:6px;
                      font-size:13px; font-family:inherit; }
-  button { padding:9px 18px; border-radius:6px; border:1px solid #d1d5db; background:#fff;
+  button { padding:8px 16px; border-radius:6px; border:1px solid #d1d5db; background:#fff;
            font-size:13px; font-family:inherit; cursor:pointer; }
   button:hover { background:#f9fafb; }
   button.primary { background:#c0392b; border-color:#c0392b; color:#fff; }
   button.primary:hover { background:#a93226; }
-  button:disabled { opacity:.55; cursor:default; }
-  footer { padding:14px 28px; background:#fff; border-top:1px solid #e5e7ea;
-           display:flex; justify-content:flex-end; gap:10px; }
+  button:disabled { opacity:.5; cursor:default; }
+  footer { padding:12px 28px; background:#fff; border-top:1px solid #e5e7ea;
+           display:flex; justify-content:space-between; gap:10px; align-items:center; }
+  .steps { color:#9ca3af; font-size:12px; }
+  footer .right { display:flex; gap:10px; }
   label { display:flex; gap:8px; align-items:center; cursor:pointer; }
+  .grp { font-weight:600; margin-top:16px; }
   .hint { color:#9ca3af; font-size:12px; margin-top:8px; }
+  .hint2 { color:#9ca3af; font-size:12px; margin-left:6px; }
   .err { color:#b91c1c; font-size:13px; margin-top:10px; min-height:18px; white-space:pre-wrap; }
-  /* 进度：只有点过「安装」才显示 */
-  #进度区 { display:none; margin-top:18px; }
-  .bar { height:8px; background:#e5e7eb; border-radius:99px; overflow:hidden; }
-  #bar { height:100%; width:0%; background:#c0392b; border-radius:99px;
+  pre.license { max-height:240px; overflow:auto; background:#fafafa; border:1px solid #e5e7ea;
+                border-radius:6px; padding:10px 12px; font-size:12px; line-height:1.5;
+                white-space:pre-wrap; word-break:break-word; margin:0; }
+  #bar { height:8px; width:0%; background:#c0392b; border-radius:99px;
          transition:width .18s ease-out; }
-  #阶段 { margin-top:8px; color:#6b7280; font-size:12px; }
+  .barwrap { height:8px; background:#e5e7eb; border-radius:99px; overflow:hidden; margin-top:14px; }
   .ok { color:#15803d; font-weight:600; }
+  .scope { border:1px solid #e5e7ea; border-radius:8px; padding:12px 14px; background:#fff; }
 </style></head><body>
 <header>
-  <h1>安装 {名字}</h1>
-  <div class="sub">版本 {版本} · 约 {大小}</div>
-  {升级说明}
+  <h1>{{安装}} {{名字}} {{版本}}</h1>
+  <p class="sub">{{大小}}</p>
+  {{升级说明}}
 </header>
 <main>
   <div class="card">
-    <div id="表单">
-      <div style="font-weight:600">装到哪儿</div>
-      <div class="row">
-        <input id="dir" type="text" value="{默认目录}" spellcheck="false">
-        <button id="browse">浏览…</button>
-      </div>
-      <div class="hint">装在当前用户下，不需要管理员权限；不想要了就在「设置 → 应用」里卸。</div>
-      <div style="font-weight:600; margin-top:18px">顺带做这些</div>
-      <div class="row"><label><input id="desk" type="checkbox" checked> 在桌面放一个快捷方式</label></div>
-      <div class="row"><label><input id="path" type="checkbox"> 加进 PATH（新开的终端里能直接敲程序名）</label></div>
+    {{互斥提示}}
+    <div class="pane on" data-pane="welcome">
+      <h2>{{页.欢迎}}</h2>
+      <p class="sub">{{欢迎.副标题}}</p>
+      <div class="hint">{{欢迎.提示}}</div>
     </div>
-    <div id="进度区">
-      <div style="font-weight:600" id="进度标题">正在安装…</div>
-      <div class="bar"><div id="bar"></div></div>
-      <div id="阶段">准备中…</div>
+    {{许可区}}
+    <div class="pane" data-pane="components">
+      <h2>{{页.组件}}</h2>
+      {{组件区}}
+      <div class="grp">{{任务.组}}</div>
+      <div class="row"><label><input type="checkbox" id="menu" checked> {{任务.开始菜单}}</label></div>
+      <div class="row"><label><input type="checkbox" id="desk"> {{任务.桌面}}</label></div>
+      <div class="row"><label><input type="checkbox" id="path"> {{任务.PATH}}</label></div>
+    </div>
+    <div class="pane" data-pane="place">
+      <h2>{{页.目录}}</h2>
+      <div class="grp">{{档.说明}}</div>
+      <div class="row"><label><input type="radio" name="scope" id="scope-user" value="user"> {{档.每用户}}</label></div>
+      <div class="row"><label><input type="radio" name="scope" id="scope-all" value="all"> {{档.所有用户}}</label></div>
+      <div class="hint" id="scope-hint">{{目录.免管理员}}</div>
+      <div class="grp">{{目录.装到哪儿}}</div>
+      <div class="row">
+        <input id="dir" type="text" value="{{默认目录}}" spellcheck="false">
+        <button id="browse">{{浏览}}</button>
+      </div>
+      <div class="grp">{{目录.开始菜单夹}}</div>
+      <div class="row"><input id="group" type="text" value="{{默认菜单组}}" spellcheck="false"></div>
+      <div class="hint">{{目录.开始菜单夹提示}}</div>
+    </div>
+    <div class="pane" data-pane="progress">
+      <h2 id="ptitle">{{安装中.标题}}</h2>
+      <div class="barwrap"><div id="bar"></div></div>
+      <div id="phase" class="hint">{{准备中}}</div>
+      <div class="hint">{{安装中.不要关}}</div>
+    </div>
+    <div class="pane" data-pane="done">
+      <h2 class="ok" id="doneTitle">{{页.完成}}</h2>
+      <p class="sub">{{完成.副标题}}</p>
+      <div class="hint">{{完成.去哪儿}}</div>
     </div>
     <div class="err" id="err"></div>
   </div>
 </main>
 <footer>
-  <button id="cancel">取消</button>
-  <button id="go" class="primary">安装</button>
+  <div class="steps" id="steps">{{步}}</div>
+  <div class="right">
+    <button id="back">{{上一步}}</button>
+    <button id="cancel">{{取消}}</button>
+    <button id="next" class="primary">{{下一步}}</button>
+  </div>
 </footer>
 <script>
   var $ = function (id) { return document.getElementById(id); };
-  function 发(o) {
+  var HAS_LICENSE = {{许可默认}};
+  var HAS_COMPONENTS = {{组件默认}};
+  var DEFAULT_ALL = {{所有用户默认}};
+  var ALL_DIR = "{{所有用户目录}}";
+
+  function send(o) {
     var s = JSON.stringify(o);
     if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(s);
   }
-  window.__安装 = {
-    在: false,
-    收到: function (t) {
+
+  // Page order: welcome -> [license] -> components -> place -> progress -> done
+  var ORDER = ["welcome"];
+  if (HAS_LICENSE) ORDER.push("license");
+  ORDER.push("components", "place", "progress", "done");
+  var at = 0;
+
+  function total() { return ORDER.length; }
+  function cur() { return ORDER[at]; }
+
+  function render() {
+    var panes = document.querySelectorAll(".pane");
+    for (var i = 0; i < panes.length; i++) {
+      panes[i].className = panes[i].getAttribute("data-pane") === cur() ? "pane on" : "pane";
+    }
+    $("steps").textContent = (at + 1) + " / " + total();
+    $("back").style.display = (at === 0 || cur() === "progress" || cur() === "done") ? "none" : "";
+    $("cancel").style.display = (cur() === "progress" || cur() === "done") ? "none" : "";
+    var next = $("next");
+    next.style.display = (cur() === "progress") ? "none" : "";
+    if (cur() === "done") { next.textContent = "{{关闭}}"; }
+    else if (at === total() - 2 && cur() === "place") { next.textContent = "{{安装}}"; }
+    else { next.textContent = "{{下一步}}"; }
+    $("err").textContent = "";
+  }
+
+  function scopeHint() {
+    if ($("scope-all").checked) {
+      $("dir").value = ALL_DIR;
+      $("scope-hint").textContent = "{{目录.要管理员}}".replace("{0}", ALL_DIR);
+    } else {
+      $("scope-hint").textContent = "{{目录.免管理员}}";
+    }
+  }
+
+  function collect() {
+    var skip = [];
+    var boxes = document.querySelectorAll("input.comp");
+    for (var i = 0; i < boxes.length; i++) {
+      if (!boxes[i].checked) skip.push(boxes[i].getAttribute("data-pre"));
+    }
+    return {
+      dir: $("dir").value.trim(),
+      all: $("scope-all").checked,
+      group: $("group").value.trim(),
+      menu: $("menu").checked,
+      desk: $("desk").checked,
+      path: $("path").checked,
+      skip: skip
+    };
+  }
+
+  window.__setup = {
+    ready: false,
+    recv: function (t) {
       var d; try { d = typeof t === "string" ? JSON.parse(t) : t; } catch (e) { return; }
-      if (d.事件 === "目录") $("dir").value = d.值;
-      if (d.事件 === "错误") $("err").textContent = d.值;
+      if (d.event === "dir") $("dir").value = d.value;
+      if (d.event === "error") $("err").textContent = d.value;
     },
-    自动: function (o) {
-      $("dir").value = o.目录 || $("dir").value;
+    auto: function (o) {
+      if (o.dir) $("dir").value = o.dir;
+      if (o.all) { $("scope-all").checked = true; $("scope-user").checked = false; }
+      if (o.group) $("group").value = o.group;
       $("path").checked = !!o.path;
       $("desk").checked = !!o.desk;
-      $("go").click();
+      if (o.skip) {
+            var want = String(o.skip).split(",");
+        var boxes = document.querySelectorAll("input.comp");
+        for (var i = 0; i < boxes.length; i++) {
+          var pre = boxes[i].getAttribute("data-pre");
+          for (var k = 0; k < want.length; k++) {
+            if (want[k] && pre === want[k]) boxes[i].checked = false;
+          }
+        }
+      }
+      scopeHint();
+      // Click through to "Install" for real (not by bypassing the UI)
+      while (cur() !== "place") {
+        if (cur() === "license") {
+          $("lic-ok").checked = true;
+          $("lic-no").checked = false;
+        }
+        at++; render();
+      }
+      $("next").click();
     },
-    开始: function () {
-      $("表单").style.display = "none";
-      $("进度区").style.display = "block";
-      $("cancel").style.display = "none";
-      $("go").disabled = true;
-      $("go").textContent = "正在安装…";
+    start: function () {
+      at = ORDER.indexOf("progress"); render();
       $("err").textContent = "";
     },
-    进度: function (x, s) {
+    progress: function (x, s) {
       $("bar").style.width = Math.max(2, Math.min(100, x * 100)).toFixed(1) + "%";
-      $("阶段").textContent = s;
+      $("phase").textContent = s;
     },
-    成功: function (消息) {
+    ok: function (msg, ver) {
+      at = ORDER.indexOf("done"); render();
       $("bar").style.width = "100%";
-      $("进度标题").className = "ok";
-      $("进度标题").textContent = "✓ " + 消息;
-      $("阶段").textContent = "";
+      $("doneTitle").textContent = "✓ " + msg;
+      $("phase").textContent = "";
     },
-    失败: function (e) {
-      $("进度标题").textContent = "没装上";
-      $("阶段").textContent = "";
+    fail: function (e) {
+      $("ptitle").textContent = "{{没装上}}";
+      $("phase").textContent = "";
       $("err").textContent = e;
-      var c = $("cancel");
-      c.style.display = "";
-      c.textContent = "关闭";
-      c.onclick = function () { 发({动作: "关闭"}); };
+      $("cancel").style.display = "";
+      $("cancel").textContent = "{{关闭}}";
+      $("cancel").onclick = function () { send({action: "close"}); };
     }
   };
-  $("browse").onclick = function () { 发({动作: "选目录"}); };
-  $("cancel").onclick = function () { 发({动作: "取消"}); };
-  $("go").onclick = function () {
-    var dir = $("dir").value.trim();
-    if (!dir) { $("err").textContent = "先选一个安装目录"; return; }
-    $("go").disabled = true;
-    $("go").textContent = "正在安装…";
-    发({动作: "安装", 目录: dir,
-        path: $("path").checked, 桌面: $("desk").checked});
+
+  $("browse").onclick = function () { send({action: "pick"}); };
+  $("scope-user").onchange = scopeHint;
+  $("scope-all").onchange = scopeHint;
+  $("cancel").onclick = function () { send({action: "cancel"}); };
+  $("back").onclick = function () { if (at > 0) { at--; render(); } };
+  $("next").onclick = function () {
+    if (cur() === "done") { send({action: "close"}); return; }
+    if (cur() === "license" && !$("lic-ok").checked) {
+      $("err").textContent = "{{许可.必须接受}}";
+      return;
+    }
+    if (cur() !== "place") { at++; render(); return; }
+    var c = collect();
+    if (!c.dir) { $("err").textContent = "{{先选目录}}"; return; }
+    $("next").disabled = true;
+    $("next").textContent = "{{正在安装}}";
+    send({action: "install", dir: c.dir, all: c.all, group: c.group,
+           menu: c.menu, desk: c.desk, path: c.path, skip: c.skip});
   };
-  // 「你在了吗」轮询：宿主是在开窗**之后**才装上处理器的，一次性的 onload
-  // 可能早于那一刻（那一次就丢了，只有自动化路径会永远不触发）。
-  (function 握手() {
-    if (window.__安装.在) return;
-    发({动作: "就绪"});
-    setTimeout(握手, 250);
+
+  if (DEFAULT_ALL) { $("scope-all").checked = true; $("scope-user").checked = false; }
+  scopeHint();
+  render();
+
+  // Handshake: the host installs its handler only *after* opening the window,
+  // so a one-shot onload may fire too early (that message would be lost and only
+  // the automation path would never trigger).
+  (function handshake() {
+    if (window.__setup.ready) return;
+    send({action: "ready"});
+    setTimeout(handshake, 250);
   })();
 </script></body></html>"#;

@@ -303,9 +303,54 @@ fn 拷树(从: &Path, 到: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// M288：清单里那三个「向导键」（许可 / 组件 / 开始菜单组）+ 显示名。
+///
+/// 打包成一个小结构而不是再摊成四个参数 —— `打一个包` 的参数已经 11 个了，
+/// 再摊四个之后调用点会变成「第 5 个空字符串是什么」的猜谜。
+#[derive(Default, Clone)]
+struct 向导参 {
+    显示名: String,
+    许可: String,
+    /// 命令行简写：`名[=前缀][@默认]`，逗号分隔（见 `解析组件简写`）
+    组件: String,
+    /// `打包.json` 里的完整形态：`(名字, 说明, 默认, 前缀)` —— 它比简写多一个
+    /// 「说明」（界面上那一行小字），所以单独存一份，**有它就盖掉简写**。
+    组件表: Vec<(String, String, bool, String)>,
+    开始菜单组: String,
+}
+
+/// `--组件 文档=docs,示例=examples@否` → `[{名字, 前缀, 默认}]`。
+///
+/// 口径与 Python `_解析组件` 一致：不写前缀就用**名字本身**（`--组件 docs`
+/// 意思是「`docs/` 这个目录可选」）—— 中文名推不出目录名，只能这么定。
+fn 解析组件简写(文: &str) -> Vec<(String, String, bool)> {
+    let mut 出 = Vec::new();
+    for 段 in 文.split(',') {
+        let mut 段 = 段.trim();
+        if 段.is_empty() {
+            continue;
+        }
+        let mut 默认 = true;
+        if let Some((前, 后)) = 段.split_once('@') {
+            段 = 前.trim();
+            let 后 = 后.trim().to_lowercase();
+            默认 = matches!(后.as_str(), "真" | "yes" | "true" | "1" | "是");
+        }
+        let (名, 前) = match 段.split_once('=') {
+            Some((a, b)) => (a.trim(), b.trim()),
+            None => (段, 段),
+        };
+        if 名.is_empty() {
+            continue;
+        }
+        出.push((名.to_string(), 前.to_string(), 默认));
+    }
+    出
+}
+
 /// 打一个包（调语言层那份实现，`基础` = 源目录，来源 = 显式文件列表）。
 #[allow(clippy::too_many_arguments)]
-fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, 显示名: &str,
+fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, 向导: &向导参,
             版本: &str, 入口: &str, 平台值: &str, 带运行时: bool,
             引擎: &str, 关联: &[(String, String)]) -> Result<String, JishiError> {
     let 列表 = crate::list_new(
@@ -319,8 +364,45 @@ fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, �
         (Val::Str("基础".into()), Val::Str(源.to_string().into())),
     ];
     // M286：显示名。空不写 —— 老包清单字节不变。
-    if !显示名.is_empty() {
-        对.push((Val::Str("显示名".into()), Val::Str(显示名.to_string().into())));
+    if !向导.显示名.is_empty() {
+        对.push((Val::Str("显示名".into()), Val::Str(向导.显示名.clone().into())));
+    }
+    // M288：许可 / 组件 / 开始菜单组 —— 同样「空不写」。
+    if !向导.许可.is_empty() {
+        对.push((Val::Str("许可".into()), Val::Str(向导.许可.clone().into())));
+    }
+    if !向导.组件表.is_empty() {
+        let 列: Vec<Val> = 向导
+            .组件表
+            .iter()
+            .map(|(名, 说明, 默认, 前)| {
+                crate::dict_new(vec![
+                    (Val::Str("名字".into()), Val::Str(名.as_str().into())),
+                    (Val::Str("说明".into()), Val::Str(说明.as_str().into())),
+                    (Val::Str("默认".into()), Val::Bool(*默认)),
+                    (Val::Str("前缀".into()), Val::Str(前.as_str().into())),
+                ])
+            })
+            .collect();
+        对.push((Val::Str("组件".into()), crate::list_new(列)));
+    } else if !向导.组件.is_empty() {
+        let 列: Vec<Val> = 解析组件简写(&向导.组件)
+            .into_iter()
+            .map(|(名, 前, 默认)| {
+                crate::dict_new(vec![
+                    (Val::Str("名字".into()), Val::Str(名.into())),
+                    (Val::Str("前缀".into()), Val::Str(前.into())),
+                    (Val::Str("默认".into()), Val::Bool(默认)),
+                ])
+            })
+            .collect();
+        对.push((Val::Str("组件".into()), crate::list_new(列)));
+    }
+    if !向导.开始菜单组.is_empty() {
+        对.push((
+            Val::Str("开始菜单组".into()),
+            Val::Str(向导.开始菜单组.clone().into()),
+        ));
     }
     // M222：文件关联（`--关联 .jishi` / `打包.json` 的「关联」）——
     // 声明写进清单，安装器照着写注册表 / Info.plist / .desktop。
@@ -702,8 +784,8 @@ fn 编译iss(
         临时,
         名字,
         // 这一层载荷只是 Inno 编出来的 setup.exe（壳才是给用户的那个包，
-        // 显示名在**外层**清单里）—— 与下面 `&[]` 不背关联同一个道理。
-        "",
+        // 显示名与三个向导键都在**外层**清单里）—— 与下面 `&[]` 不背关联同一个道理。
+        &向导参::default(),
         版本,
         "",
         平台("安装包"),
@@ -740,6 +822,7 @@ fn 找存根() -> String {
 
 fn 用法() -> String {
     "用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--显示名 X] [--版本 X] [--入口 X]\n\
+     \x20    [--许可 路径] [--组件 名=前缀[@默认]] [--开始菜单组 名]\n\
      \x20               [--存根 路径] [--目标 便携,安装包,应用,压缩包]\n\
      \x20               [--安装器 自研|inno] [--保留iss] [--安静]\n"
         .to_string()
@@ -749,9 +832,10 @@ fn 用法() -> String {
 
 pub fn run_pack(argv: &[String]) -> ExitCode {
     let mut 目录 = ".".to_string();
-    let (mut 出, mut 名字, mut 版本, mut 入口, mut 存根, mut 目标们, mut 显示名) =
+    let (mut 出, mut 名字, mut 版本, mut 入口, mut 存根, mut 目标们) =
         (String::new(), String::new(), String::new(), String::new(), String::new(),
-         String::new(), String::new());
+         String::new());
+    let mut 向导 = 向导参::default();
     let mut 安静 = false;
     // M177：自带运行时
     let mut 带运行时 = false;
@@ -774,7 +858,11 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             "--出" | "--out" => 出 = 取值(&mut i),
             "--名字" | "--name" => 名字 = 取值(&mut i),
             // M286：显示名（开始菜单 /「应用和功能」/ 任务栏读的那个）。默认 = 名字。
-            "--显示名" | "--display-name" => 显示名 = 取值(&mut i),
+            "--显示名" | "--display-name" => 向导.显示名 = 取值(&mut i),
+            // M288：向导用的三个键
+            "--许可" | "--license" => 向导.许可 = 取值(&mut i),
+            "--组件" | "--components" => 向导.组件 = 取值(&mut i),
+            "--开始菜单组" | "--start-menu" => 向导.开始菜单组 = 取值(&mut i),
             "--版本" | "--version" => 版本 = 取值(&mut i),
             "--入口" | "--entry" => 入口 = 取值(&mut i),
             "--存根" | "--stub" => 存根 = 取值(&mut i),
@@ -839,8 +927,43 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             if 名字.is_empty() {
                 名字 = 取("名字");
             }
-            if 显示名.is_empty() {
-                显示名 = 取("显示名");
+            if 向导.显示名.is_empty() {
+                向导.显示名 = 取("显示名");
+            }
+            if 向导.许可.is_empty() {
+                向导.许可 = 取("许可");
+            }
+            if 向导.开始菜单组.is_empty() {
+                向导.开始菜单组 = 取("开始菜单组");
+            }
+            if 向导.组件表.is_empty() {
+                // `打包.json` 的「组件」是**字典列表**（带「说明」）；这里读成
+                // 统一形状，`打一个包` 直接用它（缺失的字段按默认补）。
+                if let Some(列) = j.get("组件").and_then(|v| v.as_array()) {
+                    向导.组件表 = 列
+                        .iter()
+                        .filter_map(|x| {
+                            let 名 = x.get("名字").and_then(|v| v.as_str())?.trim().to_string();
+                            if 名.is_empty() {
+                                return None;
+                            }
+                            let 前 = x
+                                .get("前缀")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(&名)
+                                .trim()
+                                .replace('\\', "/")
+                                .trim_matches('/')
+                                .to_string();
+                            Some((
+                                名,
+                                x.get("说明").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                x.get("默认").and_then(|v| v.as_bool()).unwrap_or(true),
+                                前,
+                            ))
+                        })
+                        .collect();
+                }
             }
             if 版本.is_empty() {
                 版本 = 取("版本");
@@ -989,14 +1112,14 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
     let mut 成品: Vec<(String, String)> = Vec::new();
     let 结果 = (|| -> Result<(), String> {
         if 要哪些.iter().any(|t| t == "便携") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("便携"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("便携"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 目标 = format!("{出}/{}", 文件名(&包));
             fs::copy(&包, &目标).map_err(|e| format!("复制便携包失败：{e}"))?;
             成品.push(("便携".to_string(), 目标));
         }
         if 要哪些.iter().any(|t| t == "安装包") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("安装包"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("安装包"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 目标 = format!("{出}/{名字}-{版本}-windows-x64-setup.exe");
             let 原包字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
@@ -1029,7 +1152,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             }
         }
         if 要哪些.iter().any(|t| t == "应用") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("应用"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("应用"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
             let 束 = 临时.join(format!("{名字}.app"));
@@ -1051,7 +1174,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             成品.push(("应用".to_string(), tar));
         }
         if 要哪些.iter().any(|t| t == "压缩包") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &显示名, &版本, &入口, 平台("压缩包"), 带运行时, &引擎, &关联)
+            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("压缩包"), 带运行时, &引擎, &关联)
                 .map_err(|e| e.message)?;
             let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
             let 顶层 = format!("{名字}-{版本}-linux-x64");

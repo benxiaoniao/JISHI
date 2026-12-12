@@ -96,6 +96,31 @@ def _收集(源: str, 排除) -> list:
     return 出
 
 
+def _解析组件(文: str) -> list:
+    """命令行简写 → `[{名字, 前缀, 默认}]`。
+
+    `名[=前缀][@默认]`，逗号分隔；`默认` 写 `真/假` 或 `yes/no`。
+    不写前缀 ⇒ 用与名字同名的目录（`文档` → `docs`？不行，中文名推不出目录名）。
+    ⇒ **不写前缀就用名字本身**：`--组件 docs` 表示「`docs/` 这个目录可选」，
+    名字与目录名同一个词，这是唯一不猜的写法。
+    """
+    出 = []
+    for 段 in (文 or "").split(","):
+        段 = 段.strip()
+        if not 段:
+            continue
+        默认 = True
+        if "@" in 段:
+            段, 后 = 段.split("@", 1)
+            默认 = 后.strip().lower() in ("真", "yes", "true", "1", "是")
+        名, 前 = (段.split("=", 1) + [段])[:2] if "=" in 段 else (段, 段)
+        名, 前 = 名.strip(), 前.strip()
+        if not 名:
+            continue
+        出.append({"名字": 名, "前缀": 前 or 名, "默认": 默认})
+    return 出
+
+
 def _读配置(源: str) -> dict:
     路径 = os.path.join(源, "打包.json")
     if not os.path.isfile(路径):
@@ -555,6 +580,9 @@ def 打包命令(argv: list) -> int:
     出 = ""
     名字 = ""
     显示名 = ""
+    许可 = ""
+    组件 = ""
+    开始菜单组 = ""
     版本 = ""
     入口 = ""
     存根 = ""
@@ -576,6 +604,18 @@ def 打包命令(argv: list) -> int:
             # 与 `名字` 分开：后者是安装目录与产物文件名，不能变成中文。
             i += 1
             显示名 = argv[i] if i < len(argv) else ""
+        elif a in ("--许可", "--license"):
+            # M288：包内那份协议文本的路径。给了才在向导里多一页「许可协议」。
+            i += 1
+            许可 = argv[i] if i < len(argv) else ""
+        elif a in ("--组件", "--components"):
+            # M288：`名[=前缀][@默认]`，逗号分隔。不写前缀 = 与名字同名的目录。
+            # 例：`--组件 文档=docs,示例=examples@否`
+            i += 1
+            组件 = argv[i] if i < len(argv) else ""
+        elif a in ("--开始菜单组", "--start-menu"):
+            i += 1
+            开始菜单组 = argv[i] if i < len(argv) else ""
         elif a in ("--版本", "--version"):
             i += 1
             版本 = argv[i] if i < len(argv) else ""
@@ -601,6 +641,7 @@ def 打包命令(argv: list) -> int:
         elif a in ("-h", "--help"):
             print("用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--显示名 X] [--版本 X] "
                   "[--入口 X] [--存根 路径] [--目标 便携,安装包,应用,压缩包] "
+                  "[--许可 路径] [--组件 名=前缀[@默认]] [--开始菜单组 名] "
                   "[--安装器 自研|inno] [--保留iss] [--安静]")
             print()
             # 前半段模块说明（到「## 三条规矩」为止）——那段正是「四类产物是什么」
@@ -621,6 +662,10 @@ def 打包命令(argv: list) -> int:
     配置 = _读配置(源)
     名字 = 名字 or str(配置.get("名字") or "").strip() or os.path.basename(源)
     显示名 = 显示名 or str(配置.get("显示名") or "").strip()
+    许可 = 许可 or str(配置.get("许可") or "").strip()
+    开始菜单组 = 开始菜单组 or str(配置.get("开始菜单组") or "").strip()
+    # 组件：命令行优先；命令行是「逗号分隔的简写」，配置里是完整字典列表。
+    组件表 = _解析组件(组件) if 组件 else 配置.get("组件") or []
     版本 = 版本 or str(配置.get("版本") or "").strip() or "0.0.0"
     入口 = 入口 or str(配置.get("入口") or "").strip()
     出 = os.path.abspath(出 or os.path.join(源, "_出"))
@@ -703,6 +748,12 @@ def 打包命令(argv: list) -> int:
                     "入口": 入口, "基础": 源}
             if 显示名:
                 选项["显示名"] = 显示名
+            if 许可:
+                选项["许可"] = 许可
+            if 组件表:
+                选项["组件"] = 组件表
+            if 开始菜单组:
+                选项["开始菜单组"] = 开始菜单组
             return 打包模块.生成(文件们, 临时, 选项)
 
         if "便携" in 要哪些:

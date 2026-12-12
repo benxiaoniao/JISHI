@@ -42,6 +42,62 @@ struct 选项 {
     引擎: String,
     /// M222：文件关联 `[(扩展名, 说明)]`。空 = 不声明（老包字节不变）。
     关联: Vec<(String, String)>,
+    /// M288：包内那份许可协议文本的路径（空 = 向导不显示许可页）。
+    许可: String,
+    /// M288：可选组件（勾掉哪个，那个前缀下的文件就不落盘）。
+    组件: Vec<组件项>,
+    /// M288：开始菜单里建的文件夹名（空 = 直接放在「所有程序」下）。
+    开始菜单组: String,
+}
+
+/// M288：一个可选组件。
+///
+/// 口径与 Python `_取组件` 逐字一致：`前缀` 必须是**非空的路径前缀**
+/// （`docs/` 这种，末尾补一个 `/`）—— 空前缀等于「勾掉它就把整个程序装没」，
+/// 只能报错，不能照做。
+#[derive(Clone, Debug, Default)]
+struct 组件项 {
+    名字: String,
+    说明: String,
+    默认: bool,
+    前缀: String,
+}
+
+fn 取组件(源: &Option<Val>) -> Result<Vec<组件项>, crate::JishiError> {
+    let Some(d) = 源 else { return Ok(Vec::new()) };
+    let Some(v) = 取(d, "组件")? else { return Ok(Vec::new()) };
+    let Val::List(列) = v else {
+        return Err(err(
+            "值错误",
+            "「组件」要传列表，例如 [{\"名字\": \"文档\", \"前缀\": \"docs/\"}]".to_string(),
+        ));
+    };
+    let mut 出 = Vec::new();
+    for (i, 每) in 列.borrow().iter().enumerate() {
+        let Val::Dict(_) = 每 else {
+            return Err(err("值错误", format!("「组件」第 {} 项要是字典", i + 1)));
+        };
+        let 单 = Some(每.clone());
+        let 名 = 取文(&单, "名字")?.trim().to_string();
+        let mut 前 = 取文(&单, "前缀")?.trim().replace('\\', "/");
+        前 = 前.trim_matches('/').to_string();
+        if 名.is_empty() {
+            return Err(err("值错误", format!("「组件」第 {} 项没有「名字」", i + 1)));
+        }
+        if 前.is_empty() {
+            return Err(err(
+                "值错误",
+                format!("组件「{名}」没有「前缀」—— 勾掉它会把整个程序装没，不能这么建"),
+            ));
+        }
+        出.push(组件项 {
+            名字: 名,
+            说明: 取文(&单, "说明")?.trim().to_string(),
+            默认: 取布(每, "默认", true)?,
+            前缀: format!("{前}/"),
+        });
+    }
+    Ok(出)
 }
 
 /// M222：`关联` → `[(扩展名, 说明)]`。口径与 Python `_取关联` 逐字一致：
@@ -171,6 +227,10 @@ fn 读选项(v: Option<&Val>) -> Result<选项, crate::JishiError> {
         },
         引擎: 取文(&源, "引擎")?,
         关联: 取关联(&源)?,
+        // M288：向导用的三个键
+        许可: 取文(&源, "许可")?.replace('\\', "/"),
+        组件: 取组件(&源)?,
+        开始菜单组: 取文(&源, "开始菜单组")?,
     })
 }
 
@@ -306,6 +366,28 @@ fn 清单成值(项们: &[一项], 选: &选项, 总: i128) -> Val {
     if !选.显示名.is_empty() {
         键.push((Val::Str("显示名".into()), Val::Str(选.显示名.clone().into())));
     }
+    // M288：向导用的三个键，同样「有才写」。位置与 `清单文本` 一致。
+    if !选.许可.is_empty() {
+        键.push((Val::Str("许可".into()), Val::Str(选.许可.clone().into())));
+    }
+    if !选.组件.is_empty() {
+        let 列: Vec<Val> = 选
+            .组件
+            .iter()
+            .map(|x| {
+                crate::dict_new(vec![
+                    (Val::Str("名字".into()), Val::Str(x.名字.as_str().into())),
+                    (Val::Str("说明".into()), Val::Str(x.说明.as_str().into())),
+                    (Val::Str("默认".into()), Val::Bool(x.默认)),
+                    (Val::Str("前缀".into()), Val::Str(x.前缀.as_str().into())),
+                ])
+            })
+            .collect();
+        键.push((Val::Str("组件".into()), crate::list_new(列)));
+    }
+    if !选.开始菜单组.is_empty() {
+        键.push((Val::Str("开始菜单组".into()), Val::Str(选.开始菜单组.clone().into())));
+    }
     // M222：有关联才写 —— 老包（没有关联）的清单键序/字节完全不变。
     if !选.关联.is_empty() {
         let 列: Vec<Val> = 选
@@ -356,6 +438,30 @@ fn 清单文本(项们: &[一项], 选: &选项, 总: i128) -> String {
     // M286：位置钉在 `入口` 之后（三个宿主逐字一致靠这个顺序）
     if !选.显示名.is_empty() {
         L.push(format!("  \"显示名\": \"{}\",", 转义(&选.显示名)));
+    }
+    // M288：三个向导键，位置钉在 `显示名` 之后、`关联` 之前
+    if !选.许可.is_empty() {
+        L.push(format!("  \"许可\": \"{}\",", 转义(&选.许可)));
+    }
+    if !选.组件.is_empty() {
+        let 项 = 选
+            .组件
+            .iter()
+            .map(|x| {
+                format!(
+                    "{{\"名字\": \"{}\", \"说明\": \"{}\", \"默认\": {}, \"前缀\": \"{}\"}}",
+                    转义(&x.名字),
+                    转义(&x.说明),
+                    if x.默认 { "true" } else { "false" },
+                    转义(&x.前缀)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        L.push(format!("  \"组件\": [{项}],"));
+    }
+    if !选.开始菜单组.is_empty() {
+        L.push(format!("  \"开始菜单组\": \"{}\",", 转义(&选.开始菜单组)));
     }
     if !选.关联.is_empty() {
         let 项 = 选
@@ -475,6 +581,41 @@ fn 清单成值从json(j: &crate::json::Json) -> Val {
     let 显示名 = 取文("显示名");
     if !显示名.is_empty() {
         重建.push((Val::Str("显示名".into()), Val::Str(显示名.into())));
+    }
+    // M288：三个向导键，位置与 `清单文本` 一致
+    let 许可 = 取文("许可");
+    if !许可.is_empty() {
+        重建.push((Val::Str("许可".into()), Val::Str(许可.into())));
+    }
+    if let Some(arr) = j.get("组件").and_then(|v| v.as_array()) {
+        let 列: Vec<Val> = arr
+            .iter()
+            .map(|x| {
+                crate::dict_new(vec![
+                    (
+                        Val::Str("名字".into()),
+                        Val::Str(x.get("名字").and_then(|v| v.as_str()).unwrap_or("").into()),
+                    ),
+                    (
+                        Val::Str("说明".into()),
+                        Val::Str(x.get("说明").and_then(|v| v.as_str()).unwrap_or("").into()),
+                    ),
+                    (
+                        Val::Str("默认".into()),
+                        Val::Bool(x.get("默认").and_then(|v| v.as_bool()).unwrap_or(true)),
+                    ),
+                    (
+                        Val::Str("前缀".into()),
+                        Val::Str(x.get("前缀").and_then(|v| v.as_str()).unwrap_or("").into()),
+                    ),
+                ])
+            })
+            .collect();
+        重建.push((Val::Str("组件".into()), crate::list_new(列)));
+    }
+    let 菜单组 = 取文("开始菜单组");
+    if !菜单组.is_empty() {
+        重建.push((Val::Str("开始菜单组".into()), Val::Str(菜单组.into())));
     }
     重建.extend([
         (Val::Str("文件数".into()), Val::Int(crate::jint::JInt::new(取数("文件数")))),
