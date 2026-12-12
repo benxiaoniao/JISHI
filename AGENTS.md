@@ -125,7 +125,7 @@
    （Node 退役前 / C VM 退役前）—— 那是历史记录，不改写。
    📌 「Rust `Walker`」是判据基准里的树遍历实现，用户不跑，
    它的能力缺口（如 `包.加载`）如实登记、不冒充一致。
-3. **测试命令**：`python -m pytest tests/`（当前 **4901 项**：并行节 4823 + 串行节 78；
+3. **测试命令**：`python -m pytest tests/`（当前 **4900 项**：并行节 4822 + 串行节 78；
    其中 137 条语料用例已搬到 `tools/自测.jsh`，CI 上跑 —— 见 M138）。
    ✅ **并行**（2026-10-04 实测）：配方两条都要跑：
    ```bash
@@ -502,9 +502,10 @@
 - **CI 的 Windows 上装 gcc**：不要用 `choco install mingw`（路径不稳定）；
   用 `msys2/setup-msys2@v2`（`msystem: MINGW64` + `install: mingw-w64-x86_64-gcc`
   + `path-type: inherit`）。GitHub runner 预装 MSYS2 但不在 PATH、且不含 gcc 包。
-- **Windows 安装程序**：由 Inno Setup 编译（`tools/installer.iss`）；
-  ISCC 查找覆盖 Program Files / %LOCALAPPDATA%\Programs（`/CURRENTUSER` 装法），
-  优先用较新版本（7 优于 6）。
+- **Windows 安装程序**：由**自研安装器**产（`jishi 打包` 默认这一条路，壳是
+  `jishi-pack-stub`）。🔴 **M290 起第三方编译器那条路已拆**：`--安装器 inno`
+  明确报错（退出码 2），不再有「可选的另一套」。别把它加回来 —— 两套并存时
+  只有一套被测过（M272 → M290 的教训）。
 - **Windows 上打印中文**：CI/Cmd 的 Python stdout 默认非 UTF-8，会
   `UnicodeEncodeError`；脚本入口 `sys.stdout.reconfigure(encoding="utf-8")`，
   workflow 另设 `PYTHONUTF8=1`。同理 `strftime` 传含中文的格式串在 Windows
@@ -1138,7 +1139,7 @@ python tools/probe_builtins.py --fast   # 只跑三执行器（快）
 # 一键全检
 python tools/ci.py
 
-# 打发行包（PyInstaller；Windows 上会自动调 Inno Setup 出 setup.exe）
+# 打发行包（Windows 上顺手用自研安装器出 setup.exe）
 python tools/build_release.py
 
 # 发布到 GitHub —— 代码的发布通道（2026-09-20 起 Gitee 已弃用）

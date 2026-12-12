@@ -9,8 +9,8 @@
     python tools/drill_install.py                  # 0.3.1 → 0.3.2（缺省）
     python tools/drill_install.py 0.3.2 0.3.2      # 同版本覆盖装
 
-⚠️ 只支持 Windows（要 Inno 的 `/VERYSILENT`）。macOS / Linux 走 tar.gz + install.sh，
-那条路只有 M172 的判据覆盖，**没有真机装过** —— 如实记在路线图里。
+⚠️ 只支持 Windows（安装包是 Windows 的自解压存根）。macOS / Linux 走 tar.gz +
+install.sh，那条路只有 M172 的判据覆盖，**没有真机装过** —— 如实记在路线图里。
 """
 import os
 import shutil
@@ -53,39 +53,26 @@ def 跑(命令, timeout=120, cwd=None):
 
 
 def 装(setup, 目录):
-    """Inno 的静默安装。`/DIR` 指定目录，`/NORESTART` 防它自作主张重启。"""
-    return 跑([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-               "/SP-", f"/DIR={目录}"], timeout=300)
+    """静默装到指定目录（自研安装器的写法）。
+
+    📌 M290 起正式发版与用户包都是自研安装器（`--目标` + `--静默`）。老 Inno 包
+       也能走这条 —— 壳会把 `--目标` 翻成 `/DIR=`、自动补 `/VERYSILENT`。
+    """
+    return 跑([setup, "--目标", 目录, "--静默", "--语言", "zh"], timeout=300)
 
 
 def 卸(目录):
-    for 名 in ("unins000.exe", "uninstall.exe"):
-        p = Path(目录) / 名
-        if p.is_file():
-            return 跑([p, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=300)
+    """先走自研卸载器；目录里只有 `unins000.exe` 时按老 Inno 安装处理（兼容读）。"""
+    p = Path(目录) / "uninstall.exe"
+    if p.is_file():
+        return 跑([p, "--卸载", "--静默"], timeout=300)
+    for q in sorted(Path(目录).glob("unins*.exe")):
+        return 跑([q, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=300)
     return (1, "找不到卸载器")
 
 
-def 校验载荷(包):
-    """这个安装包的载荷是 **Inno 向导**还是**散文件**（M198 起两种都可能）。
-
-    📌 别去产物里搜 "Inno Setup"：Inno 的 exe 在载荷 zip 里是**压缩**过的，
-       搜字符串搜不到。壳自己会说（`--查看`）。
-    """
-    _, 出 = 跑([包, "--查看"], timeout=120)
-    return "Inno Setup 向导安装器" in 出
-
-
-def 卸用户包(装, 向导):
-    """用户包（`jishi 打包` 出的）的卸载。
-
-    · 向导版：卸载器是 Inno 写的 `unins000.exe`，开关 `/VERYSILENT`；
-    · 存根版：我们写的 `uninstall.exe`，开关 `--卸载 --静默`。
-    """
-    if 向导:
-        for p in sorted(Path(装).glob("unins*.exe")):
-            return 跑([p, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=300)
-        return (1, "找不到 unins000.exe")
+def 卸用户包(装):
+    """用户包（`jishi 打包` 出的）的卸载 —— M290 起只有自研安装器这一条路。"""
     return 跑([Path(装) / "uninstall.exe", "--卸载", "--静默"], timeout=300)
 
 
@@ -96,8 +83,8 @@ def 开始菜单():
 def 找快捷方式(名字):
     """`Programs` 底下任何一层里的 `<名字>.lnk`。
 
-    📌 Inno 给每个程序建一个文件夹（`Programs\\<组名>\\<名字>.lnk`），
-       存根版直接摆在 `Programs\\<名字>.lnk` —— 两种都要认。
+    📌 自研安装器会套一层开始菜单文件夹（M288 起可改），也可以直接摆在
+       `Programs` 下 —— 所以按 rglob 找，不写死层级。
     """
     候 = sorted(开始菜单().rglob(f"{名字}.lnk")) if 开始菜单().is_dir() else []
     return 候[0] if 候 else None
@@ -240,12 +227,12 @@ def main():
         记("用户包里有 运行时.json", (用户装 / "运行时.json").is_file())
 
         # 快捷方式：目标必须是**引擎**、程序文件当**参数**（M177 的核心）
-        # M198：向导版的快捷方式在 `Programs\<组名>\` 里，所以用 rglob 找
+        # 快捷方式可能套一层开始菜单文件夹（M288），所以用 rglob 找
         快捷 = 找快捷方式("演练程序")
         记("开始菜单里有快捷方式", 快捷 is not None, str(快捷 or "（没找到）"))
         解析 = ""
         if 快捷 is not None:
-            # `.lnk` 用存根读（M198 起向导版没有 uninstall.exe 了）
+            # `.lnk` 用存根读（它是唯一会解析 .lnk 的那个程序）
             存根 = 装目录 / "bin" / "jishi-pack-stub.exe"
             if not 存根.is_file():
                 存根 = ROOT / "rust" / "target" / "release" / "jishi-pack-stub.exe"
@@ -274,7 +261,7 @@ def main():
               文3.strip().splitlines()[-1][:80] if 文3.strip() else "无输出")
 
         # 卸干净（顺带验「卸载会删掉开始菜单里那条」）
-        _, 卸出 = 卸用户包(用户装, 校验载荷(用户安装))
+        _, 卸出 = 卸用户包(用户装)
         time.sleep(1)
         记("用户包能卸掉（bin/ 没了）", not (用户装 / "bin").exists(), 卸出[-160:])
 

@@ -45,9 +45,8 @@ sys.path.insert(0, str(ROOT))
 def _找快捷方式(名字: str) -> Path | None:
     """在开始菜单里找那个 `.lnk`。
 
-    📌 M198 起用户包装的是 **Inno 向导**，快捷方式会在 `Programs\\<组名>\\<名字>.lnk`
-       里（Inno 的惯例是给每个程序一个文件夹）；存根版则直接摆在 `Programs` 下。
-       两种都得认 —— CI 上没有 Inno，本机有。
+    📌 自研安装器会套一层开始菜单文件夹（M288 起可改），也可以直接摆在
+       `Programs` 下 —— 所以按 `rglob` 找，不写死层级。
     """
     if not 开始菜单.is_dir():
         return None
@@ -65,11 +64,6 @@ def _解快捷方式(lnk: Path) -> str:
                        capture_output=True, timeout=120)
     return (r.stdout + r.stderr).decode("utf-8", "replace")
 
-
-def _载荷是向导(包: Path) -> bool:
-    """这个安装包的载荷是 Inno 向导，还是散文件（存根版）—— 壳自己会说。"""
-    r = subprocess.run([str(包), "--查看"], capture_output=True, timeout=120)
-    return "Inno Setup 向导安装器" in (r.stdout + r.stderr).decode("utf-8", "replace")
 
 from oracle.jishi.stdlib import 打包                            # noqa: E402
 
@@ -379,16 +373,10 @@ def test_装到别的目录_双击快捷方式能开窗(tmp_path):
     # ⚠️ 卸载走 `--卸载`（不是 `--目标`）：`uninstall.exe` 是**没有载荷的存根**，
     #    它靠安装时写进注册表的「安装位置」找到自己 —— 传 --目标 会得到
     #    「这个程序里没有安装内容」。这是 M177 写判据时踩的。
-    向导 = _载荷是向导(setup)
+    #     M290 起只有自研安装器这一条路（Inno 已拆掉），这里不再分支。
     with open(tmp_path / "un.log", "w", encoding="utf-8") as f:
-        if 向导:
-            # M198：向导版的卸载器是 Inno 写的（unins000.exe），开关是 `/VERYSILENT`
-            卸 = next(装目录.glob("unins*.exe"))
-            subprocess.run([str(卸), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-                           stdout=f, stderr=subprocess.STDOUT, timeout=180)
-        else:
-            subprocess.run([str(装目录 / "uninstall.exe"), "--卸载", "--静默"],
-                           stdout=f, stderr=subprocess.STDOUT, timeout=180)
+        subprocess.run([str(装目录 / "uninstall.exe"), "--卸载", "--静默"],
+                       stdout=f, stderr=subprocess.STDOUT, timeout=180)
     assert not (装目录 / "bin").exists(), (
         "卸载后 bin/ 还在：\n"
         + (tmp_path / "un.log").read_text(encoding="utf-8", errors="replace")[:400])
@@ -443,7 +431,7 @@ def test_发行包必须带自解压存根():
     于是**装了基石的普通用户**跑 `jishi 打包 我的程序 --自带运行时`，会得到一句
     「出 Windows 安装包要 `jishi-pack-stub`，没找到」。
 
-    ⚠️ 为什么判据只能盯**构建脚本**：发行包不在 CI 上构建（要 Inno Setup + 真机），
+    ⚠️ 为什么判据只能盯**构建脚本**：发行包不在 CI 上构建（要 Windows 真机 + GUI），
     所以这里查的是「构建脚本有没有把那个文件拷进去」。端到端那一半由
     `tools/drill_install.py` 第 4 段覆盖（它跑的正是**真装完的发行版**）。
     """

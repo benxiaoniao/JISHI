@@ -242,22 +242,16 @@ def test_logo_png_present():
 def test_installer_references_icon():
     """安装程序要真的引用图标（不然图标白做）。
 
-    ⚠️ **M272 起换了个验法**：旧的 `tools/installer.iss`（Inno 的整份脚本）
-    已经删了 —— 正式发版改用 `jishi 打包` 的自研安装器。现在图标走**两条路**：
+    ⚠️ M272 起正式发版改用 `jishi 打包` 的自研安装器（M290 把第三方编译器那条
+    可选路径也拆了）。图标只有**一条路**：`build_release.py` 把 `assets/基石.ico`
+    写进 `打包.json` 的 `图标` 键，`packcmd` 读它、`packstub` 把它嵌进 exe。
 
-    · 自研安装器：`build_release.py` 把 `assets/基石.ico` 写进 `打包.json` 的
-      `图标` 键（`packcmd` 读它）；
-    · Inno（`--安装器 inno` 这个可选路径）：`packcmd` 把图标填进
-      `tools/installer_user.iss` 的占位符。
-
-    所以这条判据改成验**这两条路的接线**，而不是验某一份 .iss 的文本。
+    📌 这里验的是**接线**（配置里有没有那条键），不是「文件里有没有这几个字」——
+    真跑由 `test_自研安装器真的能出_setup` 覆盖。
     """
     发布 = (ROOT / "tools" / "build_release.py").read_text(encoding="utf-8")
     assert '"图标"' in 发布, "自研安装器的配置里没写图标"
     assert "ICON_WIN" in 发布, "没引用 Windows 图标资产"
-    模板 = (ROOT / "tools" / "installer_user.iss").read_text(encoding="utf-8")
-    assert "SetupIconFile" in 模板, "Inno 模板里没有图标占位"
-    assert "IconFilename" in 模板, "Inno 模板里没有快捷方式图标占位"
 
 
 def test_build_release_wires_platform_icons():
@@ -308,25 +302,10 @@ def test_class_body_other_exprstmt_does_not_mention_pass_word():
     assert "不是关键字" not in rendered
 
 
-def test_installer_模板是纯_utf8_无_bom():
-    """Inno 模板必须是**纯 UTF-8、不带 BOM**。
-
-    ⚠️ 以前这里验的是 `installer.iss` **要带** BOM（英文 Windows 上中文路径会乱码）。
-    M272 之后那个文件没了 —— 现在交给 ISCC 的是 `packcmd` **运行期生成**的 `.iss`，
-    生成时自己加 BOM（见 `packcmd.rs::用户iss` 的注释）。**模板**反而是纯 UTF-8：
-    它要能被 `include_str!` 编进 Rust，带 BOM 会变成字符串里的第一个字符。
-    """
-    模板 = ROOT / "tools" / "installer_user.iss"
-    原始 = 模板.read_bytes()
-    assert not 原始.startswith(b"\xef\xbb\xbf"), "模板不该带 BOM（会污染 include_str!）"
-    文本 = 原始.decode("utf-8")        # 解不开就说明不是 UTF-8
-    assert "\ufeff" not in 文本
-
-
 def test_build_release_传图标给自研安装器():
     """图标要用**绝对路径**交给安装器（相对路径在别的 cwd 下会找不到）。
 
-    ⚠️ M272 之前这条验的是 `/DMyIconFile=`（ISCC 的编译期宏）；
+    ⚠️ M272 之前这条验的是第三方编译器的编译期宏参数；
     现在走 `jishi 打包`，图标写进 `打包.json` 的 `图标` 键。
     """
     src = (ROOT / "tools" / "build_release.py").read_text(encoding="utf-8")
@@ -337,12 +316,9 @@ def test_build_release_传图标给自研安装器():
 def test_自研安装器真的能出_setup(tmp_path):
     """**真跑一次** `jishi 打包 --目标 安装包` —— 只查字符串抓不到错。
 
-    来由（M35 实测踩到，教训保留）：当年引入图标时 `.iss` 里多了一个引号，
-    而测试只做字符串断言（`"SetupIconFile=" in iss`），全绿通过 ——
-    是本机真跑构建才炸出来的。**「文件里有没有这几个字」不等于「它能跑」。**
-
-    M272 之后不再有 `.iss`，安装程序由 `jishi 打包` 的自研安装器生成，
-    所以这里改成**真跑那条命令**。
+    来由（M35 实测踩到，教训保留）：当年引入图标时安装脚本里多了一个引号，
+    而测试只做字符串断言，全绿通过 —— 是本机真跑构建才炸出来的。
+    **「文件里有没有这几个字」不等于「它能跑」**，所以这里**真跑那条命令**。
     """
     import json as _json
     import shutil as _shutil

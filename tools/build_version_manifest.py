@@ -10,7 +10,7 @@
 
     jishi-<版本>-<平台>.zip          # Windows 便携包
     jishi-<版本>-<平台>.tar.gz       # Linux / macOS 包
-    jishi-<版本>-<平台>-setup.exe    # Windows 安装程序（Inno）
+    jishi-<版本>-<平台>-setup.exe    # Windows 安装程序（自解压向导）
 
 汇总成::
 

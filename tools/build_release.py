@@ -53,7 +53,7 @@ def _build_installer(out: Path, dist: Path) -> "Path | None":
 
     ## 以前是什么样（M19.1 起）
 
-    `choco install innosetup` + 调 `ISCC.exe` 编译 `tools/installer.iss`。
+    装一个第三方安装器编译器（Inno Setup）+ 编译一份手写的安装脚本。
     而 `jishi 打包` 从 M200 起**默认就用自研安装器**（版本判定 / 升级只删旧清单里
     的文件 / 失败整目录回滚 / 单实例 / 日志 / 向导 / 桌面+PATH / 进度条 / 图标 /
     NoModify / EstimatedSize 全有）。
@@ -374,7 +374,7 @@ def build(argv: list[str]) -> int:
     #: `bin/oracle/jishi/jishi.exe`（**套了一层目录**），而 `install.sh` / `install.ps1`
     #: 的自检写的是 `bin/jishi` / `bin\jishi.exe` —— 于是
     #: **Linux/macOS 装完自检必失败、PATH 也指错目录（bin/ 里是个目录不是可执行文件）**。
-    #: Windows 那边因为推荐走 Inno Setup（`.iss` 里写的是嵌套路径）才没暴露。
+    #: Windows 那边因为老安装器写的是嵌套路径才没暴露。
     #: 换成单二进制之后 `bin/jishi`（带 `.exe`）本身就是文件，安装脚本**不用改就对了**。
     #:
     #: ⚠️ `--engine python`（PyInstaller）**保留到 R8.4**：Rust 宿主还差

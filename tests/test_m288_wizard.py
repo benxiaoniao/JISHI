@@ -163,7 +163,7 @@ def test_两个宿主算出来的清单逐字相同_带三个新键(tmp_path):
         encoding="utf-8", newline="\n")
     出 = tmp_path / "出rs"
     码, 文 = _跑([rust_exe_path(), "打包", str(源), "--出", str(出),
-                 "--目标", "便携", "--不用inno"])
+                 "--目标", "便携"])
     assert 码 == 0, 文[-800:]
     候 = sorted(出.glob("*.zip"))
     assert 候, f"没打出便携包：{文[-500:]}"

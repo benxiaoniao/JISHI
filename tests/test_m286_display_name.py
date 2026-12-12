@@ -110,7 +110,7 @@ def test_两个宿主算出来的清单逐字相同(tmp_path):
         encoding="utf-8", newline="\n")
     出 = tmp_path / "出rs"
     码, 出文 = _跑([rust_exe_path(), "打包", str(源), "--出", str(出),
-                   "--目标", "便携", "--不用inno"])
+                   "--目标", "便携"])
     assert 码 == 0, 出文[-800:]
     候 = sorted(出.glob("*.zip"))
     assert 候, f"没打出便携包：{出文[-500:]}"
@@ -215,7 +215,7 @@ def _造包(tmp: Path, 名字: str, 显示名: str = "") -> Path:
                                   encoding="utf-8", newline="\n")
     出 = tmp / "出"
     码, 文 = _跑([rust_exe_path(), "打包", str(源), "--出", str(出),
-                 "--目标", "安装包", "--不用inno"])
+                 "--目标", "安装包"])
     assert 码 == 0, 文[-800:]
     候 = sorted(出.glob("*setup*"))
     assert 候, f"没打出安装包：{文[-500:]}"

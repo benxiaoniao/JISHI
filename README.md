@@ -626,8 +626,8 @@ Python 是判据基准、`stdlib-jishi/*.jsh` 三处共用；`test_m51` 全宽�
     一条命令出四类产物 —— 便携 zip / Windows setup.exe / macOS `.app` / Linux
     tar.gz+`install.sh`；**M200 起 Windows 那个是自研的**：双击开向导（选目录 /
     加 PATH）、**装过再装会走升级**（只删旧版本才有的文件，用户自己的文件一个不碰）、
-    装砸了自动还原；不需要 Inno Setup，想要 Inno 版加 `--安装器 inno`，
-    见 `打包` 模块）、`jishi 教程` 本地索引、
+    装砸了自动还原；**不需要任何第三方安装器编译器**（0.4 起连「可选的
+    第三方向导版」也拆了），见 `打包` 模块）、`jishi 教程` 本地索引、
     **`jishi 错误 <码>`** 查错误码（什么意思 / 常见成因 / 怎么改，M56）、
     **`jishi 升级` / `jishi 卸载 --自身`**（语言本体的升级与卸载，M110）、
     **`jishi 测试`**（扫 `*_test.jsh` 并跑 —— 断言与用例执行本来就有（`测试` 模块，
@@ -988,7 +988,7 @@ tools/           **仓库只放「语言本体」的工具**；官网 / 部署�
   drill_install.py **真装一遍**（安装器演练）/ 下游回归.py 拿真实下游项目回归（M201）
   eval_ai.py     AI 跑分器（📌 2026-11-18 起**不再是发版闸门**，题库仍可随时跑）
   ci.py          一键全检 / publish_github.py 公开仓库同步（唯一发布通道）/ github_relay.py 推送中转
-  install.ps1 / install.sh / uninstall.*   安装脚本；inno/ + installer*.iss 基石本体的安装器
+  install.ps1 / install.sh / uninstall.*   安装脚本（Windows 的安装包由 `jishi 打包` 产）
   窗口指纹.py     窗口/托盘的真开窗截图判据（要桌面，CI 上 `JISHI_NO_GUI=1` 跳过）
 ```
 
@@ -1131,7 +1131,7 @@ Rust 侧的第三方**只剩 GUI 那一套**（`wry` / `tao` / `muda` / `tray-ic
 | **C 编译器** | gcc / clang（Windows 走 MSYS2 mingw） | 编 C 虚拟机 `cvm/` | 四执行器少一个，对拍覆盖面变小 |
 | **Node.js** | 18+（CI 用 runner 自带的，本机实测 v22） | **不再跑基石代码**（宿主 0.3.7 已退役）。只剩三件杂活：wasm 判据的无头运行器（浏览器替身）· `vsce`/`npm` 打扩展 · 编辑器 `verify-lsp.js` | 那 17 条 wasm 探针 + 扩展打包判据跳过（不影响实现） |
 | **wasm 目标** | `rustup target add wasm32-unknown-unknown` | 编 `site/jishi_wasm.wasm`（原生窗口喂给页面的引擎） | 窗口是**白屏**（而且零报错） |
-| **Inno Setup** | 6.x（要有 `ISCC.exe`，**仅 Windows**，**可选**） | `jishi 打包 --安装器 inno` 出 Inno 向导版安装包 | 默认走**自研安装器**（同样有向导，还能升级），不受影响 |
+| ~~**Inno Setup**~~ | —— | **0.4 起不再需要**（M290：第三方编译器那条路已拆） | 不受影响：安装包由自研安装器产 |
 
 ### 最短上手（Windows）
 

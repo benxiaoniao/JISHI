@@ -57,7 +57,7 @@ _PRIVACY = [
 
 #: 只扫这些后缀（二进制文件跳过）
 _TEXT_EXT = {".py", ".md", ".txt", ".toml", ".cfg", ".ini", ".json", ".yml",
-             ".yaml", ".jsh", ".iss", ".ps1", ".sh", ".rst"}
+             ".yaml", ".jsh", ".ps1", ".sh", ".rst"}
 
 
 def read_version() -> str:

@@ -19,7 +19,7 @@ R8 的验收之一是「三平台包可用 + 体积 ≤5MB / 启动 ≤100ms」�
 
 后果：**Linux / macOS 用 tar.gz + install.sh 装完，自检必失败**，而且 PATH 里加的是
 `~/.jishi/bin`，那下面是个**目录** `oracle/jishi/`，所以 `jishi` 命令**根本不在 PATH 上**。
-Windows 因为推荐走 Inno Setup（`.iss` 里写的是嵌套路径）才没暴露。
+Windows 因为老安装器写的是嵌套路径才没暴露。
 
 换成单二进制之后 `bin/jishi`（或 `bin/jishi.exe`）**本身就是文件**，安装脚本
 **一个字不用改就对了**。本文件的判据就是把这条「布局契约」钉住。
