@@ -479,8 +479,9 @@ def test_桌面与卸载项_装了卸了都干净(tmp_path, 真装):
 
     * `DisplayName` 得是**程序名**（不是包文件名、不是安装目录名）；
     * `DisplayIcon` 得是 `.exe` —— 指到 `.jsh` 只会在「应用」里显示**白板图标**；
-    * `NoModify` / `NoRepair` 得写 1 —— 否则那儿会挂一个「修改」按钮，
-      点下去把 `/MODIFY` 甩给卸载器，**什么也不会发生**。
+    * `ModifyPath` 要指到能真干活的入口（M289 起是 `uninstall.exe --修改`，
+      它会把原安装包拉起来）；反过来说，`NoModify` / `NoRepair` **必须没有** ——
+      留着它们，「应用」里的修改按钮永远不出现（M288 之前写的是 1，那时确实没有）。
     """
     名字, 目录 = 真装
     包 = _造包(tmp_path, "1.0.0", {"程序.jsh": "打印(1)\n"}, 名字=名字)
@@ -498,7 +499,9 @@ def test_桌面与卸载项_装了卸了都干净(tmp_path, 真装):
     assert str(项["InstallLocation"]).lower() == str(目录).lower()
     assert str(项["DisplayIcon"]).lower().endswith(".exe"), (
         f"图标指到了非 exe（{项['DisplayIcon']}）——『应用』里会是白板")
-    assert 项.get("NoModify") == 1 and 项.get("NoRepair") == 1
+    assert 项.get("NoModify") is None and 项.get("NoRepair") is None, \
+        "NoModify/NoRepair 还在 —— 修改按钮不会出现（M289）"
+    assert str(项.get("ModifyPath", "")).endswith("--修改"), 项.get("ModifyPath")
     assert int(项.get("EstimatedSize", 0)) >= 1
 
     码, 文 = _跑([目录 / "uninstall.exe", "--卸载"])

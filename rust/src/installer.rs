@@ -484,11 +484,36 @@ pub fn 日志(行: &str) {
 
 fn 时间戳() -> String {
     // 不引第三方时间库：安装器只要「大概什么时候」，秒级精度的本地时间够用。
-    let d = std::time::SystemTime::now()
+    format!("[epoch {}]", now_epoch())
+}
+
+/// 现在是多少秒（epoch）。诊断页与日志时间戳共用。
+pub fn now_epoch() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_secs();
-    format!("[epoch {d}]")
+        .as_secs()
+}
+
+/// 日志最后 `n` 行（诊断页用）。读不到就给空 —— 没装过的人本来就没有日志。
+pub fn 日志尾部(n: usize) -> Vec<String> {
+    let Ok(区) = 备份区() else { return Vec::new() };
+    let Ok(文) = fs::read_to_string(区.join("安装.log")) else {
+        return Vec::new();
+    };
+    let 行们: Vec<&str> = 文.lines().collect();
+    let 起 = 行们.len().saturating_sub(n);
+    行们[起..].iter().map(|s| s.to_string()).collect()
+}
+
+/// 演练开关：`JISHI_SETUP_DRILL=1` 让安装器**装完之后故意失败一次**。
+///
+/// 为什么要有这么个东西：回滚这条路（注册表 / PATH / 快捷方式 / 目录四处撤）
+/// **没法靠真装砸来验** —— 真砸往往砸在解包阶段，那时注册表还没写，等于什么都没测到。
+/// 演练钩子把「失败点」钉在**所有副作用都做完之后**，判据才能一次验全。
+/// ⚠️ 用户永远用不到它；名字故意长得不像正式开关（`_DRILL`），别拿它做别的。
+pub fn 演练失败() -> bool {
+    std::env::var_os("JISHI_SETUP_DRILL").is_some()
 }
 
 // ---------------------------------------------------------------------------

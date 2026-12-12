@@ -360,6 +360,37 @@ pub const 表: &[(&str, &str, &str)] = &[
      "\"{0}\" is not a component in this package. Available: {1}"),
     ("错.提权取消", "没有管理员权限，装不了「所有用户」这一档（UAC 上点了取消）。",
      "Administrator rights are required for an all-users install (approval was declined)."),
+    ("警.程序在跑",
+     "⚠️  这些程序正在运行：{0}\n    装会照装（正在跑的那份会改名让路），但**它们要重开一次**才用上新版本。",
+     "⚠️  These programs are running: {0}\n    The install will proceed (the running copies are renamed aside), but they must be restarted to pick up the new version."),
+    ("警.卸载时在跑",
+     "⚠️  这些程序正在运行：{0}\n    卸载照做，但它们的文件要等重启才删得掉 —— 目录里可能留下几个带 .jishi-旧 的残渣。",
+     "⚠️  These programs are running: {0}\n    Uninstall will proceed, but their files can only be deleted after a restart — expect a few `.jishi-旧` leftovers in the folder."),
+    ("错.磁盘不够",
+     "磁盘空间不够：装到 {2} 需要约 {0}，现在只剩 {1}。\n清一点空间再装（这个包的旧版本备份也占地方）。",
+     "Not enough disk space: about {0} is needed in {2}, only {1} is free.\nFree some space and try again (the backup of the old version needs room too)."),
+    ("错.原包不在",
+     "找不到当初那个安装包：{0}\n「修改」要由原安装包来做 —— 只有它带着包里的文件。重新下载**同版本**的安装包，直接双击运行即可（装在同一目录就是修改）。",
+     "The setup program used for this installation is gone: {0}\nModifying needs the original setup — only it carries the files. Download the same version again and run it (installing into the same folder is the modify)."),
+    ("错.原包没记",
+     "（这个安装项里没记下原安装包的路径 —— 多半是 0.3.x 的老版本装的）",
+     "(this uninstall entry has no original setup path — most likely installed by an older 0.3.x version)"),
+    ("错.原包起不来", "起不来原安装包「{0}」：{1}",
+     "Could not start the original setup \"{0}\": {1}"),
+    ("框.修改失败", "修改失败", "Modify failed"),
+    ("修改.读不到清单", "这里没有安装记录：读不到 {0} 里的清单（{1}）",
+     "No installation found here: cannot read the manifest in {0} ({1})"),
+    ("修复.报告", "核对安装结果：{0} 个文件完好，{1} 个缺失，{2} 个被改过",
+     "Checked the installation: {0} intact, {1} missing, {2} modified"),
+    ("修复.补", "已修好：{0}", "Repaired: {0}"),
+    ("修复.不用", "文件都在，不用修。要强制重装就加 `--重装`。",
+     "All files are present — nothing to repair. Use `--reinstall` to force it."),
+    ("页.降级", "确认降级安装", "Confirm downgrade"),
+    ("降级.说明", "这个包比已经装着的版本**旧**。",
+     "This package is **older** than the version already installed."),
+    ("降级.后果", "往低版本装会丢掉新版才有的功能和修复。确定要装就点下面那个按钮；不装就点「取消」。",
+     "Installing it will lose features and fixes from the newer version. Continue with the button below, or cancel."),
+    ("降级.仍要", "仍然安装", "Install anyway"),
     ("错.另一个在装说明",
      "⚠️  已经有一个「{0}」的安装正在进行，等它装完再来（同时装会互相踩）。",
      "⚠️  Another installation of \"{0}\" is in progress; wait for it to finish (two at once would corrupt each other)."),
@@ -387,6 +418,10 @@ pub const 表: &[(&str, &str, &str)] = &[
       \x20 setup.exe /S              静默\n\
       \x20 setup.exe --查看          只打印清单与「这次会做什么」\n\
       \x20 setup.exe --校验          只核对内容\n\
+      \x20 setup.exe --修复          核对已装文件，把缺失/被改坏的补回来\n\
+      \x20 setup.exe --修改          按原安装包重开向导（同 uninstall.exe --修改）\n\
+      \x20 setup.exe --诊断          打印这台机器上的安装现状（报问题用）\n\
+      \x20 setup.exe --导出诊断      同上，写进一个 txt 并告诉你路径\n\
       \x20 setup.exe --卸载          卸载\n",
      "Usage:\n\
       \x20 setup.exe                     double-click → graphical wizard\n\
@@ -400,6 +435,10 @@ pub const 表: &[(&str, &str, &str)] = &[
       \x20 setup.exe /S                  silent\n\
       \x20 setup.exe --info              print the manifest and what this run would do\n\
       \x20 setup.exe --verify            verify the payload only\n\
+      \x20 setup.exe --repair            check installed files and restore missing/modified ones\n\
+      \x20 setup.exe --modify            reopen the wizard via the original setup\n\
+      \x20 setup.exe --diagnose          print the installation state of this machine\n\
+      \x20 setup.exe --export-diagnostics  same, written to a txt file\n\
       \x20 setup.exe --uninstall         uninstall\n"),
 ];
 

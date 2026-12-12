@@ -338,6 +338,7 @@ mod reg {
         ) -> i32;
         fn RegCloseKey(hkey: isize) -> i32;
         fn RegDeleteTreeW(hkey: isize, sub: *const u16) -> i32;
+        fn RegDeleteValueW(hkey: isize, name: *const u16) -> i32;
         fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
     }
 
@@ -493,6 +494,68 @@ mod reg {
             return Err(format!("删注册表键「{子键}」失败（错误码 {rc}）"));
         }
         Ok(())
+    }
+
+    /// 删**一个值**（键留着）。回滚时用：某个值这次才第一次写进去，撤 = 删掉它。
+    ///
+    /// ⚠️ 与 `删键根` 分开：「键本来就有、只是多了这一个值」的时候，删整键会把
+    /// 别人的东西一起删掉（升级后回滚就属这种）。
+    /// 这个键在不在（回滚要知道「是不是我们新建的」）。
+    pub fn 键存在根(根: isize, 子键: &str) -> bool {
+        let sub = 宽(子键);
+        let mut h: isize = 0;
+        let rc = unsafe { RegOpenKeyExW(根, sub.as_ptr(), 0, KEY_ALL_ACCESS, &mut h) };
+        if rc == 0 {
+            unsafe { RegCloseKey(h) };
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn 删值根(根: isize, 子键: &str, 名: &str) -> Result<(), String> {
+        let sub = 宽(子键);
+        let mut h: isize = 0;
+        let rc = unsafe { RegOpenKeyExW(根, sub.as_ptr(), 0, KEY_ALL_ACCESS, &mut h) };
+        if rc != 0 {
+            return Ok(()); // 键都没了 ⇒ 值自然也没了
+        }
+        let nm = 宽(名);
+        let rc = unsafe { RegDeleteValueW(h, nm.as_ptr()) };
+        unsafe { RegCloseKey(h) };
+        // 2 = ERROR_FILE_NOT_FOUND：本来就没有
+        if rc != 0 && rc != 2 {
+            return Err(format!("删注册表值「{名}」失败（错误码 {rc}）"));
+        }
+        Ok(())
+    }
+
+    /// 读一个 `REG_DWORD`（回滚要把数字值原样写回去）。
+    pub fn 读数根(根: isize, 子键: &str, 名: &str) -> Option<u32> {
+        let sub = 宽(子键);
+        let nm = 宽(名);
+        let mut h: isize = 0;
+        if unsafe { RegOpenKeyExW(根, sub.as_ptr(), 0, KEY_ALL_ACCESS, &mut h) } != 0 {
+            return None;
+        }
+        let mut 类型: u32 = 0;
+        let mut 缓冲 = [0u8; 4];
+        let mut 长度: u32 = 4;
+        let rc = unsafe {
+            RegQueryValueExW(
+                h,
+                nm.as_ptr(),
+                std::ptr::null_mut(),
+                &mut 类型,
+                缓冲.as_mut_ptr(),
+                &mut 长度,
+            )
+        };
+        unsafe { RegCloseKey(h) };
+        if rc != 0 || 类型 != REG_DWORD || 长度 < 4 {
+            return None;
+        }
+        Some(u32::from_le_bytes(缓冲))
     }
 
     // ---- 老名字（HKCU）：M288 之后**只留这一个**，其余一律带根写 ----
@@ -656,6 +719,192 @@ fn 加path(目录: &str, 档: 形态::档) -> Result<bool, String> {
     Ok(true)
 }
 
+// ---------------------------------------------------------------------------
+// M289：动手前的两道预检（有没有人在跑 / 盘够不够）
+// ---------------------------------------------------------------------------
+
+/// 安装目录里**正在运行的**那些程序（返回可执行文件名，给用户看）。
+///
+/// 为什么非查不可：安装/卸载要**覆盖或删除目录里的 exe**，而 Windows 对
+/// 「正在映射的映像」只允许改名、不许删。不查就装，结果是「装完了，
+/// 但 `bin/jishi.exe` 还是旧的」——用户看到的是版本号没变，然后开始怀疑人生。
+///
+/// 实现：`CreateToolhelp32Snapshot` 枚举进程，再 `QueryFullProcessImageNameW`
+/// 取各自的可执行文件全路径。取不到（系统进程 / 权限不够）就跳过 ——
+/// 那类进程本来也压不到我们的安装目录。
+#[cfg(windows)]
+fn 在跑的进程(目录: &Path) -> Vec<String> {
+    #[repr(C)]
+    struct 进程项 {
+        cb: u32,
+        cnt_usage: u32,
+        pid: u32,
+        th32_default_heap: usize,
+        th32_module: u32,
+        cnt_threads: u32,
+        th32_parent: u32,
+        pc_pri_class_base: i32,
+        flags: u32,
+        exe: [u16; 260],
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
+        fn Process32FirstW(快照: isize, 项: *mut 进程项) -> i32;
+        fn Process32NextW(快照: isize, 项: *mut 进程项) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+        fn QueryFullProcessImageNameW(h: isize, flags: u32, buf: *mut u16, len: *mut u32) -> i32;
+        fn CloseHandle(h: isize) -> i32;
+    }
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    let 前缀 = format!(
+        "{}{}",
+        同路径文本(&目录.display().to_string()),
+        std::path::MAIN_SEPARATOR
+    );
+    let 自己 = std::process::id();
+    // 「修改」那条路：卸载器把原安装包拉起来以后，**它自己还在目录里跑着**
+    // （等着子进程结束）。那不算「用户没关程序」—— 用环境变量把它排掉。
+    let 别的: Vec<u32> = std::env::var("JISHI_SETUP_SKIP_PID")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|s| s.trim().parse::<u32>().ok())
+        .collect();
+    let mut 出: Vec<String> = Vec::new();
+    unsafe {
+        let 快照 = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if 快照 == -1 {
+            return 出;
+        }
+        let mut 项: 进程项 = std::mem::zeroed();
+        项.cb = std::mem::size_of::<进程项>() as u32;
+        let mut 有 = Process32FirstW(快照, &mut 项) != 0;
+        while 有 {
+            let pid = 项.pid;
+            if pid != 自己 && !别的.contains(&pid) {
+                let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                if h != 0 {
+                    let mut 缓冲 = vec![0u16; 1024];
+                    let mut 长度 = 缓冲.len() as u32;
+                    if QueryFullProcessImageNameW(h, 0, 缓冲.as_mut_ptr(), &mut 长度) != 0 {
+                        let 全 = String::from_utf16_lossy(&缓冲[..长度 as usize]);
+                        if 同路径文本(&全).starts_with(&前缀) {
+                            let 名 = Path::new(&全)
+                                .file_name()
+                                .map(|s| s.to_string_lossy().to_string())
+                                .unwrap_or_else(|| 全.clone());
+                            if !出.iter().any(|x| x.eq_ignore_ascii_case(&名)) {
+                                出.push(名);
+                            }
+                        }
+                    }
+                    CloseHandle(h);
+                }
+            }
+            有 = Process32NextW(快照, &mut 项) != 0;
+        }
+        CloseHandle(快照);
+    }
+    出
+}
+
+#[cfg(not(windows))]
+fn 在跑的进程(_目录: &Path) -> Vec<String> {
+    // Linux 上「正在跑」要查 `/proc/*/exe`；这一版安装器只发 Windows（见 packcmd）。
+    Vec::new()
+}
+
+/// 路径的统一写法（全小写、反斜杠统一）。只用来比「在不在某目录下」。
+fn 同路径文本(s: &str) -> String {
+    s.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
+/// 那个目录所在的盘还剩多少字节（目录不存在时往上找第一个存在的祖先）。
+#[cfg(windows)]
+fn 可用空间(目录: &Path) -> Option<u64> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            目录: *const u16,
+            可用: *mut u64,
+            总: *mut u64,
+            总可用: *mut u64,
+        ) -> i32;
+    }
+    let mut p = 绝对路径(目录);
+    while !p.exists() {
+        match p.parent() {
+            Some(q) => p = q.to_path_buf(),
+            None => return None,
+        }
+    }
+    let 宽: Vec<u16> = p.display().to_string().encode_utf16().chain(std::iter::once(0)).collect();
+    let (mut 可用, mut 总, mut 总可用) = (0u64, 0u64, 0u64);
+    let ok = unsafe { GetDiskFreeSpaceExW(宽.as_ptr(), &mut 可用, &mut 总, &mut 总可用) };
+    if ok == 0 {
+        None
+    } else {
+        Some(可用)
+    }
+}
+
+#[cfg(not(windows))]
+fn 可用空间(_目录: &Path) -> Option<u64> {
+    None
+}
+
+/// 目录里现有文件加起来多大（备份要再占一份）。
+fn 目录字节(目录: &Path) -> u64 {
+    let mut 总 = 0u64;
+    let Ok(读) = fs::read_dir(目录) else { return 0 };
+    for e in 读.flatten() {
+        let p = e.path();
+        match e.file_type() {
+            Ok(t) if t.is_dir() => 总 += 目录字节(&p),
+            Ok(t) if t.is_file() => 总 += e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => {}
+        }
+    }
+    总
+}
+
+/// 这次安装**至少**要多少空间：新文件 + 旧目录的备份 + 一点余量。
+fn 需要空间(包: &包, 目录: &Path) -> u64 {
+    let 新 = 包.文件们.iter().map(|(_, s, _)| (*s).max(0) as u64).sum::<u64>();
+    // 8 MB 余量：清单、卸载器、快捷方式、注册表都不大，但「刚好差一点点」
+    // 的失败最难查 —— 宁可多报 8MB，也别让用户在 99% 卡住。
+    新 + 目录字节(目录) + 8 * 1024 * 1024
+}
+
+/// 人类可读的大小（判据与提示共用一套说法）。
+fn 人类大小文本(n: u64) -> String {
+    向导::人类大小(n as i64)
+}
+
+/// 盘不够就返回一句**能照做**的话：需要多少、还剩多少、装到哪儿。
+fn 磁盘预检(包: &包, 目录: &Path) -> Result<(), String> {
+    // 演练用：判据没法真把盘塞满，用这个把「可用空间」压小（`JISHI_SETUP_FAKE_FREE`）
+    let 可用 = match std::env::var("JISHI_SETUP_FAKE_FREE")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+    {
+        Some(v) => Some(v),
+        None => 可用空间(目录),
+    };
+    let Some(可用) = 可用 else { return Ok(()) };
+    let 需要 = 需要空间(包, 目录);
+    if 可用 < 需要 {
+        return Err(语言::取("错.磁盘不够")
+            .to_string()
+            .replace("{0}", &人类大小文本(需要))
+            .replace("{1}", &人类大小文本(可用))
+            .replace("{2}", &目录.display().to_string()));
+    }
+    Ok(())
+}
+
 /// 两个 PATH 项是不是同一个目录（大小写、结尾的反斜杠都不算差别）。
 #[cfg(windows)]
 fn 同路径(a: &str, b: &str) -> bool {
@@ -707,17 +956,14 @@ mod reg {
     pub fn 删键根(_: isize, _: &str) -> Result<(), String> {
         Ok(())
     }
-    pub fn 写值(子键: &str, 名: &str, 值: &str, 类型: u32) -> Result<(), String> {
-        写值根(HKCU, 子键, 名, 值, 类型)
+    pub fn 删值根(_: isize, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
     }
-    pub fn 写数(子键: &str, 名: &str, 值: u32) -> Result<(), String> {
-        写数根(HKCU, 子键, 名, 值)
+    pub fn 键存在根(_: isize, _: &str) -> bool {
+        false
     }
-    pub fn 读值(子键: &str, 名: &str) -> Option<String> {
-        读值根(HKCU, 子键, 名)
-    }
-    pub fn 删键(子键: &str) -> Result<(), String> {
-        删键根(HKCU, 子键)
+    pub fn 读数根(_: isize, _: &str, _: &str) -> Option<u32> {
+        None
     }
     pub fn 安排重启后删除(_: &str) -> bool {
         false
@@ -1284,6 +1530,27 @@ fn 默认安装目录(名字: &str) -> PathBuf {
 /// 泛型会让每处调用各单态化一份。
 type 进度报<'a> = dyn Fn(f32, &str) + 'a;
 
+/// 这个条目是不是「被勾掉的组件」里的（安装与 `校验已装` 共用同一条规则）。
+///
+/// 🔴 **按路径段比，不是字符串前缀**：`docs` 不该匹配 `docsx/a.txt`
+///    （`打包.排除` 犯过同一个错，M281 改过）。`前缀` 进来时已经带末尾 `/`。
+fn 该跳过(名: &str, 前缀们: &[String]) -> bool {
+    if 前缀们.is_empty() {
+        return false;
+    }
+    let 段们: Vec<&str> = 名.split('/').collect();
+    for 前 in 前缀们 {
+        let 前段: Vec<&str> = 前.split('/').filter(|x| !x.is_empty()).collect();
+        if 前段.is_empty() || 前段.len() > 段们.len() {
+            continue;
+        }
+        if 前段.iter().zip(段们.iter()).all(|(a, b)| a == b) {
+            return true;
+        }
+    }
+    false
+}
+
 /// 解包。`段` = 把「本题内部的 0..1」映射到**全局进度**的哪一段。
 ///
 /// 为什么进度按**文件数**算而不是字节数：字节总量要先全过一遍才准，而文件数
@@ -1296,27 +1563,6 @@ fn 解到(
     段: (f32, f32),
     跳过前缀: &[String],
 ) -> Result<(), String> {
-    /// M288：这个条目是不是「被勾掉的组件」里的。
-    ///
-    /// 🔴 **按路径段比，不是字符串前缀**：`docs` 不该匹配 `docsx/a.txt`
-    ///    （`打包.排除` 犯过同一个错，M281 改过）。`前缀` 进来时已经带末尾 `/`。
-    fn 该跳过(名: &str, 前缀们: &[String]) -> bool {
-        if 前缀们.is_empty() {
-            return false;
-        }
-        let 段们: Vec<&str> = 名.split('/').collect();
-        for 前 in 前缀们 {
-            let 前段: Vec<&str> = 前.split('/').filter(|x| !x.is_empty()).collect();
-            if 前段.is_empty() || 前段.len() > 段们.len() {
-                continue;
-            }
-            if 前段.iter().zip(段们.iter()).all(|(a, b)| a == b) {
-                return true;
-            }
-        }
-        false
-    }
-
     let 总 = 包
         .条目们
         .iter()
@@ -1365,6 +1611,118 @@ fn 解到(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// 回滚清单（M289）：「装砸了」要四处干净
+// ---------------------------------------------------------------------------
+
+/// 这一次安装**动过的东西**，失败时**倒着撤**。
+///
+/// 为什么文件不在清单里：文件有 `installer::备份`（整个目录一份副本，还原时
+/// 连用户自己放进去的东西一起护住）。而**注册表 / PATH / 快捷方式**以前没人管 ——
+/// 装到一半失败，卸载项、PATH 里那一行、`.lnk` 都会留在机器上，
+/// 用户看到的是「没装上，但系统里到处是它的影子」。
+///
+/// 🔴 记的时机是**动手之前**（先记「原来是什么样」，再改）—— 反过来记就变成
+/// 备份新值，撤回原样了。
+struct 回滚 {
+    项: Vec<(String, Box<dyn FnOnce()>)>,
+}
+
+impl 回滚 {
+    fn 新() -> 回滚 {
+        回滚 { 项: Vec::new() }
+    }
+
+    fn 记(&mut self, 说明: impl Into<String>, f: impl FnOnce() + 'static) {
+        self.项.push((说明.into(), Box::new(f)));
+    }
+
+    /// 逆序执行，返回「撤掉了哪些」（写进日志，出问题时有据可查）。
+    fn 撤(self) -> Vec<String> {
+        let mut 撤了 = Vec::new();
+        for (说明, f) in self.项.into_iter().rev() {
+            f();
+            撤了.push(说明);
+        }
+        撤了
+    }
+}
+
+/// 记一个**字符串**注册表值的原值（`None` = 本来没有 ⇒ 撤 = 删掉）。
+fn 记值(回滚: &mut 回滚, 根: isize, 键: &str, 名: &str) {
+    let 旧 = reg::读值根(根, 键, 名);
+    let (键, 名) = (键.to_string(), 名.to_string());
+    let 标 = format!("注册表值 {名}");
+    回滚.记(标, move || match 旧 {
+        Some(v) => {
+            let _ = reg::写值根(根, &键, &名, &v, reg::REG_SZ);
+        }
+        None => {
+            let _ = reg::删值根(根, &键, &名);
+        }
+    });
+}
+
+/// 记一个 `REG_DWORD` 的原值。
+fn 记数(回滚: &mut 回滚, 根: isize, 键: &str, 名: &str) {
+    let 旧 = reg::读数根(根, 键, 名);
+    let (键, 名) = (键.to_string(), 名.to_string());
+    let 标 = format!("注册表数字值 {名}");
+    回滚.记(标, move || match 旧 {
+        Some(v) => {
+            let _ = reg::写数根(根, &键, &名, v);
+        }
+        None => {
+            let _ = reg::删值根(根, &键, &名);
+        }
+    });
+}
+
+/// 记 PATH 的原值（加/减 PATH 都先调它）。
+///
+/// ⚠️ 还原时**整个值写回去**，而不是「把加的那条减掉」：用户可能在安装期间
+/// 自己改过 PATH（虽然是极小概率），整值还原才是真的回到原样。
+fn 记path(回滚: &mut 回滚, 档: 形态::档) {
+    let (根, 键) = path键(档);
+    let 旧 = reg::读值根(根, 键, "Path").unwrap_or_default();
+    let 键 = 键.to_string();
+    回滚.记("PATH".to_string(), move || {
+        if !旧.is_empty() {
+            let _ = reg::写值根(根, &键, "Path", &旧, reg::REG_EXPAND_SZ);
+        }
+    });
+}
+
+/// 记「这个键原来**不存在**」：撤 = 把整键删掉。
+///
+/// 为什么要单独记一条：`记值` 只删自己写的那几个值，**空键壳还在** ——
+/// `Uninstall\<名字>` 空壳不显示在「应用」里，但「四处干净」不该是这种干净。
+/// 键本来就有（升级）时什么都不记：那时键要留着，值由 `记值` 逐个还原。
+fn 记新建键(回滚: &mut 回滚, 根: isize, 键: &str) {
+    if reg::键存在根(根, 键) {
+        return;
+    }
+    let 键 = 键.to_string();
+    回滚.记(format!("注册表键 {键}"), move || {
+        let _ = reg::删键根(根, &键);
+    });
+}
+
+/// 记一个快捷方式（`.lnk`）的原样：有就记字节，没有就记「删掉」。
+fn 记快捷方式(回滚: &mut 回滚, 路径: &Path) {
+    let 旧 = fs::read(路径).ok();
+    let p = 路径.to_path_buf();
+    let 标 = format!("快捷方式 {}", p.display());
+    回滚.记(标, move || match 旧 {
+        Some(字节) => {
+            let _ = fs::write(&p, &字节);
+        }
+        None => {
+            let _ = fs::remove_file(&p);
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn 安装(
     自身: &[u8],
@@ -1379,6 +1737,8 @@ fn 安装(
     要path: bool,
     要桌面: bool,
     要开始菜单: bool,
+    //: M289：这次动过的注册表 / PATH / 快捷方式（失败时倒着撤）
+    回滚: &mut 回滚,
     进度: Option<&进度报>,
 ) -> Result<(), String> {
     包.核对()?;
@@ -1399,8 +1759,18 @@ fn 安装(
     // 这样它不需要包里那些文件，也能自己知道自己是谁。
     let off = 找载荷(自身).map(|(o, _)| o).ok_or("内部错误：找不到载荷偏移")?;
     let 卸载路径 = 目标.join(卸载名);
-    jishi_ffi::installer::写文件(&卸载路径, &自身[..off])
-        .map_err(|e| format!("写卸载程序「{}」失败：{e}", 卸载路径.display()))?;
+    // 🔴 **M289**：内容一模一样就别重写。
+    //    重写会撞上「它正在跑」（`--修改` 就是卸载器把安装包拉起来的场景）——
+    //    `写文件` 只能把它改名让路，于是目录里多一个 `uninstall.exe.jishi-旧`，
+    //    而那个文件还在跑、删不掉，得等下次。比一下字节，省掉这一整串。
+    let 卸载字节 = &自身[..off];
+    let 一样 = fs::read(&卸载路径)
+        .map(|旧| 旧 == 卸载字节)
+        .unwrap_or(false);
+    if !一样 {
+        jishi_ffi::installer::写文件(&卸载路径, 卸载字节)
+            .map_err(|e| format!("写卸载程序「{}」失败：{e}", 卸载路径.display()))?;
+    }
 
     let 目录文 = 目标.display().to_string();
     // M288：卸载项跟着档走 —— 每用户写 HKCU（免提权），所有用户写 HKLM（全机器）。
@@ -1449,6 +1819,7 @@ fn 安装(
         } else {
             卸载路径.display().to_string()
         };
+        记新建键(回滚, 根, &键);
         for (名, 值) in [
             // M286：这里读的是**显示名**（用户要在「应用和功能」看到「基石」，
             // 而安装目录 / 注册表键名仍是 `名字`，不跟着变 —— 变了老用户升级会装第二份）
@@ -1459,6 +1830,8 @@ fn 安装(
             ("UninstallString", 卸载命令.clone()),
             ("QuietUninstallString", format!("{卸载命令} /S")),
         ] {
+            // M289：写之前先记原值（升级时这里是「上一版写的那一套」，要能原样退回）
+            记值(回滚, 根, &键, 名);
             if let Err(e) = reg::写值根(根, &键, 名, &值, reg::REG_SZ) {
                 注册问题 = Some(e);
                 break;
@@ -1468,17 +1841,72 @@ fn 安装(
         // 我们没有那两种模式（点了会把 `/MODIFY` 甩给卸载器，什么也不会发生），
         // 所以显式关掉。写不进去不算失败（文件已经装好了）。
         if 注册问题.is_none() {
-            let _ = reg::写数根(根, &键, "NoModify", 1);
-            let _ = reg::写数根(根, &键, "NoRepair", 1);
             // 「应用和功能」里那一列「大小」读的是它（单位 KB）
             let kb = (包.文件们.iter().map(|(_, 大小, _)| *大小).sum::<i64>() / 1024).max(1);
+            记数(回滚, 根, &键, "EstimatedSize");
             let _ = reg::写数根(根, &键, "EstimatedSize", kb as u32);
             // 🔴 **M288**：把「哪一档」记在自己键里 —— 升级时靠它**跟档**，
             //    去掉它就只能靠「哪个目录有清单」猜（猜错的代价是装第二份）。
+            记值(回滚, 根, &键, "InstallScope");
             let _ = reg::写值根(根, &键, "InstallScope", 档.键(), reg::REG_SZ);
             // 同上：卸载时要知道开始菜单里套的是哪个文件夹名
             if !菜单组.trim().is_empty() {
+                记值(回滚, 根, &键, "StartMenuFolder");
                 let _ = reg::写值根(根, &键, "StartMenuFolder", 菜单组.trim(), reg::REG_SZ);
+            }
+
+            // ---- M289：修改 / 修复的入口 ----
+            //
+            // `修改` 只能由**原安装包**来做（卸载器没有载荷，它连文件都不认识）。
+            // 所以安装时把「这次用的是哪个 setup.exe」记下来，卸载项的
+            // `ModifyPath` 指向卸载器，卸载器再去把这个 setup 拉起来：
+            //   「设置 → 应用 → 修改」→ uninstall.exe --修改 → setup.exe --目标 …（开向导）
+            //
+            // 🔴 这是 Inno 那套 `{srcexe}` 的等价物，但**不复制安装包**：
+            //    复制一份 30MB 的东西进安装目录，用户卸载时还得记住它也是垃圾。
+            //    代价是「原包被删了就不能修改」—— 那就**照实说**（见 `错.原包不在`），
+            //    别让用户点了没反应。
+            let 原包 = env::current_exe().ok().map(|p| 绝对路径(&p));
+            if let Some(原包) = &原包 {
+                记值(回滚, 根, &键, "SetupPath");
+                let _ = reg::写值根(
+                    根,
+                    &键,
+                    "SetupPath",
+                    &原包.display().to_string(),
+                    reg::REG_SZ,
+                );
+            }
+            记值(回滚, 根, &键, "ModifyPath");
+            let _ = reg::写值根(
+                根,
+                &键,
+                "ModifyPath",
+                &format!("\"{}\" --修改", 卸载路径.display()),
+                reg::REG_SZ,
+            );
+            // 上次选的「任务」也记下来：`--修改` 重开向导时按它回填，
+            // 用户改的是「现在这样」而不是「默认那样」。
+            for (名, 值) in [
+                ("TaskDesktop", if 要桌面 { "1" } else { "0" }),
+                ("TaskAddPath", if 要path { "1" } else { "0" }),
+                ("TaskStartMenu", if 要开始菜单 { "1" } else { "0" }),
+            ] {
+                记值(回滚, 根, &键, 名);
+                let _ = reg::写值根(根, &键, 名, 值, reg::REG_SZ);
+            }
+            if !跳过前缀.is_empty() {
+                记值(回滚, 根, &键, "TaskSkip");
+                let _ = reg::写值根(根, &键, "TaskSkip", &跳过前缀.join(","), reg::REG_SZ);
+            }
+            // ⚠️ 老版本写过 `NoModify=1` / `NoRepair=1`（那时确实没有这两种模式）。
+            //    现在有了 ⇒ **必须删掉**，否则升级上来的机器上按钮永远不出现 ——
+            //    这种「代码改了、注册表还压着」的坑最难查。
+            for 名 in ["NoModify", "NoRepair"] {
+                if reg::键存在根(根, &键) && reg::读数根(根, &键, 名).is_some() {
+                    记数(回滚, 根, &键, 名);
+                    let _ = reg::删值根(根, &键, 名);
+                }
             }
         }
     }
@@ -1513,6 +1941,12 @@ fn 安装(
             // **文件已经装好了**，关联失败只是「双击打不开」——
             // 报出来但不当失败（权限/组策略受限的机器上很常见）。
             关联问题 = Some(e);
+        } else {
+            // M289：关联写成之后要能撤（撤 = 把我们的 ProgID 与 .ext 默认值收掉）
+            let (名, 关联) = (包.名字.clone(), 包.关联.clone());
+            回滚.记(format!("文件关联 {名}"), move || {
+                删关联根(根, &名, &关联);
+            });
         }
     }
 
@@ -1542,6 +1976,8 @@ fn 安装(
         } else {
             目录文.clone()
         };
+        // M289：PATH 改成什么样都要能退回原样（**动手之前**记才叫原样）
+        记path(回滚, 档);
         match 加path(&path目录, 档) {
             Ok(v) => 加了path = v,
             Err(e) => path问题 = Some(e),
@@ -1580,6 +2016,8 @@ fn 安装(
         if let Some(父) = 快捷方式.parent() {
             let _ = fs::create_dir_all(父);
         }
+        // M289：先记原样（可能什么都没有 ⇒ 撤 = 删掉），再建
+        记快捷方式(回滚, &快捷方式);
         if let Err(e) = lnk::建(
             &快捷方式.display().to_string(),
             &快捷目标,
@@ -1595,6 +2033,7 @@ fn 安装(
             if let Some(父) = 桌面.parent() {
                 let _ = fs::create_dir_all(父);
             }
+            记快捷方式(回滚, &桌面);
             if let Err(e) = lnk::建(
                 &桌面.display().to_string(),
                 &快捷目标,
@@ -1745,15 +2184,46 @@ fn 装并管升级(
         );
     }
 
-    // ③ 备份 → 装 → 成功丢弃 / 失败还原
+    // ③ M289：**目标程序正在跑要说一声**，但**不拦**。
+    //    🔴 为什么不拦：M283 已经把「开着程序升级」这条路走通了
+    //    （`改名让路 + 重启后删`，见 `写文件` / `让路`），拦下来等于把用户
+    //    天天在做的事变成不可能 —— 那是**退回**到 M283 之前。
+    //    这里要拦的是「用户以为程序没换」这种误会，所以只要说清楚：
+    //    正在跑的那几个用的是旧文件，重开一次才是新版本。
+    {
+        let 在跑 = 在跑的进程(&目录);
+        if !在跑.is_empty() {
+            内核::日志(&format!("注意：目标目录里有程序在跑 —— {}", 在跑.join("、")));
+            // 静默也打：这不是噪音，是「你正在用的那个还没换」的唯一提示
+            eprintln!(
+                "{}",
+                语言::取("警.程序在跑").to_string().replace("{0}", &在跑.join("、"))
+            );
+        }
+    }
+
+    // ④ M289：盘不够也别动手（写一半才发现没空间，回滚都不一定写得回去）
+    磁盘预检(包, &目录)?;
+
+    // ⑤ 备份 → 装 → 成功丢弃 / 失败还原
     if let Some(f) = 进度 {
         f(0.05, &语言::取("进度.备份"));
     }
     let 备份 = 内核::备份::做(&目录, &包.名字)?;
     内核::日志(&format!("开始（{}）→ {}", 动作文(&动), 目录.display()));
-    match 安装(
-        自身, 包, 目标, 静默, 跳过前缀, 菜单组, 档, 要path, 要桌面, 要开始菜单, 进度,
-    ) {
+    //: M289：注册表 / PATH / 快捷方式的「原样」都记在这儿，失败时倒着撤
+    let mut 回滚 = 回滚::新();
+    let mut 结果 = 安装(
+        自身, 包, 目标, 静默, 跳过前缀, 菜单组, 档, 要path, 要桌面, 要开始菜单, &mut 回滚,
+        进度,
+    );
+    // 🔴 **演练钩子**（`JISHI_SETUP_DRILL=1`）：装完之后故意失败一次，
+    //    就是为了让判据能验「四处干净」—— 否则回滚这条路**没有任何判据覆盖**
+    //    （真的装砸很难自然造出来，造出来的又未必砸在注册表之后）。
+    if 结果.is_ok() && 内核::演练失败() {
+        结果 = Err("演练：故意在装完之后失败（`JISHI_SETUP_DRILL=1`）".to_string());
+    }
+    match 结果 {
         Ok(()) => {
             备份.丢弃();
             // ④ 升级：删掉「旧清单里有、新清单里没有」的文件
@@ -1815,6 +2285,12 @@ fn 装并管升级(
             Ok(())
         }
         Err(e) => {
+            // **先撤清单、再还原目录**：清单记的是「系统里那些零碎」（注册表 /
+            // PATH / 快捷方式 / 关联），目录由备份整份还原。两步都做完才算干净。
+            let 撤了 = 回滚.撤();
+            if !撤了.is_empty() {
+                内核::日志(&format!("回滚清单：撤掉 {} 项 —— {}", 撤了.len(), 撤了.join("；")));
+            }
             // ⚠️ 先取备份位置再还原：`还原()` 成功时会把副本删掉
             let 位置 = 备份.备份位置();
             let 还原好 = 备份.还原();
@@ -1833,6 +2309,174 @@ fn 装并管升级(
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// M289：修改 / 修复
+// ---------------------------------------------------------------------------
+
+/// 上次装的时候用户选了什么（`--修改` / `--修复` 要按它来，不是按默认值来）。
+struct 上次 {
+    档: 形态::档,
+    菜单组: String,
+    跳过: Vec<String>,
+    要path: bool,
+    要桌面: bool,
+    要开始菜单: bool,
+}
+
+/// 从**注册表里记的那几个 `Task*`** 读回上次的选择。
+///
+/// 读不到（老版本装的、或用户手删了）就退回流言的默认值：
+/// 每用户、建开始菜单、不加 PATH、不放桌面、不跳过任何组件 ——
+/// 与「双击安装包点下一步」装出来的结果一致。
+fn 上次选择(目录: &Path) -> 上次 {
+    let 名字 = jishi_ffi::installer::读已装(目录)
+        .map(|x| x.名字)
+        .unwrap_or_default();
+    let 档 = 判卸载档(目录, &名字);
+    if 名字.is_empty() {
+        return 上次 {
+            档,
+            菜单组: String::new(),
+            跳过: Vec::new(),
+            要path: false,
+            要桌面: false,
+            要开始菜单: true,
+        };
+    }
+    let 根 = match 档 {
+        形态::档::每用户 => reg::HKCU,
+        形态::档::所有用户 => reg::HKLM,
+    };
+    let 键 = 形态::卸载键(&名字);
+    let 取 = |名: &str| reg::读值根(根, &键, 名).unwrap_or_default();
+    上次 {
+        档,
+        菜单组: 取("StartMenuFolder"),
+        跳过: 取("TaskSkip")
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        要path: 取("TaskAddPath") == "1",
+        要桌面: 取("TaskDesktop") == "1",
+        要开始菜单: 取("TaskStartMenu") != "0",
+    }
+}
+
+/// 核对**已经装好的**那些文件：返回 `(缺失, 被改过, 完好)`。
+///
+/// 与 `包.核对()` 的区别：那个核对的是**载荷**（setup.exe 里的 zip），
+/// 这个核对的是**盘上的安装结果** —— 「修复」要修的是后者。
+fn 校验已装(包: &包, 目录: &Path, 跳过前缀: &[String]) -> (Vec<String>, Vec<String>, usize) {
+    let mut 缺 = Vec::new();
+    let mut 坏 = Vec::new();
+    let mut 好 = 0usize;
+    for (相对, 大小, 摘要) in &包.文件们 {
+        // 安装时被勾掉的组件本来就不该在盘上 —— 别把它算成「缺了」
+        if 该跳过(相对, 跳过前缀) {
+            continue;
+        }
+        let 全 = 目录.join(相对.replace('/', std::path::MAIN_SEPARATOR_STR));
+        match fs::read(&全) {
+            Err(_) => 缺.push(相对.clone()),
+            Ok(字节) => {
+                if (字节.len() as i64) != *大小 || jishi_ffi::sha256_hex(&字节) != *摘要 {
+                    坏.push(相对.clone());
+                } else {
+                    好 += 1;
+                }
+            }
+        }
+    }
+    (缺, 坏, 好)
+}
+
+/// `--修改`：把**原安装包**拉起来重跑一遍（卸载器手里没有载荷，做不了这事）。
+fn 修改(目录: &Path, 静默: bool) -> Result<i32, String> {
+    let 文本 = fs::read_to_string(目录.join(清单名)).map_err(|e| {
+        语言::取("修改.读不到清单")
+            .to_string()
+            .replace("{0}", &目录.display().to_string())
+            .replace("{1}", &e.to_string())
+    })?;
+    let j = jishi_ffi::json::parse(&文本)
+        .map_err(|e| 语言::取("卸载.清单解析失败").to_string().replace("{0}", &e.to_string()))?;
+    let 名字 = 取文(&j, "名字");
+    if 名字.is_empty() {
+        return Err(语言::取("修改.读不到清单")
+            .to_string()
+            .replace("{0}", &目录.display().to_string())
+            .replace("{1}", "清单里没有「名字」"));
+    }
+    let 档 = 判卸载档(目录, &名字);
+    let 根 = match 档 {
+        形态::档::每用户 => reg::HKCU,
+        形态::档::所有用户 => reg::HKLM,
+    };
+    let 键 = 形态::卸载键(&名字);
+    let 原包 = reg::读值根(根, &键, "SetupPath").unwrap_or_default();
+    if 原包.trim().is_empty() {
+        return Err(语言::取("错.原包不在")
+            .to_string()
+            .replace("{0}", &语言::取("错.原包没记").to_string()));
+    }
+    if !Path::new(&原包).is_file() {
+        return Err(语言::取("错.原包不在")
+            .to_string()
+            .replace("{0}", &原包));
+    }
+    let 选 = 上次选择(目录);
+    let mut 参: Vec<String> = vec![
+        "--目标".to_string(),
+        目录.display().to_string(),
+        "--档".to_string(),
+        档.说明().to_string(),
+    ];
+    if !选.跳过.is_empty() {
+        参.push("--不装".to_string());
+        参.push(选.跳过.join(","));
+    }
+    if 选.要桌面 {
+        参.push("--桌面".to_string());
+    }
+    if 选.要path {
+        参.push("--加PATH".to_string());
+    }
+    if !选.要开始菜单 {
+        参.push("--无开始菜单".to_string());
+    }
+    if !选.菜单组.trim().is_empty() {
+        参.push("--开始菜单组".to_string());
+        参.push(选.菜单组.trim().to_string());
+    }
+    if 静默 {
+        参.push("--静默".to_string());
+    }
+    // 🔴 修改是**用户的明确动作**，不能被「版本相同就跳过」挡回去 ——
+    //    不加重装的话，「设置 → 应用 → 修改」会一声不响地什么都不做。
+    参.push("--重装".to_string());
+    参.push("--语言".to_string());
+    参.push(语言::现在().代码().to_string());
+
+    jishi_ffi::installer::日志(&format!("修改：拉起原安装包 {原包}（参数 {参:?}）"));
+    let 状态 = std::process::Command::new(&原包)
+        .args(&参)
+        // 我们自己就住在安装目录里，子进程的「在跑」检测要放过这一条
+        .env("JISHI_SETUP_SKIP_PID", std::process::id().to_string())
+        // 静默时把子进程的输出接到我们这儿（用户的终端要看得见）；
+        // 图形模式就让原包自己开窗，别抢它的控制台。
+        .stdout(if 静默 { std::process::Stdio::inherit() } else { std::process::Stdio::null() })
+        .stderr(if 静默 { std::process::Stdio::inherit() } else { std::process::Stdio::null() })
+        .status()
+        .map_err(|e| {
+            语言::取("错.原包起不来")
+                .to_string()
+                .replace("{0}", &原包)
+                .replace("{1}", &e.to_string())
+        })?;
+    Ok(状态.code().unwrap_or(1))
 }
 
 /// 卸载时判断「这个目录是哪一档装的」。
@@ -1942,6 +2586,22 @@ fn 卸载(目标: &Path, 静默: bool) -> Result<(), String> {
     }
     //: 开始菜单里套的那层文件夹（M288 写进卸载项的 `StartMenuFolder`）
     let 菜单组 = reg::读值根(根, &形态::卸载键(&名字), "StartMenuFolder").unwrap_or_default();
+
+    // 🔴 **M289**：目标目录里还有程序在跑就先停下。
+    //    卸载要删的正是那些文件 —— 跑着的删不掉，只能改名让路 + 重启后删，
+    //    用户看到的是「卸载完了，重启之后目录里还剩东西」。先问一句比事后补强。
+    //    （本进程自己不算：`在跑的进程` 会排除当前 pid。）
+    {
+        let 在跑 = 在跑的进程(目标);
+        if !在跑.is_empty() {
+            // 卸载**照做**（M283 的让路 + 重启后删），只是把后果说清楚：
+            // 正在跑的那几个文件要等重启才删得掉，目录可能留一点残渣。
+            eprintln!(
+                "{}",
+                语言::取("警.卸载时在跑").to_string().replace("{0}", &在跑.join("、"))
+            );
+        }
+    }
 
     let mut 删了 = 0usize;
     //: **M283**：删不掉的（正在跑的那个 `bin/jishi.exe`）——改名让开 + 挂「重启后删」
@@ -2279,6 +2939,79 @@ fn 用法() -> String {
     语言::取("用法").to_string()
 }
 
+/// `--诊断` / `--导出诊断` 的正文（M289）。
+///
+/// 用户报「装不上 / 装坏了」时，客服最需要的就是这一页：**这台机器上发生了什么**。
+/// 内容全部是本机事实（版本、档、目录、注册表、PATH、在跑的进程、磁盘、最近日志），
+/// 不含用户名与路径以外的隐私；日志本身也只在这个安装器写过的行。
+fn 诊断文(包: &包, 目标: &Path) -> String {
+    use jishi_ffi::installer as 内核;
+    let 目录 = 绝对路径(目标);
+    let mut 出 = String::new();
+    let mut 加 = |行: String| {
+        出.push_str(&行);
+        出.push('\n');
+    };
+    加("[基石 安装器诊断]".to_string());
+    加(format!("时间：epoch {}", 内核::now_epoch()));
+    加(format!("安装器：{}（本文由 setup.exe --诊断 生成）", env!("CARGO_PKG_VERSION")));
+    加(format!("包：{} {}（平台 {}）", 包.名字, 包.版本, 包.平台));
+    加(format!("文件数：{}", 包.文件们.len()));
+    加(format!("安装目录：{}", 目录.display()));
+
+    let 已装 = 内核::读已装(&目录);
+    match &已装 {
+        Some(旧) => 加(format!("目录里已装：{} {}", 旧.名字, 旧.版本)),
+        None => 加("目录里已装：无（或清单读不出来）".to_string()),
+    }
+    // 两档都查一遍：用户报「装在哪儿」时，我们自己也常常搞不清
+    for 档 in [形态::档::每用户, 形态::档::所有用户] {
+        let 根 = match 档 {
+            形态::档::每用户 => reg::HKCU,
+            形态::档::所有用户 => reg::HKLM,
+        };
+        let 键 = 形态::卸载键(&包.名字);
+        match reg::读值根(根, &键, "DisplayVersion") {
+            Some(v) => 加(format!(
+                "注册表（{}）：DisplayName={:?} DisplayVersion={v} Scope={:?}",
+                档.说明(),
+                reg::读值根(根, &键, "DisplayName").unwrap_or_default(),
+                reg::读值根(根, &键, "InstallScope").unwrap_or_default(),
+            )),
+            None => 加(format!("注册表（{}）：没有卸载项", 档.说明())),
+        }
+    }
+    let (根, 键) = path键(形态::档::每用户);
+    let 用户path = reg::读值根(根, 键, "Path").unwrap_or_default();
+    加(format!(
+        "PATH（用户）：{}",
+        if 用户path
+            .split(';')
+            .any(|p| 同路径(p, &目录.display().to_string()))
+        {
+            "已包含安装目录"
+        } else {
+            "不含安装目录"
+        }
+    ));
+    let 在跑 = 在跑的进程(&目录);
+    加(format!(
+        "目标目录里在跑的程序：{}",
+        if 在跑.is_empty() { "无".to_string() } else { 在跑.join("、") }
+    ));
+    加(format!(
+        "磁盘：可用 {}，这次装约需 {}",
+        可用空间(&目录).map(人类大小文本).unwrap_or_else(|| "读不到".to_string()),
+        人类大小文本(需要空间(包, &目录)),
+    ));
+    加(String::new());
+    加("---- 最近日志（尾 30 行）----".to_string());
+    for 行 in 内核::日志尾部(30) {
+        加(行);
+    }
+    出
+}
+
 
 fn 跑子安装器(包: &包, 目标: Option<&str>, 静默: bool, 透传: &[String]) -> Result<i32, String> {
     let (_, 数据) = 包
@@ -2325,6 +3058,8 @@ fn main() -> ExitCode {
     //: M200：往低版本装要显式要（默认拦下来问一句）；版本相同也重装也要显式要
     let mut 允许降级 = false;
     let mut 重装 = false;
+    //: M289：`--导出诊断` —— 同一份正文写进文件（`--诊断` 只打印）
+    let mut 导出诊断 = false;
     //: M198：认不出但看着像开关的参数（要等读到载荷才知道该不该透传）
     let mut 未知: Vec<String> = Vec::new();
     //: M288c：装到哪一档（`每用户` / `所有用户`）。不给 = 升级跟档 / 全新装每用户
@@ -2379,6 +3114,16 @@ fn main() -> ExitCode {
             "--打印页面" | "--print-page" => 动作 = "打印页面",
             "--查看" | "--info" => 动作 = "查看",
             "--校验" | "--verify" => 动作 = "校验",
+            // M289：把「这台机器上到底怎么了」一页打出来（客服 / 报 issue 用）。
+            // `--导出诊断` 是同一个正文，只是写进文件并告诉你文件在哪。
+            "--诊断" | "--diagnose" => 动作 = "诊断",
+            "--导出诊断" | "--export-diagnostics" => {
+                动作 = "诊断";
+                导出诊断 = true;
+            }
+            // M289：修改走原安装包（卸载器没有载荷）；修复用**当前这个**安装包的载荷
+            "--修改" | "/MODIFY" | "--modify" => 动作 = "修改",
+            "--修复" | "/REPAIR" | "--repair" => 动作 = "修复",
             "--卸载" | "--uninstall" => 动作 = "卸载",
             "--解析快捷方式" | "--lnk" => {
                 i += 1;
@@ -2450,6 +3195,28 @@ fn main() -> ExitCode {
             }
             Err(e) => {
                 eprintln!("错误：{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    // M289：修改 —— 只能是「把原安装包再拉起来一遍」。
+    // 卸载器没有载荷（它连包里的文件都不认识），所以这一步只能转手给安装包。
+    if 动作 == "修改" {
+        let 目录 = 绝对路径(&目标参数.map(PathBuf::from).unwrap_or_else(|| {
+            env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|x| x.to_path_buf()))
+                .unwrap_or_else(|| PathBuf::from("."))
+        }));
+        return match 修改(&目录, 静默) {
+            Ok(码) => ExitCode::from(码.clamp(0, 255) as u8),
+            Err(e) => {
+                if 看得见 {
+                    eprintln!("错误：{e}");
+                } else {
+                    报框(&语言::取("框.修改失败"), &e, true);
+                }
                 ExitCode::FAILURE
             }
         };
@@ -2589,6 +3356,37 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        "诊断" => {
+            let 目录 = 目标参数
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    形态::默认目录(
+                        if 包.名字.is_empty() { "程序" } else { &包.名字 },
+                        形态::档::每用户,
+                    )
+                });
+            let 文 = 诊断文(&包, &目录);
+            if !导出诊断 {
+                print!("{文}");
+                return ExitCode::SUCCESS;
+            }
+            // 导出：写到临时目录，文件名带名字与 pid（两次导出不互相覆盖）
+            let 路径 = std::env::temp_dir().join(format!(
+                "jishi-diag-{}-{}.txt",
+                if 包.名字.is_empty() { "setup" } else { &包.名字 },
+                std::process::id()
+            ));
+            match fs::write(&路径, &文) {
+                Ok(()) => {
+                    println!("{}", 路径.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("错误：写诊断文件失败：{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "校验" => match 包.核对() {
             Ok(()) => {
                 if !静默 {
@@ -2722,7 +3520,9 @@ fn main() -> ExitCode {
                                 选.加PATH,
                                 选.要桌面,
                                 选.要开始菜单,
-                                false,
+                                // 降级已经在向导里让用户点过「仍然安装」了 ——
+                                // 这里再拦一次等于让人点两遍（静默那条路仍要 `--允许降级`）
+                                true,
                                 false,
                                 Some(进度),
                             )
@@ -2803,6 +3603,81 @@ fn main() -> ExitCode {
                         };
                     }
                 }
+            }
+
+            // ---- M289：修复 ----
+            //
+            // 与「修改」分工：修改 = 打开原安装包让你改选项；修复 = **用手里这个包**
+            // 把缺失/被改坏的文件补回来（用户重下同版本、双击它选修复时走的就是这条）。
+            if 动作 == "修复" {
+                let 修目录 = 绝对路径(&目标参数.clone().map(PathBuf::from).unwrap_or_else(|| {
+                    env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|x| x.to_path_buf()))
+                        .unwrap_or_else(|| PathBuf::from("."))
+                }));
+                // 先读「上次选了什么」：勾掉的组件不该被算成「缺失」
+                let 选 = 上次选择(&修目录);
+                let (缺, 坏, 好) = 校验已装(&包, &修目录, &选.跳过);
+                if !静默 {
+                    println!(
+                        "{}",
+                        语言::取("修复.报告")
+                            .to_string()
+                            .replace("{0}", &好.to_string())
+                            .replace("{1}", &缺.len().to_string())
+                            .replace("{2}", &坏.len().to_string())
+                    );
+                }
+                // 一个都不缺、也没被改过 ⇒ 老实说「不用修」，别用一次重装糊过去
+                if 缺.is_empty() && 坏.is_empty() && !重装 {
+                    if !静默 {
+                        println!("{}", 语言::取("修复.不用"));
+                    }
+                    return ExitCode::SUCCESS;
+                }
+                // 修 = 按上次的选择把这套装的东西重写一遍（重装路径）
+                let 修打进度 = |x: f32, s: &str| {
+                    use std::io::Write;
+                    print!("\r  {:3.0}% {s}", x * 100.0);
+                    let _ = std::io::stdout().flush();
+                };
+                let 修进度: Option<&进度报> = if 静默 { None } else { Some(&修打进度) };
+                return match 装并管升级(
+                    &自身[..],
+                    &包,
+                    &修目录,
+                    静默,
+                    &选.跳过,
+                    &选.菜单组,
+                    选.档,
+                    选.要path,
+                    选.要桌面,
+                    选.要开始菜单,
+                    false,
+                    true,
+                    修进度,
+                ) {
+                    Ok(()) => {
+                        if !静默 {
+                            println!(
+                                "{}",
+                                语言::取("修复.补")
+                                    .to_string()
+                                    .replace("{0}", &(缺.len() + 坏.len()).to_string())
+                            );
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        if 看得见 {
+                            eprintln!("错误：{e}");
+                        } else {
+                            报框(&语言::取("框.安装失败"), &e, true);
+                        }
+                        ExitCode::FAILURE
+                    }
+                };
             }
 
             let 目标 = 目标参数.map(PathBuf::from).unwrap_or_else(|| {

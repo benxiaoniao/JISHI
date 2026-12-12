@@ -361,7 +361,7 @@ fn 引号(s: &str) -> String {
     out
 }
 
-fn 人类大小(n: i64) -> String {
+pub fn 人类大小(n: i64) -> String {
     const 单位: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;
     let mut i = 0;
@@ -390,6 +390,14 @@ pub fn 页数(概: &概况) -> usize {
         n += 1;
     }
     n
+}
+
+/// 这次是不是**往低版本装**（决定要不要多一页确认）。
+fn 是降级(概: &概况) -> bool {
+    match &概.已装 {
+        Some(旧) => jishi_ffi::installer::比版本(&概.版本, 旧) == std::cmp::Ordering::Less,
+        None => false,
+    }
 }
 
 pub fn 页面(概: &概况) -> String {
@@ -469,6 +477,13 @@ pub fn 页面(概: &概况) -> String {
             //    窗口照开、页面照显示，但**一个按钮都不work**（`ready` 也不发，
             //    `JISHI_SETUP_AUTO` 更不会触发），看起来只是「卡住了」。
             ("所有用户目录JS", 引号(&所有用户目录)),
+            // M289：往低版本装要单独确认一页（默认停在「不装」）
+            (
+                "降级默认",
+                if 是降级(概) { "true" } else { "false" }.to_string(),
+            ),
+            ("旧版本JS", 引号(概.已装.as_deref().unwrap_or(""))),
+            ("新版本JS", 引号(&概.版本)),
             ("升级说明", 升级说明),
             ("许可区", 许可区),
             ("组件区", 组件区),
@@ -581,6 +596,12 @@ const 模板: &str = r#"<!DOCTYPE html>
       <div class="row"><input id="group" type="text" value="{{默认菜单组}}" spellcheck="false"></div>
       <div class="hint">{{目录.开始菜单夹提示}}</div>
     </div>
+    <div class="pane" data-pane="downgrade">
+      <h2>{{页.降级}}</h2>
+      <p class="sub">{{降级.说明}}</p>
+      <div class="warn" id="downgrade-warn"></div>
+      <div class="hint">{{降级.后果}}</div>
+    </div>
     <div class="pane" data-pane="progress">
       <h2 id="ptitle">{{安装中.标题}}</h2>
       <div class="barwrap"><div id="bar"></div></div>
@@ -609,6 +630,10 @@ const 模板: &str = r#"<!DOCTYPE html>
   var HAS_COMPONENTS = {{组件默认}};
   var DEFAULT_ALL = {{所有用户默认}};
   var ALL_DIR = {{所有用户目录JS}};
+  // M289: a downgrade asks once, on its own step (default answer: do not install).
+  var HAS_DOWNGRADE = {{降级默认}};
+  var OLD_VER = {{旧版本JS}};
+  var NEW_VER = {{新版本JS}};
 
   function send(o) {
     var s = JSON.stringify(o);
@@ -619,6 +644,9 @@ const 模板: &str = r#"<!DOCTYPE html>
   var ORDER = ["welcome"];
   if (HAS_LICENSE) ORDER.push("license");
   ORDER.push("components", "place", "progress", "done");
+  // Downgrade confirmation sits between "place" and "progress": we only stop the
+  // user when they press Install. Same intent as `--allow-downgrade` on the silent path.
+  if (HAS_DOWNGRADE) ORDER.splice(ORDER.indexOf("progress"), 0, "downgrade");
   var at = 0;
 
   function total() { return ORDER.length; }
@@ -635,9 +663,15 @@ const 模板: &str = r#"<!DOCTYPE html>
     var next = $("next");
     next.style.display = (cur() === "progress") ? "none" : "";
     if (cur() === "done") { next.textContent = "{{关闭}}"; }
-    else if (at === total() - 2 && cur() === "place") { next.textContent = "{{安装}}"; }
+    else if (cur() === "place") { next.textContent = "{{安装}}"; }
+    else if (cur() === "downgrade") { next.textContent = "{{降级.仍要}}"; }
     else { next.textContent = "{{下一步}}"; }
     $("err").textContent = "";
+  }
+
+  function downgradeHint() {
+    var el = $("downgrade-warn");
+    if (el) { el.textContent = OLD_VER + " → " + NEW_VER; }
   }
 
   function scopeHint() {
@@ -735,7 +769,8 @@ const 模板: &str = r#"<!DOCTYPE html>
       $("err").textContent = "{{许可.必须接受}}";
       return;
     }
-    if (cur() !== "place") { at++; render(); return; }
+    if (cur() === "place" && HAS_DOWNGRADE) { at = ORDER.indexOf("downgrade"); render(); return; }
+    if (cur() !== "place" && cur() !== "downgrade") { at++; render(); return; }
     var c = collect();
     if (!c.dir) { $("err").textContent = "{{先选目录}}"; return; }
     $("next").disabled = true;
@@ -746,6 +781,7 @@ const 模板: &str = r#"<!DOCTYPE html>
 
   if (DEFAULT_ALL) { $("scope-all").checked = true; $("scope-user").checked = false; }
   scopeHint();
+  downgradeHint();
   render();
 
   // Handshake: the host installs its handler only *after* opening the window,
