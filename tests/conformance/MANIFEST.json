@@ -64,7 +64,7 @@
   "类别计数": {
     "examples": 43,
     "frontend": 1,
-    "lang": 141,
+    "lang": 143,
     "stdlib": 6
   },
   "语料": [
@@ -825,6 +825,13 @@
       "路径": "tests/cases/58_字节原语.jsh"
     },
     {
+      "id": "tests__cases__59_字节查找",
+      "产物哈希": "sha256:f0b2457350ba1152",
+      "内容哈希": "sha256:5cecb975ffbc801e",
+      "类别": "lang",
+      "路径": "tests/cases/59_字节查找.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -1399,6 +1406,13 @@
       "路径": "tests/error_cases/83_字节越界.jsh"
     },
     {
+      "id": "tests__error_cases__84_字节拆分空分隔",
+      "产物哈希": "sha256:8df5b96142b8b87e",
+      "内容哈希": "sha256:f5e8624652221b8b",
+      "类别": "lang",
+      "路径": "tests/error_cases/84_字节拆分空分隔.jsh"
+    },
+    {
       "id": "tests__frontend_cases__01_超范围整数",
       "产物哈希": "sha256:338f6685a1ad8e93",
       "内容哈希": "sha256:1561165ea3eb6425",
@@ -1406,5 +1420,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 191
+  "语料数": 193
 }

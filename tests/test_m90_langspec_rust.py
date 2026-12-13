@@ -274,8 +274,9 @@ def test_独立判据_lang_spec结构与关键事实():
     # M249：`包` 补 `列出` / `安装`（+2）⇒ 627；M269：`压缩字节`/`解压字节`/`表格.从行列表`
     # 各 +1 ⇒ **630**。
     # M291：新增 `字节`（8 个：连接 / 整数 / 无符号整数 / 读整数 / 读无符号整数 /
-    # 小数 / 读小数 / 缓冲）⇒ **57 模块 / 640 函数**。
-    assert sum(len(m["functions"]) for m in d["stdlib"]) == 640
+    # 小数 / 读小数 / 缓冲）；M292 再补 4 个（查找 / 包含 / 拆分 / 替换）
+    # ⇒ **57 模块 / 644 函数**。
+    assert sum(len(m["functions"]) for m in d["stdlib"]) == 644
     assert d["exceptions"] == _EXCEPTIONS
     assert [c["code"] for c in d["check_codes"]] == _CHECK_CODES
     # M131：包管理加了 E4000–E4009 共 10 个码 ⇒ 35 → 45。

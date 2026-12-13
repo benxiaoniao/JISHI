@@ -1,4 +1,4 @@
-//! 标准库 `字节`（Python 侧 `jishi/stdlib/字节.py`，8 个函数 + 一个缓冲句柄）。
+//! 标准库 `字节`（Python 侧 `jishi/stdlib/字节.py`，12 个函数 + 一个缓冲句柄）。
 //!
 //! M291：把数字按**宽度**与**端序**打成字节、把字节摊开成值，外加一个可变的
 //! 累积器句柄。设计取舍见 `docs/路径图-0.4.x.md` §3.5 与 `CHANGELOG.md` M291：
@@ -183,6 +183,65 @@ fn 取偏移(名: &str, v: Option<&Val>) -> Result<i128, crate::JishiError> {
             ),
         )),
     }
+}
+
+/// 「起点」：非负整数；超出长度不算错（那是「找不到」）。
+fn 取起点(名: &str, v: Option<&Val>) -> Result<usize, crate::JishiError> {
+    match v {
+        None => Ok(0),
+        Some(Val::Int(i)) => {
+            let n = i.get();
+            if n < 0 {
+                return Err(err(
+                    "值错误",
+                    format!("「{名}」的「起点」不能是负数：{n}"),
+                ));
+            }
+            Ok(n as usize)
+        }
+        Some(other) => Err(err(
+            "值错误",
+            format!(
+                "「{名}」的「起点」要是整数，得到了「{}」",
+                type_label(other)
+            ),
+        )),
+    }
+}
+
+/// 在 `数据[起..]` 里找 `目标` 第一次出现的位置（找不到 `None`）。
+///
+/// 📌 朴素滑窗：目标和数据都是内存里的短段（PNG 魔数、分隔符），没有引入
+///    memchr 依赖的必要；真慢了再换（先有判据，再谈优化）。
+fn 找位置(数据: &[u8], 目标: &[u8], 起: usize) -> Option<usize> {
+    if 起 > 数据.len() {
+        return None;
+    }
+    if 目标.is_empty() {
+        return Some(起);
+    }
+    if 目标.len() > 数据.len() - 起 {
+        return None;
+    }
+    let 末 = 数据.len() - 目标.len();
+    (起..=末).find(|&i| &数据[i..i + 目标.len()] == 目标)
+}
+
+/// `查找` / `包含` 共用。`允许起点` 决定收不收第三个参数（`包含` 不收）。
+fn 找位置带参(
+    名: &'static str,
+    args: &[Val],
+    允许起点: bool,
+) -> Result<Option<usize>, crate::JishiError> {
+    need_range(名, args, 2, if 允许起点 { 3 } else { 2 })?;
+    let 数据 = 取字节数据(名, &args[0])?;
+    let 目标 = 取字节数据(名, &args[1])?;
+    let 起 = if 允许起点 {
+        取起点(名, 参(args, 2))?
+    } else {
+        0
+    };
+    Ok(找位置(&数据, &目标, 起))
 }
 
 // ---------------------------------------------------------------------------
@@ -384,6 +443,70 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ),
                 )),
             }
+        },
+        "查找" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R {
+            match 找位置带参("查找", args, true)? {
+                Some(i) => Ok(Val::Int(crate::jint::JInt::new(i as i128))),
+                None => Ok(Val::Int(crate::jint::JInt::new(-1))),
+            }
+        },
+        "包含" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R {
+            Ok(Val::Bool(找位置带参("包含", args, false)?.is_some()))
+        },
+        "拆分" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R {
+            need_range("拆分", args, 2, 2)?;
+            let 数据 = 取字节数据("拆分", &args[0])?;
+            let 分隔 = 取字节数据("拆分", &args[1])?;
+            if 分隔.is_empty() {
+                return Err(err(
+                    "值错误",
+                    "「拆分」的「分隔符」不能为空 —— 要逐个字节分开，用 `遍历` 或 `缓冲`"
+                        .to_string(),
+                ));
+            }
+            // 连续两个分隔符中间是**空段**（协议分帧要的行为，与 Python 侧一致）
+            let mut 段们: Vec<Val> = Vec::new();
+            let mut 起 = 0usize;
+            let mut i = 0usize;
+            while i + 分隔.len() <= 数据.len() {
+                if &数据[i..i + 分隔.len()] == &分隔[..] {
+                    段们.push(Val::Bytes(Rc::new(数据[起..i].to_vec())));
+                    i += 分隔.len();
+                    起 = i;
+                } else {
+                    i += 1;
+                }
+            }
+            段们.push(Val::Bytes(Rc::new(数据[起..].to_vec())));
+            Ok(crate::list_new(段们))
+        },
+        "替换" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R {
+            need_range("替换", args, 3, 3)?;
+            let 数据 = 取字节数据("替换", &args[0])?;
+            let 旧 = 取字节数据("替换", &args[1])?;
+            let 新 = 取字节数据("替换", &args[2])?;
+            if 旧.is_empty() {
+                return Err(err(
+                    "值错误",
+                    "「替换」的「旧」不能为空 —— 要插入一段就用 `连接` 或 `缓冲`"
+                        .to_string(),
+                ));
+            }
+            let mut 出: Vec<u8> = Vec::with_capacity(数据.len());
+            let mut 起 = 0usize;
+            let mut i = 0usize;
+            while i + 旧.len() <= 数据.len() {
+                if &数据[i..i + 旧.len()] == &旧[..] {
+                    出.extend_from_slice(&数据[起..i]);
+                    出.extend_from_slice(&新);
+                    i += 旧.len();
+                    起 = i;
+                } else {
+                    i += 1;
+                }
+            }
+            出.extend_from_slice(&数据[起..]);
+            Ok(Val::Bytes(Rc::new(出)))
         },
         "缓冲" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R {
             need_range("缓冲", args, 0, 0)?;
