@@ -386,13 +386,26 @@ def test_排班逐字相同() -> None:
 # ④ 失败清单逐字相同（真跑一轮）
 # ---------------------------------------------------------------------------
 
+#: 最近一轮的原始输出（诊断用：CI 上出问题时，报错里要看得见批跑自己说了什么）
+最近: dict[str, subprocess.CompletedProcess] = {}
+
+
+def _诊断(标签: str) -> str:
+    r = 最近.get(标签)
+    if r is None:
+        return "（没有记录）"
+    return (f"\n--- {标签} 退出码 {r.returncode} ---\n"
+            f"{r.stdout[-1800:]}\n--- stderr ---\n{r.stderr[-800:]}")
+
+
 def _跑一轮(命令: list[str], 标签: str, 额外环境: dict | None = None) -> dict:
     台账 = _造台账(夹具们, 厚文件=夹具们[0], 标签=f"跑_{标签}")
     对拍 = tmp_bc_path(f"结果_{标签}.json")
     r = _跑(命令 + ["--只并行", "-n", "2", "--台账", str(台账),
                     "--对拍", str(对拍), "--只这些", *夹具们], 额外环境=额外环境)
-    assert r.returncode in (0, 1), r.stderr[-1500:]
-    assert 对拍.is_file(), f"{标签} 没产出对拍文件：\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}"
+    最近[标签] = r
+    assert r.returncode in (0, 1), f"{标签} 退出码 {r.returncode}：\n" + _诊断(标签)
+    assert 对拍.is_file(), f"{标签} 没产出对拍文件" + _诊断(标签)
     return _读json(对拍)
 
 
@@ -401,8 +414,9 @@ def test_失败清单逐字相同() -> None:
     基 = _跑一轮(_基石(), "js")
     参考 = _跑一轮([sys.executable, str(批跑PY)], "py")
 
+    assert 参考["用例"] > 0, "批跑一条用例都没跑到 —— " + _诊断("py")
     for 键 in ("失败", "用例", "通过", "跳过", "计数不符"):
-        assert 基[键] == 参考[键], f"「{键}」不一致：{参考[键]} vs {基[键]}"
+        assert 基[键] == 参考[键], f"「{键}」不一致：{参考[键]} vs {基[键]}" + _诊断("py")
     assert 参考["失败"] == [
         "tests/_批跑对拍/对拍_有红.py::test_丙_夹具会炸",
         "tests/_批跑对拍/对拍_有红.py::test_乙_会红",
@@ -439,10 +453,30 @@ def test_颜色不会打乱解析() -> None:
                  额外环境={"PY_COLORS": "1", "FORCE_COLOR": "1"})
     for 键 in ("失败", "用例", "通过", "跳过"):
         assert 彩[键] == 干[键], f"上色之后「{键}」就变了：{彩[键]} vs {干[键]}"
+    assert 彩["用例"] > 0, "上色那轮一条用例都没跑到 —— " + _诊断("有色")
     assert 彩["失败"] == [
         "tests/_批跑对拍/对拍_有红.py::test_丙_夹具会炸",
         "tests/_批跑对拍/对拍_有红.py::test_乙_会红",
     ], "上色之后失败清单空了 —— 多半是 `--color=no` 被谁拿掉了"
+
+
+def test_缺pytest_timeout要说人话() -> None:
+    """子 pytest 不认 `--timeout` 时，批跑要**指名道姓**说「多半没装 pytest-timeout」。
+
+    来由（真事，M293 连红两轮 CI）：CI 的 `pip install pytest pytest-xdist` 里**没有**
+    `pytest-timeout`，于是每个单元一启动就退码 4、一行收尾都没有 ——
+    症状是「用例 0、失败清单空」，看着像解析坏了，其实是**参数都不认**。
+    本机 venv 里装着那个包，所以本地永远复现不了。
+
+    这里用 `PYTEST_ADDOPTS=-p no:timeout` 把插件在**子进程里**关掉来复现（不碰本机环境）。
+    """
+    台账 = _造台账(夹具们, 厚文件=夹具们[0], 标签="缺插件")
+    对拍 = tmp_bc_path("缺插件.json")
+    r = _跑([sys.executable, str(批跑PY), "--只并行", "-n", "1",
+             "--台账", str(台账), "--对拍", str(对拍), "--只这些", *夹具们],
+            额外环境={"PYTEST_ADDOPTS": "-p no:timeout"})
+    assert "pytest-timeout" in r.stdout, "没给出「多半没装 pytest-timeout」这句人话：\n" \
+        + r.stdout[-1500:]
 
 
 # ---------------------------------------------------------------------------

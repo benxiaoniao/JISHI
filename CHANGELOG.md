@@ -85,10 +85,23 @@ pytest <单元> -vv --tb=line -rfEs --durations=0 -p no:cacheprovider --timeout 
 两边本来就该一致 —— 这一处是「三个宿主语义一致、性能差一截」的典型。
 📌 保护它的是墙钟判据（`test_墙钟差不超过五个百分点`）：缓存再掉，那条就会逼近 5%。
 
-**判据 12 条**
+**🔴 CI 连红两轮的两个环境陷阱（都是「本机永远复现不了」那类）**
 
-- `tests/test_m293_batch_parity.py` **10 条**：协议参数只留一个 `-r` · 真日志解析两版一致 ·
+1. **颜色**：GitHub Actions 的环境让子进程输出带 ANSI 转义 ⇒ 进度行/短摘要一条都认不出来
+   （用例 0、失败清单空）。修法：喂给「要解析」的日志一律 `--color=no`。
+2. **`pytest-timeout` 没装**：CI 的 `pip install pytest pytest-xdist` 里没有它，而批跑的
+   每个单元都带 `--timeout`（AGENTS §1 第 3 条）⇒ 子 pytest 一启动就退码 4、
+   报 `unrecognized arguments: --timeout`，症状同样是「用例 0、失败清单空」。
+   修法：两个 workflow 的安装行补上 `pytest-timeout`；批跑见到这句就**指名道姓**
+   说「多半没装 pytest-timeout」（判据 `test_缺pytest_timeout要说人话`）。
+   📌 教训：**「本机过 = CI 过」在「子进程参数 / 输出形状」上不成立** ——
+   判据要么自己造那个环境（`PY_COLORS=1` / `-p no:timeout`），要么别依赖它。
+
+**判据 13 条**
+
+- `tests/test_m293_batch_parity.py` **11 条**：协议参数只留一个 `-r` · 真日志解析两版一致 ·
   收集错误进失败清单 · 超一分钟的收尾行 · **带空格与换行的节点名** · **颜色不打乱解析** ·
+  **颜色不打乱解析** · **缺 pytest-timeout 要说人话** ·
   排班逐字相同（切块 + 合并两支都走到）· 失败清单逐字相同 · 树遍历宿主也一致 ·
   墙钟差 ≤5%（`计时`，只判发行宿主）；
 - `tests/test_m293_exec_pipe.py` **2 条**：30 万字节的 stdout + stderr，两个宿主都要收全。
@@ -118,7 +131,7 @@ pytest <单元> -vv --tb=line -rfEs --durations=0 -p no:cacheprovider --timeout 
 **固定成本**：无新增模块 / 函数 —— 三个生成器、`test_m90`/`m212`/`m224`、
 `conformance` **一个都不用动**（这一站只动工具）。
 
-**全量**：**4937 项 / 4894 通过 / 43 跳过 / 0 失败**（并行 4857 项 396 秒 + 串行 80 项 363 秒）。
+**全量**：**4938 项 / 4895 通过 / 43 跳过 / 0 失败**（并行 4858 项 389 秒 + 串行 80 项 355 秒）。
 
 ### M292 · 字节原语 ②：查找 / 包含 / 拆分 / 替换（二进制分帧不转文本）
 

@@ -567,7 +567,14 @@ def 跑并行(环境: dict[str, str], 槽数: int, 看排班: bool, 额外: list
         fh.close()
         信息["用时"] = time.perf_counter() - 信息.pop("起")
         信息["码"] = p.returncode
-        报告 = 解析报告(读文本(信息["日志"]))
+        全文 = 读文本(信息["日志"])
+        报告 = 解析报告(全文)
+        if not 报告["结束"] and "unrecognized arguments" in 全文:
+            # 最常见的成因：跑 pytest 的那个解释器里**没装 pytest-timeout**
+            # （`--timeout` 是它给的参数）。CI 上少装一个包 = 每个单元一启动就退码 4，
+            # 症状是「用例 0、失败清单空」，看日志的人不该再猜一遍（M293 连红两轮）。
+            print(f"    ⚠️ 「{信息['名']}」的子 pytest 不认某个参数（多半没装 "
+                  f"pytest-timeout）：{信息['日志'].name}", flush=True)
         完成.append((信息, 报告))
         if 信息["用时"] > 15:      # 慢的当场报出来，别让「为什么慢」没人看见
             print(f"    ⏱ {信息['用时']:6.1f}s  {信息['名']}"

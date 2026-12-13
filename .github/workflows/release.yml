@@ -47,7 +47,7 @@ jobs:
           python -m pip install --upgrade pip
           # `pytest-xdist`：CI 上原来**没有 `-n`**，3.7k 条用例一条条跑
           # （windows 实测 101 分钟，占整个发版墙时的 96%）。
-          python -m pip install -e . pyinstaller pytest pytest-xdist
+          python -m pip install -e . pyinstaller pytest pytest-xdist pytest-timeout
 
       # R8.3：发行包改成 **cargo 产物**（单二进制）。runner 自带 rustup，
       # 但显式钉一下 stable，免得哪天镜像变了。

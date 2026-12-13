@@ -60,7 +60,12 @@ jobs:
         # 🔴 `pytest-xdist`（2026-10-17 加）：CI 上原来**没有 `-n`**，3.7k 条用例
         # **一条一条跑** —— Windows 上实测 **101 分钟**（本机 `-n 12` 只要 6 分钟）。
         # 这是发版墙时的**唯一大头**，比缓存/矩阵那些优化都重要。
-        run: python -m pip install pytest pytest-xdist
+        # 🔴 `pytest-timeout`（M293）：批跑/全量脚本的每个单元都带
+        #    `--timeout 180 --timeout-method thread`（AGENTS §1 第 3 条：卡住的用例
+        #    判失败、别让一轮永远停住）。CI 少装它 ⇒ **子 pytest 直接
+        #    `unrecognized arguments: --timeout`**，症状是「用例 0、失败清单空」，
+        #    而本机（venv 里装着）永远复现不了 —— M293 就是在这儿连红两轮的。
+        run: python -m pip install pytest pytest-xdist pytest-timeout
 
       - name: 安装项目（可编辑）
         run: python -m pip install -e .
