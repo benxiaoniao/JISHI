@@ -115,10 +115,15 @@ def _有发行宿主() -> bool:
     return rust_exe_path().is_file()
 
 
-def _跑(命令: list[str], 超时: int = 600) -> subprocess.CompletedProcess:
+def _跑(命令: list[str], 超时: int = 600, 额外环境: dict | None = None
+        ) -> subprocess.CompletedProcess:
     环境 = dict(os.environ)
     环境["PYTHONIOENCODING"] = "utf-8"
     环境.pop("JISHI_NO_GUI", None)   # 批跑自己会设默认值，别让外层串进来
+    环境.pop("PY_COLORS", None)      # 颜色要显式给（见 test_颜色不会打乱解析）
+    环境.pop("FORCE_COLOR", None)
+    if 额外环境:
+        环境.update(额外环境)
     return subprocess.run(命令, cwd=str(ROOT), capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=超时, env=环境)
 
@@ -381,11 +386,11 @@ def test_排班逐字相同() -> None:
 # ④ 失败清单逐字相同（真跑一轮）
 # ---------------------------------------------------------------------------
 
-def _跑一轮(命令: list[str], 标签: str) -> dict:
+def _跑一轮(命令: list[str], 标签: str, 额外环境: dict | None = None) -> dict:
     台账 = _造台账(夹具们, 厚文件=夹具们[0], 标签=f"跑_{标签}")
     对拍 = tmp_bc_path(f"结果_{标签}.json")
     r = _跑(命令 + ["--只并行", "-n", "2", "--台账", str(台账),
-                    "--对拍", str(对拍), "--只这些", *夹具们])
+                    "--对拍", str(对拍), "--只这些", *夹具们], 额外环境=额外环境)
     assert r.returncode in (0, 1), r.stderr[-1500:]
     assert 对拍.is_file(), f"{标签} 没产出对拍文件：\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}"
     return _读json(对拍)
@@ -417,6 +422,27 @@ def test_树遍历宿主也一致() -> None:
     树 = _跑一轮(_树遍历(), "walk")
     for 键 in ("失败", "用例", "通过", "跳过", "计数不符"):
         assert 树[键] == 发行[键], f"树遍历与发行宿主「{键}」不一致"
+
+
+def test_颜色不会打乱解析() -> None:
+    """🔴 环境逼出彩色输出时，批跑照样要数得对（M293 在 CI 上被打红才补的这条）。
+
+    GitHub Actions 的环境会让**子进程**输出带 ANSI 转义：
+    `… <ESC>[32mPASSED`、`<ESC>[31mFAILED …` —— 于是进度行和短摘要**一条都认不出来**，
+    用例数变 0、失败清单变空，而**本机永远复现不了**（没有 tty 就不上色）。
+    修法是给「要解析的日志」一律 `--color=no`（命令行优先于环境变量）。
+
+    这条判据就是把 `PY_COLORS=1` 塞进环境，要求**结果与没颜色时逐字相同**。
+    """
+    干 = _跑一轮([sys.executable, str(批跑PY)], "无色")
+    彩 = _跑一轮([sys.executable, str(批跑PY)], "有色",
+                 额外环境={"PY_COLORS": "1", "FORCE_COLOR": "1"})
+    for 键 in ("失败", "用例", "通过", "跳过"):
+        assert 彩[键] == 干[键], f"上色之后「{键}」就变了：{彩[键]} vs {干[键]}"
+    assert 彩["失败"] == [
+        "tests/_批跑对拍/对拍_有红.py::test_丙_夹具会炸",
+        "tests/_批跑对拍/对拍_有红.py::test_乙_会红",
+    ], "上色之后失败清单空了 —— 多半是 `--color=no` 被谁拿掉了"
 
 
 # ---------------------------------------------------------------------------

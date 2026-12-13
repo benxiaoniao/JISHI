@@ -477,7 +477,12 @@ def 单元参数(单元: dict, 额外: list[str]) -> list[str]:
     return [sys.executable, "-m", "pytest", *单元["参数"],
             # `-vv` 不是「话多」：`--durations=0` 在 verbosity < 2 时会把
             # <0.005s 的耗时**藏起来**，台账就全成 0.00（见文件头第 2 条）。
-            "-vv", "--tb=line",
+            # 🔴 **必须关颜色**（M293 被 CI 打红才发现的）：GitHub Actions 的环境里
+            #    子进程会带 ANSI 转义 —— 进度行变成 `… <ESC>[32mPASSED`、短摘要变成
+            #    `<ESC>[31mFAILED …`，于是**一条都认不出来**（用例 0、失败清单空），
+            #    而本机永远复现不了（没有 tty，也就不上色）。
+            #    ⇒ 喂给「要解析」的日志一律 `--color=no`。
+            "--color=no", "-vv", "--tb=line",
             # 🔴 **只能有一个 `-r`**：它 action="store"，写两个就是后者覆盖前者
             #    （`-rfE -rs` 会让失败清单整个消失）。见文件头第 1 条。
             "-rfEs",
@@ -764,7 +769,7 @@ def 跑串行(环境: dict[str, str], 目标们: list[str]) -> tuple[bool, float
     目录 = 构建 / "批跑_计时"
     目录.mkdir(exist_ok=True)
     日志 = 目录 / f"计时_{time.strftime('%m%d_%H%M%S')}_{os.getpid()}.log"
-    参数 = [sys.executable, "-m", "pytest", *目标们, "-q", "-m", "计时",
+    参数 = [sys.executable, "-m", "pytest", *目标们, "--color=no", "-q", "-m", "计时",
             "--tb=short", "-rfEs", "-p", "no:cacheprovider"]
     起 = time.perf_counter()
     with open(日志, "w", encoding="utf-8") as fh:
