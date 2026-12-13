@@ -253,6 +253,10 @@ def test_默认这条路照常出安装包_载荷是我们的(tmp_path):
     assert 码 == 0, 文[-400:]
     包 = 出 / "m290z-1.0.0-windows-x64-setup.exe"
     assert 包.is_file(), f"没出安装包：{list(出.iterdir())}"
+    # POSIX 上 `fs::write` 写出来的文件没有可执行位 ⇒ 直接跑会 PermissionError
+    # （M198 / M288 在别处踩过同一条）。这里要**真跑它**问「装的是什么」。
+    if os.name != "nt":
+        os.chmod(包, 0o755)
 
     # 尾部索引：`[存根][载荷][偏移 u64][长度 u64]["JISHIPK1"]`
     尾 = 包.read_bytes()[-8:]
