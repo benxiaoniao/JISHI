@@ -93,6 +93,7 @@ pub(crate) mod gamekit;
 //: M208：操控（动作 → 键的映射 + 手柄）。叫「操控」不叫「输入」，因为
 //: `输入()` 是内建（读 stdin），同名会让每次导入都刷一句遮蔽提示。
 pub(crate) mod input;
+mod bytesmod;
 mod encode;
 mod htmlmod;
 mod diffmod;
@@ -183,6 +184,8 @@ pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, 
         ("向量", vector::module),
         ("矩阵", matrix::module),
         ("标识", ident::module),
+        // M291：字节原语（打包 / 解包 / 可变的累积器）
+        ("字节", bytesmod::module),
         ("编码", encode::module),
         ("html", htmlmod::module),
         ("对比", diffmod::module),

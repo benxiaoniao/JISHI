@@ -58,13 +58,13 @@
   ],
   "格式版本": 4,
   "生成环境": {
-    "jishi": "0.3.9",
+    "jishi": "0.3.12",
     "python": "3.13.14"
   },
   "类别计数": {
     "examples": 43,
     "frontend": 1,
-    "lang": 139,
+    "lang": 141,
     "stdlib": 6
   },
   "语料": [
@@ -818,6 +818,13 @@
       "路径": "tests/cases/57_闭包捕获循环变量.jsh"
     },
     {
+      "id": "tests__cases__58_字节原语",
+      "产物哈希": "sha256:d543d5701dec7c5d",
+      "内容哈希": "sha256:090963d0636a3966",
+      "类别": "lang",
+      "路径": "tests/cases/58_字节原语.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -1385,6 +1392,13 @@
       "路径": "tests/error_cases/82_循环体作用域.jsh"
     },
     {
+      "id": "tests__error_cases__83_字节越界",
+      "产物哈希": "sha256:28f44bfacee072e4",
+      "内容哈希": "sha256:be51b8ba4dd15407",
+      "类别": "lang",
+      "路径": "tests/error_cases/83_字节越界.jsh"
+    },
+    {
       "id": "tests__frontend_cases__01_超范围整数",
       "产物哈希": "sha256:338f6685a1ad8e93",
       "内容哈希": "sha256:1561165ea3eb6425",
@@ -1392,5 +1406,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 189
+  "语料数": 191
 }
