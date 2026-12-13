@@ -7,6 +7,8 @@
 //!   仍然是 FFI / 系统命令，**不是第三方 crate**。
 //! - **`执行` 的超时**：`std::process::Child` 没有带超时的 `wait`，
 //!   所以自己轮询 `try_wait`，超时就 `kill` 并报中文错。
+//!   🔴 **两条流各起一个读线程**（M293）：管道只有 64KB，一边等退出一边不读，
+//!   子进程写满就互锁 —— 大输出（如 `pytest --collect-only` 25 万字节）必挂到超时。
 //!
 //! `执行` 的输出按 Python 的顺序拼：**先 stdout、再 stderr**，都用
 //! UTF-8（非法字节替换成 `\u{FFFD}`，与 Python 的 `errors="replace"` 同）。
@@ -328,6 +330,20 @@ fn run_command(command: &mut Command, timeout: f64) -> Result<(i32, Vec<u8>, Vec
         .spawn()
         .map_err(|e| err("运行期错误", format!("执行命令失败：{e}")))?;
 
+    // 🔴 **必须「边跑边读」**（M293 抓到的真 bug，2026-12-13）：
+    //    原来是「轮询 try_wait 等它退出 → 退出后再 read_to_end 收两条流」。
+    //    管道缓冲区只有 64KB：子进程写满就**堵在 write 上**，父进程又在等它退出 ——
+    //    两边互锁，只能干等到超时。
+    //    症状极隐蔽：小输出（判据里那些）永远正常，一碰到大输出就「命令执行超过 N 秒」，
+    //    而那条命令其实 0.1 秒就跑完了（实测：`pytest --collect-only` 25 万字节 ⇒ 必挂）。
+    //    ⇒ 两个流各起一个读线程，主线程只管等退出。
+    let 出管 = child.stdout.take();
+    let 错管 = child.stderr.take();
+    let (送, 收) = std::sync::mpsc::channel::<(u8, Vec<u8>)>();
+    起读线程(&送, 出管, 0);
+    起读线程(&送, 错管, 1);
+    drop(送);
+
     let deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.1));
     let status = loop {
         match child.try_wait() {
@@ -347,15 +363,37 @@ fn run_command(command: &mut Command, timeout: f64) -> Result<(i32, Vec<u8>, Vec
         }
     };
 
+    // 子进程已退出 ⇒ 两个管道的写端都关了 ⇒ 读线程很快返回。
+    // ⚠️ 给个上限而不是无限等：**孙进程攥着 stdout** 时管道永不 EOF
+    //    （`进程` 模块为这件事专门规定「等待只等直接子进程」）——
+    //    这里也不能让一句 `系统.执行` 把整台机器挂住。
     let mut out = Vec::new();
     let mut errout = Vec::new();
-    if let Some(mut h) = child.stdout.take() {
-        let _ = h.read_to_end(&mut out);
-    }
-    if let Some(mut h) = child.stderr.take() {
-        let _ = h.read_to_end(&mut errout);
+    for _ in 0..2 {
+        match 收.recv_timeout(Duration::from_secs(10)) {
+            Ok((0, v)) => out = v,
+            Ok((_, v)) => errout = v,
+            Err(_) => break,
+        }
     }
     Ok((status.code().unwrap_or(-1), out, errout))
+}
+
+/// 给一条管道起一个读线程，读完把 `(编号, 字节)` 送回 `送`。
+fn 起读线程<R: Read + Send + 'static>(
+    送: &std::sync::mpsc::Sender<(u8, Vec<u8>)>,
+    管: Option<R>,
+    编号: u8,
+) {
+    let 送 = 送.clone();
+    let mut 管 = 管;
+    std::thread::spawn(move || {
+        let mut v = Vec::new();
+        if let Some(h) = 管.as_mut() {
+            let _ = h.read_to_end(&mut v);
+        }
+        let _ = 送.send((编号, v));
+    });
 }
 
 fn timeout_of(v: Option<&Val>) -> Result<f64, crate::JishiError> {

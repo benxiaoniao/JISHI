@@ -131,6 +131,7 @@ enum Node {
     Repeat { inner: Box<Node>, min: u32, max: u32, greedy: bool },
 }
 
+#[derive(Clone)]
 struct Prog {
     root: Node,
     ngroups: usize,
@@ -905,8 +906,33 @@ fn expand(tpl: &str, inp: &[char], caps: &Caps) -> Result<String, JishiError> {
 // 模块
 // ---------------------------------------------------------------------------
 
+thread_local! {
+    /// 模式 → 编译好的程序。
+    ///
+    /// 🔴 **为什么要有**（M293，批跑·基石版撞出来的）：原来 `正则.*` 的**每个入口**
+    /// 都是「每次调用都 `compile(pattern)`」—— 模式却一直是那几条。逐行解析一份
+    /// pytest 日志要几千次调用，重解析纯属白烧（实测：基石版批跑因此比 Python 版
+    /// 慢 3~4%）。Python 宿主那边 `re.compile` **自带缓存**，两边本来就该一致。
+    static 编译缓存: std::cell::RefCell<std::collections::HashMap<String, Prog>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 fn build(pattern: &Val) -> Result<Prog, JishiError> {
-    compile(&as_text(pattern))
+    let 源 = as_text(pattern);
+    if let Some(p) = 编译缓存.with(|c| c.borrow().get(&源).cloned()) {
+        return Ok(p);
+    }
+    let p = compile(&源)?;
+    编译缓存.with(|c| {
+        let mut m = c.borrow_mut();
+        // 上限 64 条：别让「用户用随机字符串拼模式」把内存吃光（清掉重来，
+        // 不按 LRU —— 这里是缓存不是语义，清空只影响一次重编译）
+        if m.len() >= 64 {
+            m.clear();
+        }
+        m.insert(源, p.clone());
+    });
+    Ok(p)
 }
 
 /// 跑一次匹配并**带上步数上限**（M161）：超限就报错，而不是把程序挂死。
