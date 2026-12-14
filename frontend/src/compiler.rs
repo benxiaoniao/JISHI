@@ -2193,6 +2193,11 @@ fn compile_expanded(expanded: &Node, filename: &str) -> Module {
     // JIT 的指令白名单还不认 `BIN_FF`/`BIN_FC`，开了会让那几个循环不再被 JIT 编译。
     if 启用超指令 {
         融合超指令(&mut em.m);
+        // M295：设值超指令要看**融合后**的指令（值那一条常是 `BIN_GC`）——
+        // 与 Python 侧 `_融合设值` 同口径（conformance 逐字比两个前端的产物）。
+        for code in em.m.codes.iter_mut() {
+            融合设值(code);
+        }
     }
     em.m
 }
@@ -2242,6 +2247,94 @@ fn 一定已绑定(code: &Code, 指令们: &[Instr], 位置: usize, 槽: i64) ->
     if code.param_local.iter().any(|&x| x == 槽 as i64) { return true; }
     if code.param_cell.iter().any(|&x| x == 槽 as i64) { return true; }
     (0..位置).rev().any(|j| 指令们[j].op == op::STORE_FAST && 指令们[j].a == 槽 as i64)
+}
+
+/// **M295**：`LOAD_x a + LOAD_x b + <压一条值> + SET_ITEM` ⇒ 一条。
+///
+/// 与 `compiler.py::_融合设值` **同口径**（两个前端的字节码要逐字节相同）。
+/// 必须跑在 [`融合超指令`] 之后 —— 值那一条常常是 `BIN_GC`。
+fn 融合设值(code: &mut Code) {
+    let old = std::mem::take(&mut code.instrs);
+    if old.len() < 4 {
+        code.instrs = old;
+        return;
+    }
+    // 🔴 窗口里任何一条都不能是**跳转目标**（与 Python 侧同口径）：
+    //    条件分支会跳到 `SET_ITEM` 那一条，融合之后值那条挪了位置，
+    //    跳过来就没有值可弹（症状：`遍历` 里 panic / IndexError）。
+    let mut 目标集: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    for ins0 in &old {
+        for &idx in 跳转字段(ins0.op) {
+            let x = if idx == 0 { ins0.a } else { ins0.b };
+            if x >= 0 { 目标集.insert(x); }
+        }
+    }
+    let 压一条 = |op: i64| -> bool {
+        op == op::LOAD_CONST || op == op::LOAD_FAST || op == op::LOAD_GLOBAL
+            || op == op::BIN_FF || op == op::BIN_FC || op == op::BIN_GG || op == op::BIN_GC
+    };
+    let mut 新: Vec<Instr> = Vec::with_capacity(old.len());
+    let mut 映: Vec<usize> = vec![0; old.len()];
+    let mut i = 0usize;
+    while i < old.len() {
+        if i + 3 < old.len() {
+            let (a, b, v, s4) = (&old[i], &old[i + 1], &old[i + 2], &old[i + 3]);
+            if s4.op == op::SET_ITEM
+                && !(目标集.contains(&(i as i64)) || 目标集.contains(&((i + 1) as i64))
+                     || 目标集.contains(&((i + 2) as i64))
+                     || 目标集.contains(&((i + 3) as i64)))
+                && (a.op == op::LOAD_FAST || a.op == op::LOAD_GLOBAL)
+                && b.op == a.op
+                && a.line == b.line && b.line == v.line && v.line == s4.line
+                && 压一条(v.op)
+            {
+                let 值已绑 = (v.op != op::LOAD_FAST && v.op != op::LOAD_GLOBAL)
+                    || 查已绑定(code, &old, i, v.op, v.a);
+                if 值已绑
+                    && 查已绑定(code, &old, i, a.op, a.a)
+                    && 查已绑定(code, &old, i, b.op, b.a)
+                {
+                    // 🔴 值那条**原样留在前面**：它自己取数（读槽/常量），
+                    //    不消费栈 —— 吞掉它等于少算一次值。顺序变成
+                    //    「先算值，再 SETITEM 从槽里取容器与键」，4 条 → 2 条。
+                    let 局 = a.op == op::LOAD_FAST;
+                    新.push(old[i + 2].clone());
+                    映[i + 2] = 新.len() - 1;
+                    映[i] = 新.len();
+                    映[i + 1] = 新.len();
+                    映[i + 3] = 新.len();
+                    新.push(Instr {
+                        op: if 局 { op::SETITEM_FF } else { op::SETITEM_GG },
+                        a: a.a, b: b.a, c: 0,
+                        // 行列取 `SET_ITEM`（「不能按下标赋值」要指方括号那一列）
+                        line: s4.line, col: s4.col, stmt_line: a.stmt_line,
+                    });
+                    i += 4;
+                    continue;
+                }
+            }
+        }
+        映[i] = 新.len();
+        新.push(old[i].clone());
+        i += 1;
+    }
+    if 新.len() == old.len() {
+        code.instrs = old;
+        return;
+    }
+    let 尾 = 新.len();
+    let oldlen = old.len();
+    let f = |x: i64| -> i64 {
+        if x < 0 { return x; }
+        if x as usize >= oldlen { return 尾 as i64; }
+        映[x as usize] as i64
+    };
+    for ins in 新.iter_mut() {
+        for &idx in 跳转字段(ins.op) {
+            if idx == 0 { ins.a = f(ins.a); } else { ins.b = f(ins.b); }
+        }
+    }
+    code.instrs = 新;
 }
 
 fn 融合超指令(m: &mut Module) {

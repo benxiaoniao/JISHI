@@ -166,10 +166,23 @@ enum DictKey {
     ///
     /// 归一到一起的判据是 `Val::eq`：`1 == 1.0`、`真 == 1`、`假 == 0`
     /// 都是真 → 它们的哈希键必须相同（哈希与相等必须一致）。
-    Int(i128),
+    ///
+    /// 🔴 **M295：载荷是 `JInt`（对齐 8），不是裸 `i128`（对齐 16）**。
+    /// `i128` 的 16 字节对齐会把**整个枚举**顶到 32、`HashMap` 表项 48 ——
+    /// 同机实测插入 **92 ns/次**；换成 `JInt` 之后 24/32 ⇒ **46 ns/次**。
+    /// 这跟 M214 给 `Val::Int` 换壳是同一个理由（见 `jint.rs` 文件头）。
+    Int(jint::JInt),
     Str(jstr::JStr),
     /// 字节（M113）：与 `Val::Bytes` 一一对应，**可以当字典键 / 集合成员**。
-    Bytes(Vec<u8>),
+    ///
+    /// 🔴 **M295：载荷从 `Vec<u8>` 换成 `Rc<Vec<u8>>`**（与 `Val::Bytes` 同一份）。
+    /// 两个好处，第二个才是关键：
+    /// ① 造键不再**深拷贝整个字节串**（原来是 `b.as_ref().clone()`）；
+    /// ② `Vec<u8>` 是 24 字节，把整个 `DictKey` 顶到 **32**（`size_of` 实测），
+    ///    `HashMap` 的每个表项 48 字节 —— 插入实测 **92 ns/次**；
+    ///    换成 `Rc` 之后 `DictKey` 24、表项 32 ⇒ **46 ns/次**（同机 A/B）。
+    ///    `Val` 是 24 字节，字典又是最热的容器，这个尺寸是会被放大的。
+    Bytes(Rc<Vec<u8>>),
     /// **非整数浮点**（`1.5` / `±inf`）。存 `to_bits()`，`-0.0` 已归一成正零。
     ///
     /// ⚠️ **只有集合用它**（`set_key`）—— 字典**不能**：精确小数可以做字典键，
@@ -778,11 +791,11 @@ fn dict_key(v: &Val) -> Option<DictKey> {
         // 布尔按数字归键：`真 == 1`、`假 == 0` 为真（见 `Val::eq`），
         // 哈希必须跟着一致，否则 `d[真]` 与 `d[1]` 会裂成两个键。
         // Node 侧的 `setKey` 一直这么做（注释里写着「Python 里 True == 1」）。
-        Val::Bool(b) => Some(DictKey::Int(if *b { 1 } else { 0 })),
+        Val::Bool(b) => Some(DictKey::Int(jint::JInt::new(if *b { 1 } else { 0 }))),
         Val::Int(i) => {
             let n = i.get();
             if n.abs() < INT_KEY_LIMIT {
-                Some(DictKey::Int(n))
+                Some(DictKey::Int(jint::JInt::new(n)))
             } else {
                 None
             }
@@ -791,14 +804,14 @@ fn dict_key(v: &Val) -> Option<DictKey> {
             // `-0.0 == 0.0` 为真，所以先归一到正零
             let f = if *f == 0.0 { 0.0 } else { *f };
             if f.is_finite() && f.fract() == 0.0 && f.abs() < INT_KEY_LIMIT as f64 {
-                Some(DictKey::Int(f as i128))
+                Some(DictKey::Int(jint::JInt::new(f as i128)))
             } else {
                 None
             }
         }
         Val::Str(s) => Some(DictKey::Str(s.clone())),
         // 字节（M113）：不可变 ⇒ 可以当字典键（D79 §三）
-        Val::Bytes(b) => Some(DictKey::Bytes(b.as_ref().clone())),
+        Val::Bytes(b) => Some(DictKey::Bytes(Rc::clone(b))),
         _ => None,
     }
 }
@@ -815,8 +828,8 @@ fn dict_key(v: &Val) -> Option<DictKey> {
 fn set_key(v: &Val) -> Option<DictKey> {
     match v {
         Val::None_ => Some(DictKey::None_),
-        Val::Bool(b) => Some(DictKey::Int(if *b { 1 } else { 0 })),  // 见 `dict_key`
-        Val::Int(i) => Some(DictKey::Int(i.get())),
+        Val::Bool(b) => Some(DictKey::Int(jint::JInt::new(if *b { 1 } else { 0 }))),  // 见 `dict_key`
+        Val::Int(i) => Some(DictKey::Int(jint::JInt::new(i.get()))),
         Val::Float(f) => {
             if f.is_nan() {
                 return None;
@@ -824,14 +837,14 @@ fn set_key(v: &Val) -> Option<DictKey> {
             // `-0.0 == 0.0` 为真 → 先归一到正零（否则两个「相等」的值落不同桶）
             let f = if *f == 0.0 { 0.0 } else { *f };
             if f.fract() == 0.0 && f.abs() < INT_KEY_LIMIT as f64 {
-                Some(DictKey::Int(f as i128))     // `1.0` 与 `1` 同键
+                Some(DictKey::Int(jint::JInt::new(f as i128)))     // `1.0` 与 `1` 同键
             } else {
                 Some(DictKey::Float(f.to_bits()))  // `1.5` / `±inf`
             }
         }
         Val::Str(s) => Some(DictKey::Str(s.clone())),
         // 字节（M113）：与 `dict_key` 同一条
-        Val::Bytes(b) => Some(DictKey::Bytes(b.as_ref().clone())),
+        Val::Bytes(b) => Some(DictKey::Bytes(Rc::clone(b))),
         _ => None,
     }
 }
@@ -1267,9 +1280,38 @@ impl ExcValue {
     }
 }
 
+/// 属性访问内联缓存的槽数（M295）。直接映射、单路：512 项 = 512 个指令点。
+///
+/// 为什么这个数：基准里最热的属性访问点不到 100 个；512 项足够互不冲突，
+/// 而一个缓存项是 `Option<属性缓存项>`（约 48 字节）⇒ 24 KB，仍在 L2 里。
+const 属性缓存槽数: usize = 512;
+
+/// 属性访问的内联缓存项（M295）。见 `VM::attr_cache` 的注释。
+pub(crate) struct 属性缓存项 {
+    /// 实例的 `Rc` 指针（身份比较用）
+    实例: usize,
+    /// 类的身份序号（`Class::id`）
+    类: usize,
+    /// 记这条缓存时实例的字段版本号
+    版本: u32,
+    /// 上次读到的值（方法的话已经绑好了这个实例）
+    值: Val,
+}
+
 #[derive(Clone)]
 pub(crate) struct Instance {
     pub(crate) class: Class,
+    /// **字段表版本号**（M295）：每次 `set_attr` 改这个实例的字段就 +1。
+    ///
+    /// 只为了给属性访问的**内联缓存**做校验：缓存里记着「上次读到的值 + 当时的
+    /// 版本」，版本一变就作废。没有它就分不清「字段没动过」和「字段被改成了
+    /// 别的值」—— 那会让 `c.取 = 5` 之后的 `c.取()` 还返回旧方法（静默算错）。
+    ///
+    /// ⚠️ 用 `u32` 而不是 `u64`：1 个实例最多 `u32::MAX` 次赋值后回绕，
+    /// 而回绕的那一刻恰好与一条**4 亿次之前**的缓存项撞上才算错 —— 缓存项里
+    /// 还比了实例指针与类 id，实际不可能同一条指令点又撞回来。`u32` 让
+    /// `Instance` 不多涨对齐（`fields` 之后本来就还有空位）。
+    pub(crate) 版本: u32,
     /// 🔴 M215：同 `Class::methods` —— 属性读的热路径。
     ///
     /// 🔴 **M259b：键从 `String` 换成 `Rc<str>`。**
@@ -1717,6 +1759,9 @@ pub(crate) mod op {
     // M247 扩展：顶层变量（`LOAD_GLOBAL`）的超指令
     pub const BIN_GG: i64 = 53;
     pub const BIN_GC: i64 = 54;
+    // M295：`LOAD_x a + LOAD_x b + <压一条值> + SET_ITEM` 合一
+    pub const SETITEM_FF: i64 = 55;
+    pub const SETITEM_GG: i64 = 56;
     pub const HALT: i64 = 0;
     pub const ROT_THREE: i64 = 12;
     pub const UNARY_OP: i64 = 14;
@@ -2412,6 +2457,17 @@ pub struct VM {
     /// ⚠️ 用完必须还（`self.arg_buf = 参`）：不还只是慢一点，**不会错** ——
     /// 所以报错路径上丢了它也不算 bug，热路径都还了。
     arg_buf: Vec<Val>,
+    /// **属性访问的内联缓存**（M295）：按「指令点」直接映射，单路。
+    ///
+    /// 为什么需要：`实例.方法()` 每次都要**两趟哈希**（先查实例字段表、未命中
+    /// 再查类方法表）+ 两次 `RefCell` 借用。而同一行代码在循环里读到的几乎总是
+    /// 同一个实例的同一个属性 —— 缓存的正是这件事。
+    ///
+    /// 校验三件（任一不符就回落到原来的慢路径，**不猜**）：
+    /// ① 实例指针相同（`Rc::as_ptr`）；② 类 id 相同；③ 实例的字段版本号没变
+    /// （`Instance::版本`，任何 `set_attr` 都会 +1），而且类的 `class_vars` 是空的
+    /// （一旦有类变量，「类变量优先于方法」这条规则就可能改变结果）。
+    attr_cache: Vec<Option<属性缓存项>>,
     last_value: Val,
     output: String,
     /// 错误流缓冲（目前只有 `测试.汇总` 往里写；见 `write_stderr`）。
@@ -2479,6 +2535,7 @@ impl VM {
             stack: Vec::new(),
             frames: Vec::new(),
             arg_buf: Vec::new(),
+            attr_cache: (0..属性缓存槽数).map(|_| None).collect(),
             last_value: Val::None_,
             output: String::new(),
             output_err: String::new(),
@@ -3750,6 +3807,28 @@ impl VM {
                     // 改成 pop 就是 move，零分配。
                     self.stack.truncate(fn_base + 1);
                     let fn_val = self.stack.pop().unwrap_or(Val::None_);
+                    // **M295：无参方法调用**（`c.取()`）的直路 —— 不碰实参缓冲。
+                    // 原来这条路要走「take 缓冲 → clear → extend 空切片 → 再 insert(0, 实例)
+                    // → 还缓冲」，全是为了 0 个实参。这里直接拿一个一元素数组建帧。
+                    if nargs == 0 && nkw == 0 {
+                        if let Val::UserMethod { func, instance } = &fn_val {
+                            let 一参 = [Val::Instance(Rc::clone(instance))];
+                            let r = self.push_func_frame(
+                                Some((fi, ip)), func, &一参, &[], &[], fn_base,
+                                (ins.line, ins.col), false);
+                            r?;
+                            fi = self.frames.len() - 1;
+                            code_idx = self.frames[fi].code_idx;
+                            ip = self.frames[fi].ip;
+                            base = self.frames[fi].base;
+                            instrs = 取指令(&self.module.codes[code_idx]);
+                            cbase = self.module.codes[code_idx].consts_base;
+                            nbase = self.module.codes[code_idx].names_base;
+                            kbase = self.module.codes[code_idx].kw_base;
+                            gbase = self.module.codes[code_idx].codes_base;
+                            continue;
+                        }
+                    }
                     // M190：**函数级 JIT**。能走机器码就直接拿结果，不建帧。
                     // 判据见 D114 的「三道闸」——任何一条不满足都退回去走解释器。
                     //
@@ -4007,6 +4086,33 @@ impl VM {
                     self.stack.push(dict_new(pairs));
                 }
                 op::GET_ATTR => {
+                    // **M295：内联缓存快路径**（只认实例；别的接收者一律走下面）。
+                    //
+                    // 命中条件见 `VM::attr_cache` 的注释 —— 三个校验全是 O(1)，
+                    // 而省掉的是两趟哈希 + 两趟 `RefCell` + 一次大 match。
+                    let 缓存槽 = (code_idx.wrapping_mul(0x9E37_79B1)
+                                  ^ (ip as usize)) & (属性缓存槽数 - 1);
+                    // ⚠️ 只借栈顶、**不 clone**：命中时用不到那个 `Val` 本身
+                    //   （缓存里已经绑好实例了），而 clone 一次是两次原子增减。
+                    if let Some(Val::Instance(inst_rc)) = self.stack.last() {
+                        let 实例 = Rc::as_ptr(inst_rc) as usize;
+                        let mut 命中值: Option<Val> = None;
+                        if let Some(项) = &self.attr_cache[缓存槽] {
+                            if 项.实例 == 实例 {
+                                let b = inst_rc.borrow();
+                                if b.class.id == 项.类 && b.版本 == 项.版本
+                                    && b.class.class_vars.borrow().is_empty()
+                                {
+                                    命中值 = Some(项.值.clone());
+                                }
+                            }
+                        }
+                        if let Some(值) = 命中值 {
+                            self.stack.pop();
+                            self.stack.push(值);
+                            continue;
+                        }
+                    }
                     // 🔴 M215：**不再 clone 名字**。原来是
                     // `self.module.names[ins.a as usize].clone()` —— 每次属性访问
                     // 一次 `String` 分配 + 拷贝 + 释放。属性读的基准里这是
@@ -4023,6 +4129,18 @@ impl VM {
                     // 异常 / 七八种内建类型），每次属性访问都要进去 match 一遍。
                     // 而最常见的 `自己.值` / `对象.字段` 只要一次查表 ——
                     // 在这里先试一次，命中就不进那个大函数。
+                    // 先把「能不能缓存」要用的三件事取出来（`obj` 马上要被
+                    // 移进 `get_attr`，之后就拿不到实例了）
+                    let 可缓存 = if let Val::Instance(inst) = &obj {
+                        let b = inst.borrow();
+                        if b.class.class_vars.borrow().is_empty() {
+                            Some((Rc::as_ptr(inst) as usize, b.class.id, b.版本))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     let out = match &obj {
                         Val::Instance(inst) => {
                             // 一层 `borrow` 同时做「查字段」和「未命中就往下走」
@@ -4034,6 +4152,13 @@ impl VM {
                         }
                         _ => get_attr(obj, name, ins.line, ins.col)?,
                     };
+                    // 把这次结果记进缓存（只记实例；类变量一旦非空就**不记**，
+                    // 免得记下一个随时会被类变量盖掉的结果）
+                    if let Some((实例, 类, 版本)) = 可缓存 {
+                        self.attr_cache[缓存槽] = Some(属性缓存项 {
+                            实例, 类, 版本, 值: out.clone(),
+                        });
+                    }
                     self.stack.push(out);
                 }
                 op::SET_ATTR => {
@@ -4053,6 +4178,50 @@ impl VM {
                     let idx = self.stack.pop().unwrap_or(Val::None_);
                     let obj = self.stack.pop().unwrap_or(Val::None_);
                     set_item(obj, idx, val)?;
+                }
+                // **M295**：设值超指令 —— 容器与键从槽/名直接取，值在栈顶。
+                // 省掉的是两条 `LOAD_*` 的派发（派发是这类语句的主要成本）。
+                op::SETITEM_FF | op::SETITEM_GG => {
+                    let val = self.stack.pop().unwrap_or(Val::None_);
+                    let (obj, idx) = if ins.op == op::SETITEM_FF {
+                        let a = ins.a as usize;
+                        let b = ins.b as usize;
+                        // 与 `LOAD_FAST` 同一条路：先看 `locals_set`，没赋过值就报
+                        // 「赋值之前被用到」。融合时已保证「一定已绑定」，这里只是兜底。
+                        let 取局部 = |槽: usize| -> Result<Val, crate::JishiError> {
+                            let f = &self.frames[fi];
+                            if !f.locals_set.get(槽).copied().unwrap_or(false) {
+                                let code = &self.module.codes[f.code_idx];
+                                let name = code.local_names.get(槽)
+                                    .cloned().unwrap_or_else(|| format!("?局部{槽}"));
+                                return Err(err_with_hint(
+                                    T_NAME, unbound_msg(&name), unbound_hint(&name)));
+                            }
+                            Ok(f.locals[槽].clone())
+                        };
+                        (取局部(a)?, 取局部(b)?)
+                    } else {
+                        let a = self.globals.get(nbase + ins.a as usize).cloned().flatten();
+                        let b = self.globals.get(nbase + ins.b as usize).cloned().flatten();
+                        let 名 = |i: i64| -> String {
+                            self.module.names.get(nbase + i as usize).cloned().unwrap_or_default()
+                        };
+                        match (a, b) {
+                            (Some(x), Some(y)) => (x, y),
+                            (None, _) => return Err(err("名称错误",
+                                format!("找不到名字「{}」", 名(ins.a)))),
+                            (_, None) => return Err(err("名称错误",
+                                format!("找不到名字「{}」", 名(ins.b)))),
+                        }
+                    };
+                    // 🔴 **M295**：`字典[整数] = 值` 这条直路（基准里最常见的一条）。
+                    //  `set_item` 要先试切片、再 match 四五种容器，那几步在这里
+                    //  纯属白花；类型不对就退回通用路径（报错文案由它负责）。
+                    if let (Val::Dict(d), Val::Int(_)) = (&obj, &idx) {
+                        dict_set(&mut d.borrow_mut(), idx, val);
+                    } else {
+                        set_item(obj, idx, val)?;
+                    }
                 }
                 op::GET_ITER => {
                     let obj = self.stack.pop().unwrap_or(Val::None_);
@@ -4625,13 +4794,13 @@ impl VM {
                     fields.insert(Rc::clone(名), v.clone());
                 }
                 return Ok(Rc::new(RefCell::new(Instance {
-                    class: class.clone(), fields,
+                    class: class.clone(), fields, 版本: 0,
                 })));
             }
             // 实参个数对不上 ⇒ 不猜，走老路（让它按正常调用报错）
         }
         let inst = Rc::new(RefCell::new(Instance {
-            class: class.clone(), fields: fasthash::快表::default(),
+            class: class.clone(), fields: fasthash::快表::default(), 版本: 0,
         }));
         if let Some(Val::Func(f)) = class.methods.get("初始化").cloned() {
             let mut all = Vec::with_capacity(args.len() + 1);
@@ -7105,7 +7274,13 @@ pub(crate) fn set_attr(obj: Val, attr: &str, val: Val) -> Result<(), JishiError>
         // 否则 `自身.字段 = 值` 只改到一份拷贝，调用方看不见（M29）
         // M259b：`Rc::from(attr)` 与 `attr.to_string()` 一样要分配一次 ——
         // 这条路是**慢路径**（快路径在 `make_instance` 里，直接 `Rc::clone`）。
-        Val::Instance(inst) => { inst.borrow_mut().fields.insert(Rc::from(attr), val); Ok(()) }
+        Val::Instance(inst) => {
+            let mut b = inst.borrow_mut();
+            b.fields.insert(Rc::from(attr), val);
+            // M295：让属性访问的内联缓存作废（见 `Instance::版本`）
+            b.版本 = b.版本.wrapping_add(1);
+            Ok(())
+        }
         // 类变量（M23.3）：`类名.计数 = 5`，也承接编译器发射的「类体里 x = 1」
         // （那走的就是 DUP_TOP + SET_ATTR）。写进共享表，实例才看得见（M34）。
         Val::Class(c) => {
@@ -9322,4 +9497,131 @@ pub fn render_error(vm: &VM, e: &JishiError) -> String {
 #[cfg(target_arch = "wasm32")]
 pub fn browser_respond(bytes: &[u8]) {
     stdlib::browser::回填响应(bytes);
+}
+
+#[cfg(test)]
+mod 字典探针 {
+    use super::*;
+
+    fn 整(n: i128) -> Val { Val::Int(jint::JInt::new(n)) }
+
+    #[derive(Clone, Copy, Default)]
+    struct 手工哈希建造者;
+    struct 手工哈希(u64);
+    impl std::hash::Hasher for 手工哈希 {
+        fn finish(&self) -> u64 { self.0 }
+        fn write(&mut self, b: &[u8]) { for &x in b { self.0 = self.0.rotate_left(5) ^ x as u64; self.0 = self.0.wrapping_mul(0x517c_c1b7_2722_0a95); } }
+        fn write_u128(&mut self, i: u128) { self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x517c_c1b7_2722_0a95); self.0 = (self.0.rotate_left(5) ^ (i >> 64) as u64).wrapping_mul(0x517c_c1b7_2722_0a95); }
+    }
+    impl std::hash::BuildHasher for 手工哈希建造者 {
+        type Hasher = 手工哈希;
+        fn build_hasher(&self) -> 手工哈希 { 手工哈希(0x9E37_79B9_7F4A_7C15) }
+    }
+
+    #[test]
+    #[ignore]
+    fn 插入成本() {
+        const N: i128 = 300_000;
+        // 1) 整条 dict_set
+        let t = std::time::Instant::now();
+        let mut d = Dict::new();
+        for i in 0..N { dict_set(&mut d, 整(i), 整(i * 2)); }
+        let e1 = t.elapsed();
+        // 2) 只往 index 里插（不碰 items）
+        let t = std::time::Instant::now();
+        let mut 表: fasthash::快表<DictKey, usize> = fasthash::快表::default();
+        for i in 0..N {
+            if let Some(k) = dict_key(&整(i)) { 表.entry(k).or_insert(i as usize); }
+        }
+        let e2 = t.elapsed();
+        // 3) 只往 Vec 里推
+        let t = std::time::Instant::now();
+        let mut v: Vec<(Val, Val)> = Vec::new();
+        for i in 0..N { v.push((整(i), 整(i * 2))); }
+        let e3 = t.elapsed();
+        // 4) index 预分配容量再插
+        let t = std::time::Instant::now();
+        let mut 表2: fasthash::快表<DictKey, usize> = fasthash::快表::with_capacity_and_hasher(
+            N as usize, Default::default());
+        for i in 0..N {
+            if let Some(k) = dict_key(&整(i)) { 表2.insert(k, i as usize); }
+        }
+        let e4 = t.elapsed();
+        // 5) 对照组：u64 键 + 同一套快哈希
+        let t = std::time::Instant::now();
+        let mut 表3: fasthash::快表<u64, usize> = fasthash::快表::with_capacity_and_hasher(
+            N as usize, Default::default());
+        for i in 0..N { 表3.insert(i as u64, i as usize); }
+        let e5 = t.elapsed();
+        // 6) 对照组：u64 键 + std 默认哈希
+        let t = std::time::Instant::now();
+        let mut 表4: std::collections::HashMap<u64, usize> =
+            std::collections::HashMap::with_capacity(N as usize);
+        for i in 0..N { 表4.insert(i as u64, i as usize); }
+        let e6 = t.elapsed();
+        let t = std::time::Instant::now();
+        let mut 表5: fasthash::快表<u128, usize> = fasthash::快表::with_capacity_and_hasher(
+            N as usize, Default::default());
+        for i in 0..N { 表5.insert(i as u128, i as usize); }
+        let e7 = t.elapsed();
+        let t = std::time::Instant::now();
+        let mut 表6: fasthash::快表<(u64, u64), usize> = fasthash::快表::with_capacity_and_hasher(
+            N as usize, Default::default());
+        for i in 0..N { 表6.insert((i as u64, 0u64), i as usize); }
+        let e8 = t.elapsed();
+        // 7) DictKey 但用「手工哈希」（只混 Int 的值，不混判别标签）
+        let t = std::time::Instant::now();
+        let mut 表7: std::collections::HashMap<u128, usize, 手工哈希建造者> =
+            std::collections::HashMap::with_capacity_and_hasher(N as usize, 手工哈希建造者);
+        for i in 0..N { 表7.insert(i as u128, i as usize); }
+        let e9 = t.elapsed();
+        let t = std::time::Instant::now();
+        let mut 表8: fasthash::快表<[u64; 3], usize> = fasthash::快表::with_capacity_and_hasher(
+            N as usize, Default::default());
+        for i in 0..N { 表8.insert([i as u64, 0, 0], i as usize); }
+        let e10 = t.elapsed();
+        eprintln!("size_of DictKey = {} · DictKey 表项 {} · [u64;3] 表项 {}",
+                  std::mem::size_of::<DictKey>(),
+                  std::mem::size_of::<(DictKey, usize)>(),
+                  std::mem::size_of::<([u64; 3], usize)>());
+        eprintln!("[u64;3]   {:>6.0} ns/次", e10.as_nanos() as f64 / N as f64);
+        eprintln!("u128+快哈希{:>6.0} ns/次", e7.as_nanos() as f64 / N as f64);
+        eprintln!("(u64,u64)  {:>6.0} ns/次", e8.as_nanos() as f64 / N as f64);
+        eprintln!("u128+手工  {:>6.0} ns/次", e9.as_nanos() as f64 / N as f64);
+        eprintln!("u64+快哈希 {:>6.0} ns/次", e5.as_nanos() as f64 / N as f64);
+        eprintln!("u64+std哈希{:>6.0} ns/次", e6.as_nanos() as f64 / N as f64);
+        // 8) 按基准规模：每轮新建一个 5000 键的字典，跑 60 轮
+        const 轮: usize = 60;
+        const 小: i128 = 5000;
+        let t = std::time::Instant::now();
+        let mut 合计 = 0usize;
+        for _ in 0..轮 {
+            let mut d = Dict::new();
+            for i in 0..小 { dict_set(&mut d, 整(i), 整(i * 2)); }
+            合计 += d.items.len();
+        }
+        let e11 = t.elapsed();
+        let t = std::time::Instant::now();
+        for _ in 0..轮 {
+            let mut 表: fasthash::快表<DictKey, usize> = fasthash::快表::default();
+            for i in 0..小 { if let Some(k) = dict_key(&整(i)) { 表.entry(k).or_insert(i as usize); } }
+            合计 += 表.len();
+        }
+        let e12 = t.elapsed();
+        let t = std::time::Instant::now();
+        for _ in 0..轮 {
+            let mut v: Vec<(Val, Val)> = Vec::new();
+            for i in 0..小 { v.push((整(i), 整(i * 2))); }
+            合计 += v.len();
+        }
+        let e13 = t.elapsed();
+        eprintln!("5000键: dict_set {:>5.0} · index {:>5.0} · vec {:>5.0} ns/次（合计 {}）",
+                  e11.as_nanos() as f64 / (轮 as f64 * 小 as f64),
+                  e12.as_nanos() as f64 / (轮 as f64 * 小 as f64),
+                  e13.as_nanos() as f64 / (轮 as f64 * 小 as f64), 合计 % 7);
+        eprintln!("dict_set  {:>6.0} ns/次", e1.as_nanos() as f64 / N as f64);
+        eprintln!("index     {:>6.0} ns/次", e2.as_nanos() as f64 / N as f64);
+        eprintln!("vec push  {:>6.0} ns/次", e3.as_nanos() as f64 / N as f64);
+        eprintln!("index预分 {:>6.0} ns/次", e4.as_nanos() as f64 / N as f64);
+    }
 }

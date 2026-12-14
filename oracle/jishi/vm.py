@@ -766,6 +766,45 @@ class VM:
                         R.set_item(stack.pop(), idx, val,
                                    line=ins.line, col=ins.col,
                                    filename=filename)
+                    elif op == Op.SETITEM_FF or op == Op.SETITEM_GG:
+                        # M295：超指令 —— 容器与键从**槽/名**直接取，值在栈顶。
+                        # 语义与 `LOAD_x a; LOAD_x b; …; SET_ITEM` 逐字相同。
+                        val = stack.pop()
+                        if op == Op.SETITEM_FF:
+                            obj = frame_locals[ins.a]
+                            if obj is _UNSET:
+                                frame.ip = ip
+                                raise self._unbound(
+                                    local_names[ins.a]
+                                    if ins.a < len(local_names) else f"${ins.a}",
+                                    ins.line, ins.col,
+                                    hint=code.local_hints.get(ins.a))
+                            idx = frame_locals[ins.b]
+                            if idx is _UNSET:
+                                frame.ip = ip
+                                raise self._unbound(
+                                    local_names[ins.b]
+                                    if ins.b < len(local_names) else f"${ins.b}",
+                                    ins.line, ins.col,
+                                    hint=code.local_hints.get(ins.b))
+                        else:
+                            n1 = names[nbase + ins.a]
+                            n2 = names[nbase + ins.b]
+                            try:
+                                obj = globs[n1]
+                            except KeyError:
+                                frame.ip = ip
+                                raise R.lookup_name(n1, globs, line=ins.line,
+                                                    col=ins.col, filename=filename)
+                            try:
+                                idx = globs[n2]
+                            except KeyError:
+                                frame.ip = ip
+                                raise R.lookup_name(n2, globs, line=ins.line,
+                                                    col=ins.col, filename=filename)
+                        R.set_item(obj, idx, val,
+                                   line=ins.line, col=ins.col,
+                                   filename=filename)
 
                     # === 循环 ===
                     elif op == Op.GET_ITER:

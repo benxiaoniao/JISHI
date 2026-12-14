@@ -855,6 +855,7 @@ impl Walker {
         let inst = Rc::new(RefCell::new(Instance {
             class: c.clone(),
             fields: crate::fasthash::快表::default(),
+            版本: 0,
         }));
         if c.methods.contains_key("初始化") {
             // 类上取到的是**未绑定**的函数，所以实例要自己塞到第一个实参

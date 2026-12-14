@@ -1545,6 +1545,9 @@ def compile_program(program: A.Program, filename: str = "<输入>",
     # 编译完全部 code 之后才做 —— 那时跳转目标都已 patch 好，只需一次重映射。
     if 启用超指令:
         _融合超指令(cmod)
+        # M295：设值超指令要看**融合后**的指令（值那一条常是 BIN_GC）
+        for _code in cmod.codes:
+            _融合设值(_code)
     return cmod
 
 
@@ -1564,6 +1567,16 @@ def compile_program(program: A.Program, filename: str = "<输入>",
 #: `check_engines` 190 语料 0 失败，所以开关打开时 C 是可信的。
 启用超指令 = True
 
+
+#: **M295**：「压一条值、不弹」的指令（`SETITEM_*` 融合时看它是哪一种）。
+#:
+#: 只收**一定产出正好一个值**的：`LOAD_CONST` 与四条 `BIN_*`（那四条自己就是
+#: 融合出来的，产出确定）。`LOAD_FAST` / `LOAD_GLOBAL` 也收 —— 但要另外判
+#: 「一定已绑定」（见融合那段），否则未绑定时的报错列会挪位置。
+_压一条值的指令 = frozenset((
+    O.Op.LOAD_CONST, O.Op.LOAD_FAST, O.Op.LOAD_GLOBAL,
+    O.Op.BIN_FF, O.Op.BIN_FC, O.Op.BIN_GG, O.Op.BIN_GC,
+))
 
 #: 字段是「代码下标」的指令 —— 融合后要按映射表改。
 #: ⚠️ **漏一个就跳错地方**，而且这种错是**静默的**（跑到别处、或者干脆不跳）。
@@ -1624,6 +1637,85 @@ def _一定已绑定(code: O.Code, 指令们: list, 位置: int, 槽: int) -> bo
         if ins.op == O.Op.STORE_FAST and ins.a == 槽:
             return True
     return False
+
+
+def _融合设值(code: O.Code) -> None:
+    """**M295**：`LOAD_x a + LOAD_x b + <压一条值> + SET_ITEM` ⇒ 一条。
+
+    ⚠️ **必须跑在 `_融合超指令` 之后**：那条值指令常常是 `BIN_GC`
+    （`字[i] = i * 2` 的 `i * 2`），而 BIN 融合是**另一遍**。放在同一遍里
+    就只能看到裸 `BIN_OP` —— 而裸 `BIN_OP` 会**从前面的栈**弹两个操作数，
+    窗口根本对不上（第一版就是这么写的，一条都没融合上）。
+
+    保守三条（任一不满足就不融合，语义零变化）：
+    ① 容器与键**一定已绑定**（否则未绑定报错的位置会挪）；
+    ② 值指令若也是取值的（`LOAD_FAST`/`LOAD_GLOBAL`），同样要已绑定；
+    ③ 四条**同一行**（跨行会让报错行号变粗）。
+    """
+    old = code.instrs
+    if len(old) < 4:
+        return
+    # 🔴 **窗口里任何一条都不能是跳转目标**（M295 踩过）。
+    #
+    # 条件分支会「跳到 SETITEM 那一条」—— 比如 `如果` 两个分支各算一个值、
+    # 汇合在设值上。融合之后值那条被挪到前面，跳过来就**没有值**在主栈上，
+    # 于是 SET_ITEM 多弹一个（症状：迭代器被吃掉，`遍历` 里 panic / IndexError）。
+    # 保守判据：只要有任何跳转落在 i..i+3 上，这段就不融合。
+    目标集 = set()
+    for ins0 in old:
+        for f in _跳转字段.get(ins0.op, ()):
+            x = getattr(ins0, f)
+            if x is not None and x >= 0:
+                目标集.add(x)
+    新: list[O.Instr] = []
+    映: list[int] = [0] * len(old)
+    i = 0
+    while i < len(old):
+        if i + 3 < len(old):
+            a, b, v, s4 = old[i], old[i + 1], old[i + 2], old[i + 3]
+            if (s4.op == O.Op.SET_ITEM
+                    and not (i in 目标集 or i + 1 in 目标集
+                             or i + 2 in 目标集 or i + 3 in 目标集)
+                    and a.op in (O.Op.LOAD_FAST, O.Op.LOAD_GLOBAL)
+                    and b.op == a.op
+                    and a.line == b.line == v.line == s4.line
+                    and v.op in _压一条值的指令):
+                值已绑 = (v.op not in (O.Op.LOAD_FAST, O.Op.LOAD_GLOBAL)
+                          or _查已绑定(code, old, i, v.op, v.a))
+                if (值已绑
+                        and _查已绑定(code, old, i, a.op, a.a)
+                        and _查已绑定(code, old, i, b.op, b.a)):
+                    # 🔴 **值那条要原样留在前面**，不能吞掉 —— 它自己会取数
+                    #    （`LOAD_*` 读槽 / `BIN_*` 读槽与常量），不消费栈。
+                    #    所以顺序是「先算值，再 SETITEM 从槽里取容器与键」：
+                    #    4 条变成 2 条，栈效果不变（值压一、SETITEM 弹一）。
+                    局 = a.op == O.Op.LOAD_FAST
+                    新.append(v)
+                    映[i + 2] = len(新) - 1
+                    映[i] = 映[i + 1] = 映[i + 3] = len(新)
+                    新.append(O.Instr(
+                        O.Op.SETITEM_FF if 局 else O.Op.SETITEM_GG,
+                        # 行列取 `SET_ITEM` 那条（`不能按下标赋值` 要指方括号）
+                        a.a, b.a, 0, s4.line, s4.col, stmt_line=a.stmt_line))
+                    i += 4
+                    continue
+        映[i] = len(新)
+        新.append(old[i])
+        i += 1
+    if len(新) == len(old):
+        return
+
+    def _映(x: int) -> int:
+        if x < 0:
+            return x
+        if x >= len(old):
+            return len(新)
+        return 映[x]
+
+    for ins in 新:
+        for f in _跳转字段.get(ins.op, ()):
+            setattr(ins, f, _映(getattr(ins, f)))
+    code.instrs = 新
 
 
 def _融合超指令(cmod: O.CompiledModule) -> None:

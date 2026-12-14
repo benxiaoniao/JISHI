@@ -77,9 +77,12 @@ pub const BIN_FC: i64 = 52;
 // M247 扩展：顶层变量（`LOAD_GLOBAL`）的超指令
 pub const BIN_GG: i64 = 53;
 pub const BIN_GC: i64 = 54;
+// M295：`LOAD_x a + LOAD_x b + <压一条值> + SET_ITEM` 合一
+pub const SETITEM_FF: i64 = 55;
+pub const SETITEM_GG: i64 = 56;
 
 /// 指令号 → 名字（按号排序，与 `opcodes.OP_NAMES` 同序同内容）。
-pub const OP_NAMES: [&str; 55] = [
+pub const OP_NAMES: [&str; 57] = [
     "HALT",
     "LOAD_CONST",
     "LOAD_GLOBAL",
@@ -141,6 +144,8 @@ pub const OP_NAMES: [&str; 55] = [
     "BIN_FC",
     "BIN_GG",
     "BIN_GC",
+    "SETITEM_FF",
+    "SETITEM_GG",
 ];
 
 // ---------------------------------------------------------------------------
