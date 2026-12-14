@@ -311,11 +311,18 @@ pub(crate) fn module() -> HashMap<String, Val> {
             match fs::rename(&临时, &p) {
                 Ok(()) => Ok(Val::None_),
                 Err(_) if path.exists() => {
-                    // 再试几次：目标可能刚被别的句柄释放（Windows 有延迟）
+                    // 再试几次：目标可能刚被别的句柄释放（Windows 有延迟）。
+                    //
+                    // 🔴 **预算 M297 排到 2 秒**（Python 侧 `文件.原子写` 同刻同改）：
+                    //    2026-12-14 M296 的 CI 上，windows-latest 跑 `test_m217` 的
+                    //    `数据库.关闭` 抛 `[WinError 5]` —— 原来那档累计 ~1.26 秒，
+                    //    试完还是被占着。占它的是 runner 的 Defender/索引服务
+                    //    （新写出的快照必被扫一遍），一占就是一两秒。
+                    //    真没权限时多等 2 秒才看到错，比「偶发失败」便宜得多。
                     let mut 上次 = None;
-                    for i in 0..6u32 {
-                        if i > 0 {
-                            std::thread::sleep(std::time::Duration::from_millis(20 * (1 << i.min(4))));
+                    for ms in [0u64, 20, 50, 100, 200, 300, 500, 800] {
+                        if ms > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(ms));
                         }
                         match fs::remove_file(&p) {
                             Ok(()) => {}
@@ -331,12 +338,19 @@ pub(crate) fn module() -> HashMap<String, Val> {
                         }
                     }
                     let _ = fs::remove_file(&临时);
-                    Err(err(
-                        "文件错误",
-                        format!("写「{p}」失败：{}", 上次
-                            .map(|e| e.to_string())
-                            .unwrap_or_else(|| "重试 4 次仍未成功".to_string())),
-                    ))
+                    let 原错 = 上次.map(|e| e.to_string())
+                        .unwrap_or_else(|| "重试 8 次仍未成功".to_string());
+                    // 与 Python 侧 `文件.原子写` 同一句提示（判据会比整段报错）
+                    if 原错.contains("拒绝访问") || 原错.contains("Access is denied")
+                        || 原错.contains("另一个程序") || 原错.contains("being used")
+                    {
+                        return Err(crate::err_with_hint(
+                            "文件错误",
+                            format!("写「{p}」失败：{原错}"),
+                            "这个文件正被别的程序占着（杀毒/同步网盘/编辑器预览都可能）。\
+                             关掉它再试，或换个路径".to_string()));
+                    }
+                    Err(err("文件错误", format!("写「{p}」失败：{原错}")))
                 }
                 Err(e) => {
                     let _ = fs::remove_file(&临时); // 出错清掉临时文件
