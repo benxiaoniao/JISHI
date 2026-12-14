@@ -2901,6 +2901,11 @@ impl VM {
                             Some(Val::Float(_)) => {
                                 m.insert(位, crate::jit::类型::浮点);
                             }
+                            // **M294**：装列表的变量给「引用」提示 ——
+                            // 循环里拿它做下标读 / 追加（见 `jit::类型::引用`）。
+                            Some(Val::List(_)) => {
+                                m.insert(位, crate::jit::类型::引用);
+                            }
                             _ => {}
                         }
                     }
@@ -2985,12 +2990,14 @@ impl VM {
                     match &r {
                         Some(x) => {
                             let 整 = x.槽型().iter().filter(|t| **t == crate::jit::类型::整数).count();
-                            let 浮 = x.槽型().len() - 整;
+                            let 引 = x.槽型().iter().filter(|t| **t == crate::jit::类型::引用).count();
+                            let 浮 = x.槽型().len() - 整 - 引;
                             format!(
-                                "编好了（{} 个槽：{} 整数 / {} 浮点{}{}）",
+                                "编好了（{} 个槽：{} 整数 / {} 浮点 / {} 引用{}{}）",
                                 x.槽们().len(),
                                 整,
                                 浮,
+                                引,
                                 if x.是遍历() { "，遍历" } else { "" },
                                 if x.是遍历() { format!("，中断口 {}", x.中断口()) } else { String::new() },
                             )
@@ -3046,6 +3053,13 @@ impl VM {
 
         // —— 2a. 槽的类型守卫（最多 4 个，便宜）——
         let mut 值: Vec<i64> = Vec::with_capacity(槽们.len());
+        // **M294**：引用表 + 保活。
+        //
+        // 机器码里只放「引用表里的位置」，真正的东西（`Rc<RefCell<Vec<Val>>>`）
+        // 由这里的 `保活` 拿着 —— 整轮 `跑` 期间那个 `Rc` 的计数 ≥1，
+        // 所以机器码借看的那块内存一直有效。
+        let mut 保活: Vec<JList> = Vec::new();
+        let mut 引用: Vec<crate::jit::引用项> = Vec::new();
         {
             let fr = &self.frames[fi];
             for (k, 槽) in 槽们.iter().enumerate() {
@@ -3073,6 +3087,28 @@ impl VM {
                         continue;
                     }
                 };
+                // **M294**：引用槽单独收 —— 记下句柄、位置进 `值`。
+                if 计划 == crate::jit::类型::引用 {
+                    match 取到 {
+                        Some(Val::List(l)) => {
+                            值.push(引用.len() as i64);
+                            引用.push(crate::jit::引用项::新(Rc::as_ptr(l)));
+                            保活.push(Rc::clone(l));
+                        }
+                        _ => {
+                            if self.jit.调试么() {
+                                let 型 = 取到.map(crate::type_label)
+                                    .unwrap_or_else(|| "未赋值".to_string());
+                                eprintln!(
+                                    "[jit] 抬头 {抬头}：{槽:?} 现在是「{型}」，不是列表，这个循环以后走解释器"
+                                );
+                            }
+                            self.jit.封存(code_idx, 回跳);
+                            return Ok(None);
+                        }
+                    }
+                    continue;
+                }
                 // 按**编译期定下来的类型**收值：整数进 i64，浮点进它的位模式。
                 // 类型对不上就整段不进（编译时是按「当前值的类型」定型的）。
                 match (计划, 取到) {
@@ -3129,6 +3165,22 @@ impl VM {
                     return Ok(None);
                 }
             };
+            // 🔴 **M294**：被遍历的列表不能同时是引用槽里的那个。
+            //
+            // `遍历 数们：数们.追加(x)` 在解释器里**永远不终止**（每圈都重新查
+            // 长度），而机器码是「进循环时把剩下的元素拷一份」—— 拷出来的那份
+            // 不会变长，于是它会终止。这是**语义分叉**，不是快慢问题。
+            for 保 in &保活 {
+                if Rc::ptr_eq(保, &清单) {
+                    if self.jit.调试么() {
+                        eprintln!(
+                            "[jit] 抬头 {抬头}：被遍历的列表同时也被引用槽装着，这个循环以后走解释器"
+                        );
+                    }
+                    self.jit.封存(code_idx, 回跳);
+                    return Ok(None);
+                }
+            }
             let 列 = 清单.borrow();
             let 个数 = 列.len().saturating_sub(起点);
             元素.reserve(个数 + 1);
@@ -3157,16 +3209,27 @@ impl VM {
         }
 
         // —— 3. 跑 ——
-        let 果 = {
+        //
+        // ⚠️ 快照要在**进机器码之前**取：`列表.追加` 是真改那个数组的，
+        // 去优化时得截回去（解释器会把整个循环重跑一遍）。
+        let (果, 快照) = {
             let 已 = match self.jit.取(code_idx, 抬头) {
                 Some(Some(x)) => x,
                 _ => return Ok(None),
             };
-            已.跑(&mut 值, &元素)
+            let 快照 = 已.快照追加(&引用);
+            (已.跑(&mut 值, &元素, &引用), 快照)
         };
 
         match 果 {
             crate::jit::结果::去优化 => {
+                if !快照.is_empty() {
+                    // 🔴 **不截回就是静默多出来**：这一轮已经 push 进去的元素
+                    // 还留在列表里，而解释器要从抬头把整个循环再跑一遍。
+                    if let Some(Some(已)) = self.jit.取(code_idx, 抬头) {
+                        已.回滚追加(&引用, &快照);
+                    }
+                }
                 // 溢出 / 除零 / `MIN / -1`：`值` 没被写回 ⇒ 局部变量还是进 JIT
                 // 之前的样子，解释器会从抬头把这个循环**重跑一遍**（它用 i128）。
                 // 这个循环以后不再进 JIT —— 同一个地方卡两次只是白烧 CPU。
@@ -3179,12 +3242,14 @@ impl VM {
             crate::jit::结果::中断 => {
                 // 写回是**必须**的：跳出循环之后那些变量还要用。
                 self.写回jit槽(fi, &槽们, &槽型, &值);
+                self.补last_value(code_idx, 抬头, &引用, &快照);
                 // `遍历` 的中断口是 `SETUP_LOOP.b` 的清理块（POP_TOP + POP_BLOCK），
                 // 它自己会把迭代器弹掉；`当` 的中断口就是出口（POP_BLOCK）。
                 Ok(Some(中断口))
             }
             crate::jit::结果::跑完 => {
                 self.写回jit槽(fi, &槽们, &槽型, &值);
+                self.补last_value(code_idx, 抬头, &引用, &快照);
                 if 是遍历 {
                     // 元素耗尽：解释器那边是 `FOR_ITER` 自己把迭代器弹掉，
                     // 我们替它弹（弹出的位置就是栈顶那一个）。
@@ -3192,6 +3257,35 @@ impl VM {
                 }
                 Ok(Some(出口))
             }
+        }
+    }
+
+    /// 跑完 / `中断` 之后补 `last_value`（M294）。
+    ///
+    /// 机器码里没有 `last_value` 这个东西，而循环体里唯一会写它的语句是
+    /// `LIST_APPEND + STORE_LAST`（值恒为 `空`）—— 所以「这一轮真的追加过」
+    /// 就等于「最后一条语句的值是 `空`」，一次补上就行（REPL / wasm 取
+    /// 「最后值」时看得见）。
+    ///
+    /// ⚠️ **没追加过就别动**：一圈都没跑的循环（`当 0 < 0`）什么都没执行，
+    /// 那时 `last_value` 保持原样才对。
+    #[cfg(feature = "jit")]
+    fn 补last_value(
+        &mut self,
+        code_idx: usize,
+        抬头: usize,
+        引用: &[crate::jit::引用项],
+        快照: &[(usize, usize)],
+    ) {
+        if 快照.is_empty() {
+            return;
+        }
+        let 该置空 = match self.jit.取(code_idx, 抬头) {
+            Some(Some(已)) => 已.追加过(引用, 快照),
+            _ => false,
+        };
+        if 该置空 {
+            self.last_value = Val::None_;
         }
     }
 
@@ -3208,6 +3302,9 @@ impl VM {
             let 新值 = match 槽型[k] {
                 crate::jit::类型::整数 => Val::Int(crate::jint::JInt::new(值[k] as i128)),
                 crate::jit::类型::浮点 => Val::Float(f64::from_bits(值[k] as u64)),
+                // 🔴 **引用槽不写回**（M294）：`值[k]` 是引用表位置，写回去
+                // 用户那个变量就变成一个整数了。它本来就是同一个列表，不用动。
+                crate::jit::类型::引用 | crate::jit::类型::占位 => continue,
             };
             match 槽 {
                 crate::jit::槽位::局部(号) => {
