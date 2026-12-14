@@ -765,7 +765,7 @@ class Parser:
         value = (self._parse_value_tuple()
                  if isinstance(target, A.TargetList) else self._parse_expr())
         return A.Assign(target=target, op=op_tok.value, value=value,
-                        line=start.line, col=start.col)
+                        line=start.line, col=start.col, decl=decl)
 
     # 表达式语句
     def _parse_expr_stmt(self) -> A.Node:
@@ -890,7 +890,11 @@ class Parser:
         return A.Assign(
             target=A.TargetList(names=nodes, star_index=star_index,
                                 line=first.line, col=first.col),
-            op="=", value=value, line=first.line, col=first.col)
+            op="=", value=value, line=first.line, col=first.col,
+            # 🔴 **M296**：这条是**裸**解包赋值（用户没写 `令`）——
+            # 与 `令 甲, 乙 = …` 走的是两个入口。要标成 `decl=False`，
+            # 否则 `declcheck` 认不出「函数里漏写 `令`」。
+            decl=False)
 
     # 如果 / 否则如果 / 否则
     def _parse_if(self) -> A.Node:

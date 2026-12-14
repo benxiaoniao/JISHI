@@ -62,6 +62,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 20,
             "op": "=",
             "target": {
@@ -238,6 +239,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 32,
             "op": "=",
             "target": {
@@ -455,6 +457,7 @@
             "orelse": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 38,
                 "op": "=",
                 "target": {
@@ -484,6 +487,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 39,
                 "op": "=",
                 "target": {
@@ -597,6 +601,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 40,
                 "op": "=",
                 "target": {
@@ -643,6 +648,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 41,
                 "op": "=",
                 "target": {
@@ -777,6 +783,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 44,
                 "op": "=",
                 "target": {
@@ -810,6 +817,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 45,
                 "op": "=",
                 "target": {
@@ -842,6 +850,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 46,
                 "op": "=",
                 "target": {
@@ -887,6 +896,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 48,
                 "op": "=",
                 "target": {
@@ -920,6 +930,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 49,
                 "op": "=",
                 "target": {
@@ -952,6 +963,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 50,
                 "op": "=",
                 "target": {

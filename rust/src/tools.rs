@@ -912,6 +912,11 @@ fn run_one(名: &str) -> Result<(), Option<String>> {
             return Err(je.code);
         }
     };
+    // 🔴 **M296 / B2**：函数里漏写 `令` —— 编译前先查（在展开之前）
+    if let Some(je) = crate::run::漏写令(&prog) {
+        eprintln!("  ⚠️ {}", je.message);
+        return Err(je.code);
+    }
     // M145：本地包在编译期展开（与 `run.rs` / `sandbox.rs` 同一处逻辑）
     let prog = match crate::localpkg::expand(&prog, 名) {
         Ok(p) => p,

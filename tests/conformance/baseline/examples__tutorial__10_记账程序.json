@@ -30,6 +30,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 7,
         "op": "=",
         "target": {
@@ -395,6 +396,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 23,
         "op": "=",
         "target": {
@@ -435,6 +437,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 24,
         "op": "=",
         "target": {
@@ -552,6 +555,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 28,
         "op": "=",
         "target": {

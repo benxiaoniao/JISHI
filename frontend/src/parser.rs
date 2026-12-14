@@ -988,7 +988,11 @@ impl Parser {
         Ok(Node::new("Assign", start_line, start_col)
            .f("target", target.boxed())
            .f("op", s(&op))
-           .f("value", value))
+           .f("value", value)
+           // 🔴 **M296 / B2**：`decl` = 用户写没写 `令`。**必须排在最后**——
+           //    Python 侧 `jsonable` 按 dataclass 字段序（target/op/value/decl），
+           //    `conformance --stage ast` 逐字比这个顺序。
+           .f("decl", J::Bool(decl)))
     }
 
     fn parse_expr_stmt(&mut self) -> R<Node> {
@@ -1141,7 +1145,9 @@ impl Parser {
                                         Some(i) => J::Int(i), None => J::Null }),
                                 ]))
                 .f("op", s("="))
-                .f("value", value)))
+                .f("value", value)
+                // 裸解包赋值（用户没写 `令`）⇒ `decl=false`，与 Python 侧同口径
+                .f("decl", J::Bool(false))))
     }
 
     fn parse_if(&mut self) -> R<Node> {
@@ -1223,6 +1229,7 @@ impl Parser {
                     Some(i) => J::Int(i), None => J::Null })])),
             ("op", s("=")),
             ("value", tmp.clone()),
+            ("decl", J::Bool(true)),
         ]);
         let mut new_body = vec![unpack];
         new_body.extend(body);
@@ -1664,6 +1671,7 @@ impl Parser {
             ("target", nj("Name", line, col, vec![("id", s(&tmp))])),
             ("op", s("=")),
             ("value", context),
+            ("decl", J::Bool(true)),
         ]);
         let nv = match &name_tok.value {
             Value::Str(x) => x.clone(), _ => String::new() };
@@ -1677,6 +1685,7 @@ impl Parser {
                                          vec![("id", s(&tmp))])])),
                 ("keywords", J::List(vec![])),
             ])),
+            ("decl", J::Bool(true)),
         ]);
         let cleanup = nj("Try", line, col, vec![
             ("body", J::List(body)),
@@ -1888,10 +1897,12 @@ impl Parser {
             ("body", J::List(vec![
                 nj("Assign", mline, mcol, vec![
                     ("target", field("名字")), ("op", s("=")),
-                    ("value", nj("Name", mline, mcol, vec![("id", s("名字"))]))]),
+                    ("value", nj("Name", mline, mcol, vec![("id", s("名字"))])),
+                    ("decl", J::Bool(true)),]),
                 nj("Assign", mline, mcol, vec![
                     ("target", field("值")), ("op", s("=")),
-                    ("value", nj("Name", mline, mcol, vec![("id", s("值"))]))]),
+                    ("value", nj("Name", mline, mcol, vec![("id", s("值"))])),
+                    ("decl", J::Bool(true)),]),
             ])),
             ("defaults", J::List(vec![])),
             ("annotations", J::List(vec![])),
@@ -1933,6 +1944,7 @@ impl Parser {
                         nj("Str", kline, kcol, vec![("value", s(&mv))]), value])),
                     ("keywords", J::List(vec![])),
                 ])),
+                ("decl", J::Bool(true)),
             ]));
             refs.push(nj("Attr", kline, kcol, vec![
                 ("obj", nj("Name", line, col, vec![("id", s(cls_name))])),
@@ -1944,6 +1956,7 @@ impl Parser {
                 ("attr", s("全部"))])),
             ("op", s("=")),
             ("value", nj("List", line, col, vec![("elements", J::List(refs))])),
+            ("decl", J::Bool(true)),
         ]));
         out
     }
@@ -2542,6 +2555,7 @@ fn desugar_match(subject: &J, cases: Vec<Case>, start: &Tok, tmp: &str) -> Vec<J
         ("target", nj("Name", line, col, vec![("id", s(tmp))])),
         ("op", s("=")),
         ("value", subject.clone()),
+        ("decl", J::Bool(true)),
     ]);
 
     let mut branches: Vec<J> = Vec::new();

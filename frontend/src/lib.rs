@@ -32,6 +32,7 @@
 //! bytecode / diagnostics 逐字节比基线），见 `tools/conformance.py`。
 
 pub mod compiler;
+pub mod declcheck;  // M296/B2：函数里漏写 `令` 的检查（`jishi/declcheck.py` 的镜像）
 pub mod jishilib;
 pub mod localpkg;   // M145：本地包（`.jishi/packages/*`）的编译期展开
 pub mod opcodes;

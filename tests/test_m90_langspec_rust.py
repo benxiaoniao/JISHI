@@ -192,7 +192,7 @@ _EXCEPTIONS = ["异常", "运行期错误", "类型错误", "值错误", "索引
                "除零错误", "文件错误", "断言错误"]
 
 _CHECK_CODES = ["name.undefined", "name.shadow", "name.unused", "compare.self",
-                "check.read"]
+                "check.read", "E0306", "call.discard"]
 
 
 @_need_rust
@@ -282,11 +282,12 @@ def test_独立判据_lang_spec结构与关键事实():
     # M131：包管理加了 E4000–E4009 共 10 个码 ⇒ 35 → 45。
     # M145：加 E4010（基石版本不够）⇒ 45 → 46。
     # M151：加 E2011（输入不是 UTF-8）⇒ 46 → 47。
+    # M296：加 E0306（函数里漏写 `令`）⇒ **47 → 48**。
     # ⚠️ 这个数是「码表的总数」，加一段码就要跟着改 —— 它是**故意写死**的，
     #    因为「Rust 侧少搬了一段」正是这个测试要抓的东西。
     # 📌 它比 `jishi 错误` 的总览多 1：这里含基类的兜底码 `E0000`，总览不列
     #    （给用户看的清单里放一个查不到的码没意义）。**差 1 是有意的。**
-    assert len(d["error_codes"]) == 47
+    assert len(d["error_codes"]) == 48
     assert d["error_codes"] == sorted(d["error_codes"], key=lambda e: e["code"])
     # content_hash 是 8 位小写十六进制（值本身随元数据变化，不写死 —— 写死了每次
     # 改文案都要回来改它，而它在这里起不到判据作用）。

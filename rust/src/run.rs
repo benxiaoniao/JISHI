@@ -191,6 +191,30 @@ pub fn main_cli(args: &[String]) -> ExitCode {
     run_file(&o)
 }
 
+/// **M296 / B2**：函数里漏写 `令` 的赋值 —— **编译前**就查，四个宿主同一条。
+///
+/// 与 Python 侧 `declcheck.检查` 是同一份规则（`frontend/src/declcheck.rs`），
+/// 报错文案也逐字相同：一个程序在这边报、在那边也报，句子一模一样。
+///
+/// ⚠️ 必须在**本地包展开之前**调（与 Python 侧同序）：展开会把包的源码包进一个
+/// 外壳函数，那时再查就是「我们的展开写错了」，不是用户写错了。
+pub fn 漏写令(prog: &Node) -> Option<crate::JishiError> {
+    let v = jishi_frontend::declcheck::第一处(prog)?;
+    Some(crate::JishiError {
+        type_name: jishi_frontend::declcheck::标题.to_string(),
+        message: jishi_frontend::declcheck::消息(&v),
+        code: Some("E0306".to_string()),
+        line: Some(v.line),
+        col: Some(v.col),
+        underline: None,
+        hint: Some(jishi_frontend::declcheck::提示(&v)),
+        fix: None,
+        trace: Vec::new(),
+        file: None,
+        cause: None,
+    })
+}
+
 /// M242 / I2-③：**文件顶层定义过的名字**（`令` / `函数` / `类`）。
 ///
 /// 🔴 **为什么扫 AST 而不是读前端的 `bound`**：那个在两个前端上不一致
@@ -310,6 +334,12 @@ fn run_file(o: &Opts) -> ExitCode {
     if o.ast {
         println!("{}", dump_ast(&J::Node(Box::new(prog)), 0));
         return ExitCode::SUCCESS;
+    }
+
+    // 🔴 **M296 / B2**：函数里漏写 `令` 的赋值 —— 编译前先查（在**展开之前**，
+    // 与 Python 侧同序）。放在 `--ast` 之后：`--ast` 只是看树，不是编译。
+    if let Some(e) = crate::run::漏写令(&prog) {
+        return report(&e, &filename, &lines, o.json_errors);
     }
 
     // M145：本地包在编译期展开（`导入 图片格式转换 从 本地包` → 一次函数调用）。

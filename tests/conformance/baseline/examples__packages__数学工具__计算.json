@@ -74,6 +74,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 6,
             "op": "=",
             "target": {
@@ -94,6 +95,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": false,
                 "line": 8,
                 "op": "=",
                 "target": {

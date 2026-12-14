@@ -303,6 +303,10 @@ pub fn timeout_error(timeout: f64) -> JishiError {
 pub fn compile_source(text: &str, filename: &str) -> Result<String, JishiError> {
     let prog = jishi_frontend::parser::parse(text, filename)
         .map_err(|e| parse_err_to_jishi(&e))?;
+    // 🔴 **M296 / B2**：函数里漏写 `令` —— 编译前先查（在展开之前）。
+    if let Some(e) = crate::run::漏写令(&prog) {
+        return Err(e);
+    }
     // M145：本地包在**编译期**展开（`导入 图片格式转换 从 本地包` → 一次函数调用）。
     // ⚠️ 放在这里而不是 `compile_program` 里面：那边不返回 Result，
     //    「包找不到 / 依赖版本不对」这类**用户错误**不能靠 panic 报。

@@ -51,6 +51,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 7,
         "op": "=",
         "target": {
@@ -177,6 +178,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 11,
         "op": "=",
         "target": {
@@ -239,6 +241,7 @@
         "body": [
           {
             "col": 5,
+            "decl": false,
             "line": 15,
             "op": "=",
             "target": {
@@ -266,6 +269,7 @@
         "body": [
           {
             "col": 5,
+            "decl": false,
             "line": 18,
             "op": "=",
             "target": {
@@ -290,6 +294,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 20,
         "op": "=",
         "target": {

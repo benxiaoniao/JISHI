@@ -27,7 +27,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 #: 缓存格式版本。**改动 AST 结构 或 这里承载的内容时手动 +1**，让旧缓存全部失效。
-FORMAT = 3
+#:
+#: 3 → **4**（M296）：`Assign` 多了 `decl`（用户写没写 `令`）。旧缓存里那棵树
+#: **没有这个字段** —— 读回来之后 `declcheck` 看不到它，**E0306 会静默失效**
+#: （程序照跑，只是不报错）。这种「新规则对老缓存不生效」必须靠版本号挡掉。
+FORMAT = 4
 
 #: 缓存目录（可用 `JISHI_CACHE_DIR` 覆盖，测试用得上）。
 def cache_dir() -> Path:

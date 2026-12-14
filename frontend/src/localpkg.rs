@@ -964,6 +964,14 @@ pub fn shell_defs(name: &str, line: i64, col: i64, stack: &mut Vec<String>,
                 // 在词法器里根本写不出来（Python 词法器恰好放行 —— 拼源码
                 // 就只有一边能跑，2026-10-27 实测撞到过）。
                 prepend_body(&mut def, &依赖名, line, col);
+                // 🔴 **M296**：包体原本是**模块顶层**，包进外壳之后看着像
+                // 「函数里漏写 `令`」—— 那是这个包自己的绑定，不是用户写错。
+                // 与 Python 侧 `localpkg` 里那句话同口径。
+                if let Some(J::List(body)) = def.get_mut("body") {
+                    let mut 体 = std::mem::take(body);
+                    crate::jishilib::标模块体为声明(&mut 体);
+                    *body = 体;
+                }
                 out.push((want, def));
                 stack.pop();
                 return Ok(out);

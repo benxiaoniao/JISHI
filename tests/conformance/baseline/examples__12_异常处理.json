@@ -415,6 +415,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 25,
             "op": "=",
             "target": {

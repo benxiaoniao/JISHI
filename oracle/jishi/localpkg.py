@@ -465,6 +465,12 @@ def shell_def(name: str, node, filename: str, stack: Optional[list] = None,
             # 依赖注入**用 AST 节点插**，不写进源码：`$造模块` 在宿主的词法器里
             # 写不出来（`$` 不是合法字符），写进源码只有 Python 能解析。
             节点.body = [_dep_assign(d, 节点.line) for d in 依赖名] + 节点.body
+            # 🔴 **M296**：包体原本是**模块顶层**，包进外壳函数之后看着像
+            # 「函数里漏写 `令`」—— 但那是这个包自己的绑定，不是用户写错。
+            # 与 `jishilib.标模块体为声明` 同口径（宿主的 `localpkg.rs` 同步）。
+            from .jishilib import 标模块体为声明
+
+            标模块体为声明(节点.body)
             defs.append(节点)
             return defs
     raise AssertionError(f"外壳函数没生成出来：{name}")     # pragma: no cover

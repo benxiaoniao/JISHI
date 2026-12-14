@@ -214,6 +214,9 @@ def test_独立_ast逐字(workdir):
         "  value: Num(\n"
         "  value: 1\n"
         "    )\n"
+        # M296：`Assign` 多一个 `decl`（用户写没写 `令`）—— 这条快照是**整串写死**的，
+        # 加字段就要跟着改。`令 甲 = 1` 是声明 ⇒ True。
+        "  decl: True\n"
         "  )\n"
         ")\n"
     )

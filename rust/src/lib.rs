@@ -8977,6 +8977,16 @@ pub fn 编译到字节码(源: &str, 名: &str) -> Result<String, String> {
             }));
         }
     };
+    // 🔴 **M296 / B2**：函数里漏写 `令` —— 编译前先查（在展开之前，与 CLI 同序）
+    if let Some(e) = crate::run::漏写令(&prog) {
+        return Err(crate::render_error_with(&e, 名, &|n| {
+            源.replace("\r\n", "\n")
+                .replace('\r', "\n")
+                .split('\n')
+                .nth((n - 1).max(0) as usize)
+                .map(|s| s.to_string())
+        }));
+    }
     // M145：本地包在编译期展开（与 CLI 同序）
     let prog = crate::localpkg::expand(&prog, 名).map_err(|e| {
         crate::render_error_with(&e, 名, &|n| {

@@ -3,6 +3,7 @@
     "body": [
       {
         "col": 1,
+        "decl": true,
         "line": 2,
         "op": "=",
         "target": {
@@ -187,6 +188,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 7,
         "op": "=",
         "target": {
@@ -680,6 +682,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 21,
         "op": "=",
         "target": {
@@ -886,6 +889,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 27,
         "op": "=",
         "target": {
@@ -1030,6 +1034,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 33,
         "op": "=",
         "target": {

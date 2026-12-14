@@ -5,6 +5,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 3,
             "op": "=",
             "target": {
@@ -25,6 +26,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": false,
                 "line": 5,
                 "op": "=",
                 "target": {

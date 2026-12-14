@@ -474,6 +474,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 37,
         "op": "=",
         "target": {

@@ -30,6 +30,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 17,
         "op": "=",
         "target": {
@@ -54,6 +55,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 24,
             "op": "=",
             "target": {
@@ -74,6 +76,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 26,
                 "op": "=",
                 "target": {
@@ -371,6 +374,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 34,
             "op": "=",
             "target": {
@@ -731,6 +735,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 50,
             "op": "=",
             "target": {
@@ -792,6 +797,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": true,
                     "line": 54,
                     "op": "=",
                     "target": {
@@ -928,6 +934,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 59,
         "op": "=",
         "target": {
@@ -1200,6 +1207,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 71,
             "op": "=",
             "target": {
@@ -1300,6 +1308,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": true,
                     "line": 74,
                     "op": "=",
                     "target": {

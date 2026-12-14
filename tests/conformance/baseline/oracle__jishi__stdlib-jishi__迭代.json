@@ -29,6 +29,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 18,
             "op": "=",
             "target": {
@@ -258,6 +259,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 29,
             "op": "=",
             "target": {
@@ -276,6 +278,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 30,
             "op": "=",
             "target": {
@@ -320,6 +323,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 32,
                     "op": "=",
                     "target": {
@@ -392,6 +396,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 35,
                 "op": "=",
                 "target": {
@@ -532,6 +537,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 40,
             "op": "=",
             "target": {
@@ -590,6 +596,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 42,
                     "op": "=",
                     "target": {
@@ -663,6 +670,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 48,
             "op": "=",
             "target": {
@@ -780,6 +788,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 51,
             "op": "=",
             "target": {
@@ -818,6 +827,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 52,
             "op": "=",
             "target": {
@@ -836,6 +846,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 53,
             "op": "=",
             "target": {
@@ -856,18 +867,19 @@
             "body": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 55,
                 "op": "=",
                 "target": {
-                  "col": 9,
+                  "col": 11,
                   "id": "止",
                   "line": 55,
                   "类型": "Name"
                 },
                 "value": {
-                  "col": 15,
+                  "col": 17,
                   "left": {
-                    "col": 13,
+                    "col": 15,
                     "id": "i",
                     "line": 55,
                     "类型": "Name"
@@ -875,7 +887,7 @@
                   "line": 55,
                   "op": "+",
                   "right": {
-                    "col": 17,
+                    "col": 19,
                     "id": "n",
                     "line": 55,
                     "类型": "Name"
@@ -926,6 +938,7 @@
                     [
                       {
                         "col": 13,
+                        "decl": false,
                         "line": 57,
                         "op": "=",
                         "target": {
@@ -1025,6 +1038,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 59,
                 "op": "=",
                 "target": {
@@ -1144,6 +1158,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 65,
             "op": "=",
             "target": {
@@ -1176,6 +1191,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 66,
             "op": "=",
             "target": {
@@ -1378,6 +1394,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 71,
             "op": "=",
             "target": {
@@ -1416,6 +1433,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 72,
             "op": "=",
             "target": {
@@ -1434,6 +1452,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 73,
             "op": "=",
             "target": {
@@ -1525,6 +1544,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 76,
                 "op": "=",
                 "target": {
@@ -1662,6 +1682,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 82,
             "op": "=",
             "target": {
@@ -1680,6 +1701,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 83,
             "op": "=",
             "target": {
@@ -1707,6 +1729,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 86,
                 "op": "=",
                 "target": {
@@ -1809,6 +1832,7 @@
                     [
                       {
                         "col": 13,
+                        "decl": false,
                         "line": 88,
                         "op": "=",
                         "target": {
@@ -2034,6 +2058,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 98,
             "op": "=",
             "target": {
@@ -2054,6 +2079,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 100,
                 "op": "=",
                 "target": {
@@ -2072,6 +2098,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 101,
                 "op": "=",
                 "target": {
@@ -2144,6 +2171,7 @@
                   },
                   {
                     "col": 13,
+                    "decl": false,
                     "line": 105,
                     "op": "=",
                     "target": {
@@ -2168,6 +2196,7 @@
                     "body": [
                       {
                         "col": 13,
+                        "decl": false,
                         "line": 107,
                         "op": "=",
                         "target": {
@@ -2387,6 +2416,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 118,
             "op": "=",
             "target": {
@@ -2425,6 +2455,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 119,
             "op": "=",
             "target": {
@@ -2503,6 +2534,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 121,
                     "op": "=",
                     "target": {
@@ -2616,6 +2648,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 127,
             "op": "=",
             "target": {
@@ -2654,6 +2687,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 128,
             "op": "=",
             "target": {
@@ -2732,6 +2766,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 130,
                     "op": "=",
                     "target": {
@@ -2942,6 +2977,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 141,
             "op": "=",
             "target": {
@@ -2986,6 +3022,7 @@
                     [
                       {
                         "col": 13,
+                        "decl": false,
                         "line": 144,
                         "op": "=",
                         "target": {
@@ -3109,6 +3146,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 155,
             "op": "=",
             "target": {
@@ -3147,6 +3185,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 156,
             "op": "=",
             "target": {
@@ -3165,6 +3204,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 157,
             "op": "=",
             "target": {
@@ -3296,6 +3336,7 @@
                   },
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 161,
                     "op": "=",
                     "target": {
@@ -3325,6 +3366,7 @@
                   },
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 162,
                     "op": "=",
                     "target": {
@@ -3349,6 +3391,7 @@
             "orelse": [
               {
                 "col": 9,
+                "decl": false,
                 "line": 164,
                 "op": "=",
                 "target": {
@@ -3381,6 +3424,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 165,
             "op": "=",
             "target": {
@@ -3401,6 +3445,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": false,
                 "line": 167,
                 "op": "=",
                 "target": {
@@ -3450,6 +3495,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 168,
                 "op": "=",
                 "target": {
@@ -3571,6 +3617,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 174,
             "op": "=",
             "target": {
@@ -3589,6 +3636,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 175,
             "op": "=",
             "target": {
@@ -3805,6 +3853,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 186,
             "op": "=",
             "target": {
@@ -3823,6 +3872,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 187,
             "op": "=",
             "target": {
@@ -3843,6 +3893,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": false,
                 "line": 189,
                 "op": "=",
                 "target": {
@@ -3995,6 +4046,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 196,
             "op": "=",
             "target": {
@@ -4033,6 +4085,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 197,
             "op": "=",
             "target": {
@@ -4209,6 +4262,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 202,
             "op": "=",
             "target": {
@@ -4227,6 +4281,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 203,
             "op": "=",
             "target": {
@@ -4377,6 +4432,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 210,
                 "op": "=",
                 "target": {
@@ -4504,6 +4560,7 @@
                   },
                   {
                     "col": 13,
+                    "decl": false,
                     "line": 215,
                     "op": "=",
                     "target": {
@@ -4663,6 +4720,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 222,
             "op": "=",
             "target": {
@@ -4701,6 +4759,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 223,
             "op": "=",
             "target": {
@@ -4733,6 +4792,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 224,
             "op": "=",
             "target": {
@@ -4783,6 +4843,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 226,
                     "op": "=",
                     "target": {
@@ -4807,6 +4868,7 @@
             "orelse": [
               {
                 "col": 9,
+                "decl": false,
                 "line": 228,
                 "op": "=",
                 "target": {
@@ -4972,6 +5034,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 233,
             "op": "=",
             "target": {
@@ -4990,6 +5053,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 234,
             "op": "=",
             "target": {
@@ -5008,6 +5072,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 235,
             "op": "=",
             "target": {
@@ -5061,6 +5126,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 238,
                 "op": "=",
                 "target": {
@@ -5118,6 +5184,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 239,
             "op": "=",
             "target": {
@@ -5266,6 +5333,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 244,
                 "op": "=",
                 "target": {
@@ -5323,6 +5391,7 @@
                         [
                           {
                             "col": 17,
+                            "decl": false,
                             "line": 247,
                             "op": "=",
                             "target": {
@@ -5440,6 +5509,7 @@
                           },
                           {
                             "col": 17,
+                            "decl": false,
                             "line": 251,
                             "op": "=",
                             "target": {
@@ -5477,6 +5547,7 @@
                   },
                   {
                     "col": 13,
+                    "decl": false,
                     "line": 252,
                     "op": "=",
                     "target": {
@@ -5678,6 +5749,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 261,
             "op": "=",
             "target": {
@@ -5696,6 +5768,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 262,
             "op": "=",
             "target": {
@@ -5716,6 +5789,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 264,
                 "op": "=",
                 "target": {
@@ -5734,6 +5808,7 @@
               },
               {
                 "col": 9,
+                "decl": true,
                 "line": 265,
                 "op": "=",
                 "target": {
@@ -5806,6 +5881,7 @@
                   },
                   {
                     "col": 13,
+                    "decl": false,
                     "line": 269,
                     "op": "=",
                     "target": {
@@ -5830,6 +5906,7 @@
                     "body": [
                       {
                         "col": 13,
+                        "decl": false,
                         "line": 271,
                         "op": "=",
                         "target": {
@@ -6103,6 +6180,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 278,
                 "op": "=",
                 "target": {
@@ -6150,6 +6228,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 279,
             "op": "=",
             "target": {
@@ -6177,6 +6256,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 281,
                 "op": "=",
                 "target": {
@@ -6199,6 +6279,7 @@
                     "body": [
                       {
                         "col": 17,
+                        "decl": true,
                         "line": 284,
                         "op": "=",
                         "target": {
@@ -6369,6 +6450,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 289,
                 "op": "=",
                 "target": {
@@ -6435,7 +6517,7 @@
     "类型": "Program"
   },
   "bytecode": {
-    "checksum": "4c8cf04ca65fd4bebd64337f9e63de8c9de197417d458406d66428169710495a",
+    "checksum": "42ff1fca81ec9af7dca58d01a9ade98c690ee5941f3fbda05e3057e0d26cbdf7",
     "format": "jishi-bytecode",
     "payload": {
       "codes": [
@@ -7661,7 +7743,7 @@
             3,
             0,
             55,
-            15,
+            17,
             5,
             6,
             0,
@@ -15942,7 +16024,7 @@
       "col": 1,
       "end_col": 1,
       "line": 55,
-      "source_line": "        止 = i + n",
+      "source_line": "        令 止 = i + n",
       "type": "INDENT",
       "value": 8,
       "类型": "Token"
@@ -15951,43 +16033,52 @@
       "col": 9,
       "end_col": 9,
       "line": 55,
-      "source_line": "        止 = i + n",
+      "source_line": "        令 止 = i + n",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 55,
+      "source_line": "        令 止 = i + n",
       "type": "NAME",
       "value": "止",
       "类型": "Token"
     },
     {
-      "col": 11,
-      "end_col": 12,
+      "col": 13,
+      "end_col": 14,
       "line": 55,
-      "source_line": "        止 = i + n",
+      "source_line": "        令 止 = i + n",
       "type": "OP",
       "value": "=",
       "类型": "Token"
     },
     {
-      "col": 13,
-      "end_col": 13,
+      "col": 15,
+      "end_col": 15,
       "line": 55,
-      "source_line": "        止 = i + n",
+      "source_line": "        令 止 = i + n",
       "type": "NAME",
       "value": "i",
       "类型": "Token"
     },
     {
-      "col": 15,
-      "end_col": 16,
+      "col": 17,
+      "end_col": 18,
       "line": 55,
-      "source_line": "        止 = i + n",
+      "source_line": "        令 止 = i + n",
       "type": "OP",
       "value": "+",
       "类型": "Token"
     },
     {
-      "col": 17,
-      "end_col": 17,
+      "col": 19,
+      "end_col": 19,
       "line": 55,
-      "source_line": "        止 = i + n",
+      "source_line": "        令 止 = i + n",
       "type": "NAME",
       "value": "n",
       "类型": "Token"
@@ -15996,7 +16087,7 @@
       "col": 9,
       "end_col": 1,
       "line": 55,
-      "source_line": "        止 = i + n",
+      "source_line": "        令 止 = i + n",
       "type": "NEWLINE",
       "value": "\n",
       "类型": "Token"
@@ -29295,6 +29386,6 @@
       "类型": "Token"
     }
   ],
-  "内容哈希": "sha256:3549313c0a16e47f",
+  "内容哈希": "sha256:57813d1801a5d453",
   "语料": "oracle/jishi/stdlib-jishi/迭代.jsh"
 }

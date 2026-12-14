@@ -39,6 +39,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 21,
         "op": "=",
         "target": {
@@ -57,6 +58,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 22,
         "op": "=",
         "target": {
@@ -78,6 +80,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 26,
             "op": "=",
             "target": {
@@ -475,6 +478,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 36,
             "op": "=",
             "target": {
@@ -1002,6 +1006,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 48,
             "op": "=",
             "target": {
@@ -1153,6 +1158,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 50,
             "op": "=",
             "target": {
@@ -1173,6 +1179,7 @@
             "body": [
               {
                 "col": 9,
+                "decl": true,
                 "line": 52,
                 "op": "=",
                 "target": {
@@ -1334,6 +1341,7 @@
               },
               {
                 "col": 9,
+                "decl": false,
                 "line": 54,
                 "op": "=",
                 "target": {
@@ -1606,6 +1614,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 62,
             "op": "=",
             "target": {
@@ -1639,6 +1648,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 63,
             "op": "=",
             "target": {
@@ -1837,6 +1847,7 @@
                     "orelse": [
                       {
                         "col": 13,
+                        "decl": true,
                         "line": 70,
                         "op": "=",
                         "target": {
@@ -2202,6 +2213,7 @@
                     "orelse": [
                       {
                         "col": 13,
+                        "decl": true,
                         "line": 78,
                         "op": "=",
                         "target": {

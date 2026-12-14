@@ -33,11 +33,23 @@ class Program(Node):
 
 @dataclass(kw_only=True)
 class Assign(Node):
-    """赋值。op 支持 =、+=、-=、*=、/=、//=、%=、**="""
+    """赋值。op 支持 =、+=、-=、*=、/=、//=、%=、**=""
+
+    `decl` 是**用户写没写 `令`**（M296 / B2）：
+
+    * 用户写的 `令 X = …` → `True`；
+    * 用户写的裸 `X = …` → `False`（`declcheck` 会查它有没有漏 `令`）；
+    * **内部脱糖生成**（`$tmp`、`__遍历项_N__`、本地包外壳、类字段兜底…）→ `True`。
+
+    🔴 **默认必须是 `True`**：全项目有十几处代码在**造** `Assign` 节点，默认 `False`
+    会让那些内部名字（用户根本写不出来的 `$tmp`）全被判成「漏写 `令`」。
+    宁可「漏判用户代码」也不能「冤判内部代码」—— 前者少报一次，后者直接编不过。
+    """
 
     target: Node  # Name
     op: str
     value: Node
+    decl: bool = True
 
 
 @dataclass(kw_only=True)

@@ -3,6 +3,7 @@
     "body": [
       {
         "col": 1,
+        "decl": true,
         "line": 11,
         "op": "=",
         "target": {
@@ -176,6 +177,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 18,
         "op": "=",
         "target": {
@@ -355,6 +357,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 25,
         "op": "=",
         "target": {
@@ -527,6 +530,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 32,
         "op": "=",
         "target": {
@@ -699,6 +703,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 39,
         "op": "=",
         "target": {
@@ -789,6 +794,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 43,
                     "op": "=",
                     "target": {
@@ -874,6 +880,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 47,
         "op": "=",
         "target": {
@@ -911,6 +918,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 48,
         "op": "=",
         "target": {

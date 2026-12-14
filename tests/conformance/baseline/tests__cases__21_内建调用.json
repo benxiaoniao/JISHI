@@ -308,6 +308,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 11,
         "op": "=",
         "target": {

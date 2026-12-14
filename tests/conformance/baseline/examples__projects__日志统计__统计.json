@@ -17,6 +17,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 8,
             "op": "=",
             "target": {
@@ -200,6 +201,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 16,
             "op": "=",
             "target": {
@@ -218,6 +220,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 17,
             "op": "=",
             "target": {
@@ -250,6 +253,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 17,
             "op": "=",
             "target": {
@@ -286,6 +290,7 @@
                 "body": [
                   {
                     "col": 13,
+                    "decl": true,
                     "line": 19,
                     "op": "=",
                     "target": {
@@ -345,6 +350,7 @@
                         [
                           {
                             "col": 17,
+                            "decl": true,
                             "line": 21,
                             "op": "=",
                             "target": {
@@ -671,6 +677,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 33,
             "op": "=",
             "target": {
@@ -826,6 +833,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 38,
             "op": "=",
             "target": {
@@ -876,6 +884,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 39,
             "op": "=",
             "target": {
@@ -943,6 +952,7 @@
             "body": [
               {
                 "col": 5,
+                "decl": true,
                 "line": 41,
                 "op": "=",
                 "target": {
@@ -1133,6 +1143,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 46,
             "op": "=",
             "target": {
@@ -1183,6 +1194,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 47,
             "op": "=",
             "target": {
@@ -1272,6 +1284,7 @@
             "body": [
               {
                 "col": 5,
+                "decl": true,
                 "line": 49,
                 "op": "=",
                 "target": {
@@ -1493,6 +1506,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 55,
             "op": "=",
             "target": {
@@ -1612,6 +1626,7 @@
                       },
                       {
                         "col": 13,
+                        "decl": false,
                         "line": 59,
                         "op": "=",
                         "target": {
@@ -1748,6 +1763,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 65,
             "op": "=",
             "target": {
@@ -1799,6 +1815,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 67,
                     "op": "=",
                     "target": {
@@ -1965,7 +1982,7 @@
     "类型": "Program"
   },
   "bytecode": {
-    "checksum": "db0a65401446d14be68d2e17a38f8b56d99b843b12b24aa3000b6884bc2e5b34",
+    "checksum": "a165ff534d4f2180a8a35e98ca24e8dd21397cc41472329b95f03e891c33a3a7",
     "format": "jishi-bytecode",
     "payload": {
       "codes": [
@@ -5699,31 +5716,31 @@
             0,
             0,
             1000145,
-            18,
+            20,
             4,
             4,
             0,
             0,
             1000145,
-            21,
+            23,
             20,
             1,
             -1,
             0,
             1000145,
-            20,
+            22,
             4,
             2,
             0,
             0,
             1000145,
-            27,
+            29,
             13,
             1,
             0,
             0,
             1000145,
-            25,
+            27,
             5,
             6,
             0,

@@ -952,6 +952,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 41,
         "op": "=",
         "target": {

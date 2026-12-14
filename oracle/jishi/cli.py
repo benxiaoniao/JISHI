@@ -81,16 +81,28 @@ def _read_stdin() -> str:
 
 
 def _dump_bytecode(path: Optional[str], stdin: bool = False) -> int:
-    """把源码编译成跨语言字节码 JSON 并输出（M13.1）。"""
+    """把源码编译成跨语言字节码 JSON 并输出（M13.1）。
+
+    🔴 **M296 补的兜底**：编译期错误（块作用域 E0301、函数里漏写 `令` E0306…）
+    以前在这条路上**直接冒出英文 traceback** —— 因为这里没接 `JishiError`。
+    用户看到的是 20 行 Python 栈，中间夹着一句中文；而同一个程序用
+    `jishi 文件.jsh` 跑却是正常的方块报错。**同一条错要长同一个样。**
+    """
     from .compiler import compile_source
     from .serialize import dumps
+    from .errors import JishiError
 
     if stdin:
         source = _read_stdin()
         filename = "<stdin>"
     else:
         source, filename = _read_source(path)
-    cmod = compile_source(source, filename)
+    try:
+        cmod = compile_source(source, filename)
+    except JishiError as e:
+        e.with_source(source.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
+        print(e.render(), file=sys.stderr)
+        return 1
     print(dumps(cmod))
     return 0
 

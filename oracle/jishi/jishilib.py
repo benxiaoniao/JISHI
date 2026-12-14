@@ -201,8 +201,39 @@ def shell_def(name: str) -> A.FuncDef:
     for node in program.body:
         if isinstance(node, A.FuncDef) and node.name == shell_name(name):
             _shift_lines(node, 库层行号带 - 1)
+            # 🔴 **M296**：外壳体里那批语句原本是**模块顶层**，包进函数之后
+            # 它们看起来就像「函数里漏写 `令`」—— 可它们是这个模块自己的
+            # **绑定**（`_值库_开箱 = {...}`），不是用户写错。所以统一标成
+            # `decl=True`（= 声明），`declcheck` 就不会冤判它们。
+            #
+            # ⚠️ 只标**模块体这一层**：模块里自己写的 `函数`／`类` 内部照旧按
+            # 用户代码的规矩查（那些也是基石代码，漏写 `令` 该报）。
+            标模块体为声明(node.body)
             return node
     raise AssertionError(f"外壳函数没生成出来：{name}")     # pragma: no cover
+
+
+def 标模块体为声明(语句们) -> None:
+    """把「模块顶层语句」里的裸赋值标成 `decl=True`（M296，外壳函数要用）。
+
+    ⚠️ **递归进块体、但不进嵌套的 `函数` / `类`**：模块顶层写在 `如果` /
+    `遍历` 里的赋值同样属于模块自己的绑定；而模块里定义的函数体是**用户的
+    函数**，它的漏写 `令` 要照常报。
+    """
+    for st in 语句们 or []:
+        if isinstance(st, A.Assign):
+            st.decl = True
+        if isinstance(st, (A.FuncDef, A.ClassDef)):
+            continue                    # 里面的函数体是「函数里」，照常查
+        for f in ("body", "orelse", "finalbody"):
+            v = getattr(st, f, None)
+            if isinstance(v, list):
+                标模块体为声明(v)
+        for test_body in getattr(st, "branches", ()) or ():
+            if isinstance(test_body, tuple) and len(test_body) == 2:
+                标模块体为声明(test_body[1])
+        for h in getattr(st, "handlers", ()) or ():
+            标模块体为声明(getattr(h, "body", None))
 
 
 def _shift_lines(node, delta: int) -> None:

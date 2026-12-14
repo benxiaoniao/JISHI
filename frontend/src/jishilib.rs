@@ -220,11 +220,72 @@ fn shell_def(来源: &库来源, name: &str) -> Node {
             if n.kind == "FuncDef" && as_jstr(field(n, "name")) == want {
                 let mut def = n.as_ref().clone();
                 shift_lines(&mut def, 库层行号带 - 1);
+                // 🔴 **M296**：外壳体里那批语句原本是**模块顶层**，包进函数之后
+                // 它们看起来就像「函数里漏写 `令`」。它们是这个模块自己的**绑定**
+                // （`_值库_开箱 = {...}`），不是用户写错 ⇒ 统一标成 `decl=true`。
+                // 与 Python 侧 `jishilib.标模块体为声明` 同口径。
+                if let Some(J::List(body)) = def.get_mut("body") {
+                    let mut 体 = std::mem::take(body);
+                    标模块体为声明(&mut 体);
+                    *body = 体;
+                }
                 return def;
             }
         }
     }
     panic!("外壳函数没生成出来：{}", name);
+}
+
+/// 把「模块顶层语句」里的裸赋值标成 `decl=true`（M296，外壳函数要用）。
+///
+/// ⚠️ **递归进块体、但不进嵌套的 `函数` / `类`**：模块顶层写在 `如果` / `遍历`
+/// 里的赋值同样属于模块自己的绑定；模块里定义的函数体是**用户的函数**，
+/// 它的漏写 `令` 要照常报。
+pub fn 标模块体为声明(语句们: &mut [J]) {
+    for st in 语句们.iter_mut() {
+        let J::Node(n) = st else { continue };
+        if n.kind == "Assign" {
+            match n.get_mut("decl") {
+                Some(v) => *v = J::Bool(true),
+                None => n.fields.push(("decl", J::Bool(true))),
+            }
+            continue;                       // 表达式里不会再藏语句
+        }
+        if n.kind == "FuncDef" || n.kind == "ClassDef" {
+            continue;                       // 里面的函数体照常查
+        }
+        for k in ["body", "orelse", "finalbody"] {
+            if let Some(J::List(v)) = n.get_mut(k) {
+                let mut 体 = std::mem::take(v);
+                标模块体为声明(&mut 体);
+                *v = 体;
+            }
+        }
+        if let Some(J::List(bs)) = n.get_mut("branches") {
+            for b in bs.iter_mut() {
+                if let J::List(pair) = b {
+                    if pair.len() == 2 {
+                        if let J::List(body) = &mut pair[1] {
+                            let mut 体 = std::mem::take(body);
+                            标模块体为声明(&mut 体);
+                            *body = 体;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(J::List(hs)) = n.get_mut("handlers") {
+            for h in hs.iter_mut() {
+                if let J::Node(h) = h {
+                    if let Some(J::List(v)) = h.get_mut("body") {
+                        let mut 体 = std::mem::take(v);
+                        标模块体为声明(&mut 体);
+                        *v = 体;
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 3,
         "op": "=",
         "target": {
@@ -83,6 +84,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 5,
         "op": "=",
         "target": {

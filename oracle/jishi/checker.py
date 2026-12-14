@@ -9,6 +9,8 @@
 | `name.shadow` | 遮蔽内建 | 模块级的绑定撞上**内建函数 / 异常类型** |
 | `name.unused` | 未使用变量 | 函数里绑定过、全文件从未读取 |
 | `compare.self` | 可疑相等 | `甲 == 甲`、`甲 是 甲` 这类恒真（或恒假）比较 |
+| `E0306` | 函数里漏写 `令` | **M296 / B2**：函数里给一个还没 `令` 过的名字赋值（**错误**） |
+| `call.discard` | 丢弃返回值 | **M296 / B1**：`表.排序按(…)` 那类「返回新列表」的方法丢了返回值 |
 
 ## 为什么一切都取「保守口径」
 
@@ -78,10 +80,33 @@ CHECK_CATALOG: tuple[dict, ...] = (
      "doc": "同一个名字出现在比较两边，结果恒定"},
     {"code": "check.read", "level": LEVEL_ERROR, "name": "读不了文件",
      "doc": "检查时文件读不出来（路径或权限问题）"},
+    # 🔴 **M296 / B2**：码就是 E0306 —— 与**运行期**报的那条**同一个码**。
+    #    其余检查码用点号名（`name.undefined`），这条为什么破例：它不是「风格建议」，
+    #    而是一次**会静默算错**的漏写，跑起来直接编译失败；用户在 `--check` 与
+    #    `jishi 文件.jsh` 下看到的应该是同一个码，`jishi 错误 E0306` 也查得到修法。
+    {"code": "E0306", "level": LEVEL_ERROR, "name": "函数里漏写 `令`",
+     "doc": "函数里给一个还没 `令` 过的名字赋值：它会悄悄变成局部变量，"
+            "外层那个一个字节都不会变（编译期就报，不是警告）"},
+    # 🔴 **M296 / B1**：`候选.排序按(键)` 丢掉返回值 —— 实测因此拿过 14% 准确率，
+    #    没有任何报错。只提醒、不改语义（换个写法代价是零，静默算错代价很大）。
+    {"code": "call.discard", "level": LEVEL_WARNING, "name": "丢弃返回值",
+     "doc": "调用了「返回新列表、不就地改」的方法（映射 / 过滤 / 排序按 / "
+            "排序按比较），却没接住返回值：原列表一个元素都不会动"},
 )
 
 #: 恒真/恒假的比较运算符：同一名字在两边时一定是写错了
 _SELF_COMPARE_OPS = ("==", "!=", "是", "不是")
+
+#: **B1（M296）**：**返回新列表、不就地改**的方法 —— 丢弃返回值等于什么都没做。
+#:
+#: 🔴 **名单为什么写死在这里，而不是从文档里猜**：
+#: 语言卡（`ai._方法说明`）里写着「返回新列表」的不止这几个 —— `打乱` 的说明是
+#: 「返回新列表（不修改原列表）」，可它**同时**就地打乱了一个副本吗？不，它是
+#: 「就地改 + 返回它自己」，丢弃返回值**没坏处**。照文字自动提取就会把 `打乱`
+#: 也算进来 ⇒ 误报 ⇒ 用户关掉检查。所以名单**人工核定**，并用
+#: `test_m296_missing_decl::test_丢弃返回值名单对得上语言卡` 钉住
+#: 「每一个都真的是列表方法、且说明里确实写着返回新列表」——名单与卡不会各说各的。
+_返回新列表的方法 = ("映射", "过滤", "排序按", "排序按比较")
 
 #: 「遮蔽内建」只对照这两类名字。**标准库模块名故意不在此列**——
 #: `导入 随机` 就是在导入那个模块（正常用法），形参叫「路径」「日志」也太自然了。
@@ -332,6 +357,48 @@ def _未使用变量(program: A.Program) -> list[Issue]:
     return out
 
 
+def _丢弃返回值(program: A.Program) -> list[Issue]:
+    """**B1（M296）**：`候选.排序按(键)` 这种「方法返回新列表、却把返回值丢了」的写法。
+
+    为什么必须有这条检查：`中文字形数据集` 那边实测因此拿过 **14% 的准确率**，
+    而且**没有任何报错** —— 因为「第一个元素」在没排序的列表里也总是存在，
+    程序照常跑完，只是结果是错的。静默算错是最贵的一类 bug。
+
+    ## 三条克制（宁可漏报，不可误报）
+
+    1. 只看**语句位置**的调用（`ExprStmt`）。`令 x = 表.排序按(…)`、
+       `返回 表.排序按(…)`、`打印(表.排序按(…))` 都不报 —— 返回值都被用了。
+    2. 只看**方法名在名单里**的调用，且接收者写成名字（`甲.排序按(…)`）。
+       静态拿不到类型，所以同名方法一律当列表方法看待 —— **这是本条唯一的
+       误报源**，但概率极低（谁会自己写一个叫 `排序按` 却丢弃返回值的方法？）。
+    3. **不报 `列表.排序` / `列表.打乱`**（就地改，丢弃返回值是对的）。
+    """
+    out: list[Issue] = []
+
+    def 走(stmts) -> None:
+        for st in stmts or []:
+            if isinstance(st, A.ExprStmt) and isinstance(st.expr, A.Call):
+                调 = st.expr
+                fn = 调.func
+                if (isinstance(fn, A.Attr) and fn.attr in _返回新列表的方法
+                        and isinstance(fn.obj, A.Name)):
+                    out.append(Issue(
+                        code="call.discard", level=LEVEL_WARNING,
+                        line=st.line, col=getattr(fn, "col", 1),
+                        message=f"`{fn.attr}` 返回的是新列表（原列表不动），"
+                                f"这样丢掉返回值等于什么都没做",
+                        hint=f"接住它：`结果 = {fn.obj.id}.{fn.attr}(…)`；"
+                             f"要就地排就用 `列表.排序(…)`",
+                        name=fn.attr,
+                    ))
+            # 语句体里再往下走（函数体 / 分支 / 循环体 / 尝试体）
+            for child in scope.child_nodes(st):
+                走([child])
+
+    走(program.body)
+    return out
+
+
 def _可疑相等(program: A.Program) -> list[Issue]:
     """`甲 == 甲`（`!=` / `是` / `不是` 同理）：同一个名字在两边，结果恒定。"""
     out: list[Issue] = []
@@ -445,8 +512,27 @@ def check_program(program: A.Program,
     issues += _可疑相等(program)
     # M277：模块成员拼错 —— 这条以前**根本不查**，所以静态检查对它是全绿
     issues += _未知模块成员(program)
+    # M296 / B2：函数里漏写 `令` 的赋值 —— **错误**级（运行时它会静默算错）
+    issues += _漏写令(program)
+    # M296 / B1：`表.排序按(…)` 丢掉返回值 —— 警告级（不改语义，只提醒）
+    issues += _丢弃返回值(program)
     issues.sort(key=lambda i: (i.line, i.col, i.code))
     return issues
+
+
+def _漏写令(program: A.Program) -> list[Issue]:
+    """**M296 / B2**：函数里给一个还没 `令` 过的名字赋值 → 错误。
+
+    规则本体在 `declcheck`（编译器 / 树遍历 / 这里共用的**唯一实现**）——
+    这里只把结果翻成 `Issue`，好让 `jishi --check` 与编辑器诊断看得见。
+    """
+    from . import declcheck
+
+    return [Issue(code="E0306", level=LEVEL_ERROR,
+                  line=v.line, col=v.col,
+                  message=f"函数里漏写 `令`：给「{v.name}」赋值前要先 `令` 一个",
+                  hint=declcheck.提示(v), name=v.name)
+            for v in declcheck.扫描(program)]
 
 
 def check_source(text: str, filename: str = "<检查>",

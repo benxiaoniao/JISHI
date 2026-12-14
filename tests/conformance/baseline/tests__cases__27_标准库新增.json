@@ -659,6 +659,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 16,
         "op": "=",
         "target": {
@@ -816,6 +817,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 22,
         "op": "=",
         "target": {
@@ -849,6 +851,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 23,
         "op": "=",
         "target": {
@@ -934,6 +937,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 25,
         "op": "=",
         "target": {
@@ -974,6 +978,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 26,
         "op": "=",
         "target": {
@@ -1129,6 +1134,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 29,
         "op": "=",
         "target": {
@@ -1214,6 +1220,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 31,
         "op": "=",
         "target": {
@@ -1463,7 +1470,7 @@
     "类型": "Program"
   },
   "bytecode": {
-    "checksum": "51a8b90327447c6253d946f9e35ff43563b8a80de025c16b6e171e262a56d7b1",
+    "checksum": "a1686e4064fa48e4718cdd144cde5a8789a38015ce9f8d53b48297a6baa20842",
     "format": "jishi-bytecode",
     "payload": {
       "codes": [
@@ -4332,7 +4339,7 @@
             3,
             0,
             1000055,
-            19,
+            21,
             5,
             6,
             0,

@@ -17,7 +17,7 @@
 // R7.1-a（2026-10-05）：**前端本体已抽成独立 crate** `jishi-frontend`（纯 Rust、
 // 零依赖），与独立宿主 `rust/` 共用同一份实现。本文件只剩「搬运用」的 pyo3 壳。
 // 引用方式不变（还是 `tokenizer::tokenize` 这样写），只是名字来自下面这行 `use`。
-use jishi_frontend::{compiler, localpkg, opcodes, parser, serialize, tokenizer};
+use jishi_frontend::{compiler, declcheck, localpkg, opcodes, parser, serialize, tokenizer};
 
 use std::sync::OnceLock;
 
@@ -449,6 +449,25 @@ fn 顶层名字们(prog: &parser::Node) -> Vec<String> {
     出
 }
 
+/// **M296 / B2**：函数里漏写 `令` 的赋值 → 交给 Python 侧还原成 `E0306`。
+///
+/// 只摆「事实字段」（码 / 消息 / 行 / 列 / 提示）—— 标题、类、渲染都由
+/// `errors.from_extension` + `error_class` 现查（R4 立的规矩：Rust 侧没有那张表，
+/// 也就漂不了）。
+fn 检查漏写令(py: Python<'_>, prog: &parser::Node) -> PyResult<()> {
+    let Some(v) = declcheck::第一处(prog) else { return Ok(()) };
+    let err = ParseError::new_err(declcheck::消息(&v));
+    let v_ = err.value(py);
+    let _ = v_.setattr("码", "E0306");
+    let _ = v_.setattr("消息", declcheck::消息(&v));
+    let _ = v_.setattr("行", v.line);
+    let _ = v_.setattr("列", v.col);
+    let _ = v_.setattr("提示", declcheck::提示(&v));
+    let _ = v_.setattr("下划线", py.None());
+    let _ = v_.setattr("修正", py.None());
+    Err(err)
+}
+
 fn 检查编译错误(py: Python<'_>, m: &compiler::Module, prog: &parser::Node) -> PyResult<()> {
     let Some((名, 行, 列)) = m.errors.first() else { return Ok(()) };
     let mut 提 = format!(
@@ -479,6 +498,9 @@ fn 检查编译错误(py: Python<'_>, m: &compiler::Module, prog: &parser::Node)
 fn compile(py: Python<'_>, source: &str, filename: &str,
            lib_dir: Option<&str>) -> PyResult<String> {
     let prog = parser::parse(source, filename).map_err(|e| to_parse_err(py, e))?;
+    // 🔴 **M296 / B2**：先查「函数里漏写 `令`」—— 在本地包展开**之前**
+    //    （展开会把包的源码包进外壳函数，那时再查就是我们的错，不是用户的）
+    检查漏写令(py, &prog)?;
     let base = localpkg::脚本目录(filename);
     let prog = localpkg::expand_at(&prog, base.as_deref())
         .map_err(|e| to_pkg_err(py, e))?;
@@ -493,6 +515,9 @@ fn compile(py: Python<'_>, source: &str, filename: &str,
 fn compile_module(py: Python<'_>, source: &str, filename: &str,
                   lib_dir: Option<&str>) -> PyResult<Py<PyAny>> {
     let prog = parser::parse(source, filename).map_err(|e| to_parse_err(py, e))?;
+    // 🔴 **M296 / B2**：先查「函数里漏写 `令`」—— 在本地包展开**之前**
+    //    （展开会把包的源码包进外壳函数，那时再查就是我们的错，不是用户的）
+    检查漏写令(py, &prog)?;
     let base = localpkg::脚本目录(filename);
     let prog = localpkg::expand_at(&prog, base.as_deref())
         .map_err(|e| to_pkg_err(py, e))?;

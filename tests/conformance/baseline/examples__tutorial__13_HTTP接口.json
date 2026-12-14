@@ -39,6 +39,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 15,
         "op": "=",
         "target": {
@@ -555,6 +556,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 39,
             "op": "=",
             "target": {
@@ -616,6 +618,7 @@
                 [
                   {
                     "col": 9,
+                    "decl": false,
                     "line": 41,
                     "op": "=",
                     "target": {
@@ -678,6 +681,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 42,
             "op": "=",
             "target": {
@@ -806,6 +810,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 45,
             "op": "=",
             "target": {
@@ -872,6 +877,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 47,
             "op": "=",
             "target": {
@@ -1197,6 +1203,7 @@
       },
       {
         "col": 1,
+        "decl": true,
         "line": 54,
         "op": "=",
         "target": {
@@ -1442,6 +1449,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 62,
             "op": "=",
             "target": {
@@ -1496,6 +1504,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 63,
             "op": "=",
             "target": {
@@ -1536,6 +1545,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 64,
             "op": "=",
             "target": {
@@ -1831,6 +1841,7 @@
         "body": [
           {
             "col": 5,
+            "decl": true,
             "line": 75,
             "op": "=",
             "target": {
@@ -1869,6 +1880,7 @@
           },
           {
             "col": 5,
+            "decl": true,
             "line": 76,
             "op": "=",
             "target": {

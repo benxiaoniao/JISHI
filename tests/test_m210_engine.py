@@ -64,6 +64,18 @@ def _跑(文件: Path, 树遍历: bool = True) -> tuple[int, str]:
     return r.returncode, (r.stdout or "").replace("\r\n", "\n")
 
 
+def _跑错_py(文件: Path, 树遍历: bool = True) -> tuple[int, str]:
+    """Python 宿主跑一遍并取错（`_跑` 只看 stdout，报错都在 stderr）。"""
+    if 树遍历:
+        r = subprocess.run([PY, "-m", "oracle.jishi.cli", str(文件)], cwd=str(ROOT),
+                           capture_output=True, text=True, encoding="utf-8", timeout=180)
+        return r.returncode, ((r.stdout or "") + (r.stderr or "")).replace("\r\n", "\n")
+    r1 = subprocess.run([PY, "-m", "oracle.jishi.cli", "--dump-bytecode", str(文件)],
+                        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                        timeout=180)
+    return r1.returncode, ((r1.stdout or "") + (r1.stderr or "")).replace("\r\n", "\n")
+
+
 def _跑错(文件: Path) -> tuple[int, str]:
     """跑一遍，**把 stderr 也并进来**（报错都走 stderr，只看 stdout 会拿到空串）。"""
     r = subprocess.run([str(RS), str(文件)], capture_output=True, text=True,
@@ -117,31 +129,54 @@ def test_全局_声明后改的是顶层(tmp_path):
     assert 出.strip() == "3 3", 出
 
 
-def test_没有全局声明就还是局部(tmp_path):
-    """现状契约：不声明 ⇒ 函数里那个是局部（与以前一致，不静默改语义）。"""
+def test_没有全局声明就报错而不是静默成局部(tmp_path):
+    """🔴 **M296 / B2 改了这条契约**：以前「不声明 ⇒ 函数里那个悄悄变成局部，
+    顶层纹丝不动」，程序照跑、结果错得没声。现在**编译期就报 E0306**。
+
+    这条判据原来断言的就是那个静默行为 —— 它正是 B2 要消掉的东西，
+    所以这里改成钉「新契约」，并且**四个执行器都要报同一句话**。
+    """
     源 = '''计数 = 0
 函数 加()：
     计数 = 5
 加()
 打印(计数)
 '''
-    出 = _四引擎一致(tmp_path, "no-global", 源)
-    assert 出.strip() == "0", 出
+    f = _写(tmp_path, "no-global", 源)
+    出们 = {}
+    if RS.is_file():
+        出们["rust"] = _跑错(f)
+    出们["py-树"] = _跑错_py(f, 树遍历=True)
+    出们["py-字节码"] = _跑错_py(f, 树遍历=False)
+    for k, (码, 文) in 出们.items():
+        assert 码 == 1, f"[{k}] 应该报错，实得退出码 {码}：{文[:300]}"
+        assert "E0306" in 文, f"[{k}] 不是 E0306：{文[:300]}"
+        assert "计数" in 文, f"[{k}] 报错里没点名：{文[:300]}"
+    # 四个执行器**逐字相同**（含行号与提示）
+    基准 = 出们["py-树"][1]
+    for k, (_, 文) in 出们.items():
+        assert 文 == 基准, f"[{k}] 报错文本与基准不一致：\n基准={基准!r}\n实得={文!r}"
 
 
 def test_嵌套函数各自的全局声明互不影响(tmp_path):
+    """外层声明了 `全局`，内层**没**声明 —— M296 起内层那句 `总 = 99` 是 E0306。
+
+    以前它是「内层的局部变量」，所以 `外()` 返回 1、顶层也是 1。现在内层必须
+    自己写 `全局 总`（这才是它本意），或者写 `令 总 = 99`（明说要个新的）。
+    """
     源 = '''总 = 0
 函数 外()：
     全局 总
     总 = 总 + 1
     函数 内()：
-        总 = 99
+        令 总 = 99
+        返回 总
     内()
     返回 总
 打印(外(), 总)
 '''
     出 = _四引擎一致(tmp_path, "nested-global", 源)
-    # 内() 没声明全局 ⇒ 它的 总 是局部，外() 的 总 仍是 1
+    # 内() 用的是**自己的**局部 总（`令` 出来了），外() 的 总 仍是 1
     assert 出.strip() == "1 1", 出
 
 
