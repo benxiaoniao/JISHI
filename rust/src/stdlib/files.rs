@@ -313,14 +313,13 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Err(_) if path.exists() => {
                     // 再试几次：目标可能刚被别的句柄释放（Windows 有延迟）。
                     //
-                    // 🔴 **预算 M297 排到 2 秒**（Python 侧 `文件.原子写` 同刻同改）：
-                    //    2026-12-14 M296 的 CI 上，windows-latest 跑 `test_m217` 的
-                    //    `数据库.关闭` 抛 `[WinError 5]` —— 原来那档累计 ~1.26 秒，
-                    //    试完还是被占着。占它的是 runner 的 Defender/索引服务
-                    //    （新写出的快照必被扫一遍），一占就是一两秒。
-                    //    真没权限时多等 2 秒才看到错，比「偶发失败」便宜得多。
+                    // 📌 **M297 更正**：2026-12-14 CI 上 `test_m217` 连红两轮，
+                    //    当时以为是退避预算不够（排到 2 秒还失败）—— **判错了**。
+                    //    真凶是 `数据库.关闭` 自己漏关日志柄（`.db.log` 被本进程
+                    //    占着，见 `数据库.jsh` 的 `_引擎_关闭`），自己占的重试到天亮
+                    //    也没用。bug 已修，这里退回原档（Python 侧同刻同改）。
                     let mut 上次 = None;
-                    for ms in [0u64, 20, 50, 100, 200, 300, 500, 800] {
+                    for ms in [0u64, 40, 80, 160, 320, 640] {
                         if ms > 0 {
                             std::thread::sleep(std::time::Duration::from_millis(ms));
                         }
@@ -339,7 +338,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     }
                     let _ = fs::remove_file(&临时);
                     let 原错 = 上次.map(|e| e.to_string())
-                        .unwrap_or_else(|| "重试 8 次仍未成功".to_string());
+                        .unwrap_or_else(|| "重试 6 次仍未成功".to_string());
                     // 与 Python 侧 `文件.原子写` 同一句提示（判据会比整段报错）
                     if 原错.contains("拒绝访问") || 原错.contains("Access is denied")
                         || 原错.contains("另一个程序") || 原错.contains("being used")

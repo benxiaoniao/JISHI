@@ -5224,6 +5224,56 @@ pub(crate) fn bytes_display(b: &[u8]) -> String {
     }
 }
 
+/// **M297 / A6**：`位数` / `异或位数` 的自变量 —— **非负**整数。
+///
+/// 🔴 **为什么不收负数**：负数的「有几个 1」没有唯一答案 —— Python 的
+/// `abs(x).bit_count()` 给 1，Rust 的 `i128::count_ones()` 给 128。两个都对，
+/// 所以必须挑一个口径；挑错方向只会让「汉明距算成 128」这种错**静默发生**。
+/// 位图/签名/掩码这类真实用途全是非负数，负数是上游算错了 —— 报错比假答案便宜。
+fn as_count_bits(v: &Val, func: &str) -> Result<i128, JishiError> {
+    let n = as_bit_int(v, func)?;
+    if n < 0 {
+        return Err(err_with_hint(
+            "值错误",
+            format!("「{func}」只接受非负整数，收到 {n}"),
+            "负数的「有几个 1」有两种算法（绝对值 / 补码），说不清就无法保证结果一致；\
+             先 `位与(值, 掩码)` 把范围收住，或确认上游算错了".to_string()));
+    }
+    Ok(n)
+}
+
+/// **M297 / B15**：`转储` 的渲染 —— 多行、缩进，专门为「看一眼整个结构」而生。
+///
+/// ⚠️ 与 `display` / `py_repr` 的分工：那些是**一行**、要塞进 `打印(…)`；
+/// 这个是**多行**、只在调试时看。所以标量照样走 `jishi_repr`（真值渲染只有
+/// 一份），容器怎么分行各自决定 —— 两宿主必须**逐字节一致**，
+/// `tests/test_m297_gaps.py` 拿同一份样本对拍。
+fn 转储文本(v: &Val, 深度: usize, 缩进: usize) -> String {
+    let 空 = " ".repeat(缩进);
+    let 内 = " ".repeat(缩进 + 2);
+    match v {
+        Val::List(l) => {
+            let items = l.borrow();
+            if items.is_empty() { return "[]".to_string() }
+            if 深度 == 0 { return "[…]".to_string() }
+            let 行们: Vec<String> = items.iter()
+                .map(|x| format!("{内}{}", 转储文本(x, 深度 - 1, 缩进 + 2)))
+                .collect();
+            format!("[\n{}\n{空}]", 行们.join(",\n"))
+        }
+        Val::Dict(d) => {
+            let d = d.borrow();
+            if d.is_empty() { return "{}".to_string() }
+            if 深度 == 0 { return "{…}".to_string() }
+            let 行们: Vec<String> = d.iter()
+                .map(|(k, x)| format!("{内}{}: {}", py_repr(k), 转储文本(x, 深度 - 1, 缩进 + 2)))
+                .collect();
+            format!("{{\n{}\n{空}}}", 行们.join(",\n"))
+        }
+        _ => py_repr(v),
+    }
+}
+
 pub(crate) fn display(v: &Val) -> String {
     match v {
         Val::None_ => "空".to_string(),
@@ -6441,6 +6491,39 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
         need_builtin_args("检查实参", args, 3, 3)?;
         check_args(&args[0], &args[1], &args[2])
     }));
+    // -- M297 / A6：数「二进制里有几个 1」--
+    //
+    // 以前 1024 位签名的汉明距要预生成 256 项位表再逐字节查表；现在
+    // `异或位数(甲, 乙)` 一句话（见 D149）。
+    m.insert("位数".to_string(), crate::builtin("位数", |args, _vm| {
+        need_builtin_args("位数", args, 1, 1)?;
+        let n = as_count_bits(&args[0], "位数")?;
+        Ok(Val::Int(crate::jint::JInt::new(n.count_ones() as i128)))
+    }));
+    m.insert("异或位数".to_string(), crate::builtin("异或位数", |args, _vm| {
+        need_builtin_args("异或位数", args, 2, 2)?;
+        let a = as_count_bits(&args[0], "异或位数")?;
+        let b = as_count_bits(&args[1], "异或位数")?;
+        Ok(Val::Int(crate::jint::JInt::new((a ^ b).count_ones() as i128)))
+    }));
+    // -- M297 / B15：把值摊开看（`断言` 早就有，缺的是「看清结构」）--
+    m.insert("转储".to_string(), crate::builtin("转储", |args, _vm| {
+        need_builtin_args("转储", args, 1, 2)?;
+        let 深度 = match args.get(1) {
+            // M297 定默认 **3**：常见结构是「记录列表 → 记录字典 → 某个字段的列表」，
+            // 默认 2 会让第三层全变成 `[…]`（调试时要的正是那一层）。
+            None | Some(Val::None_) => 3i128,
+            Some(Val::Int(i)) => i.get(),
+            Some(other) => {
+                return Err(err("类型错误", format!(
+                    "「转储」的深度要整数，但收到「{}」", display(other))))
+            }
+        };
+        if 深度 < 0 {
+            return Err(err("值错误", format!("「转储」的深度不能是负数（收到 {深度}）")));
+        }
+        Ok(Val::Str(转储文本(&args[0], 深度 as usize, 0).into()))
+    }));
     m.insert("反转".to_string(), crate::builtin("反转", |args, _vm| {
         need_builtin_args("反转", args, 1, 1)?;
         match &args[0] {
@@ -7574,7 +7657,7 @@ fn need_span(lo: usize, hi: usize) -> String {
 // 加/删方法只改这里一处，别在下面的 `match` 里偷偷多写一个分支。
 const LIST_METHOD_NAMES: &[&str] = &[
     "追加", "插入", "移除", "弹出", "排序", "反转", "清空", "索引", "计数", "包含",
-    "映射", "过滤", "排序按", "排序按比较", "归约",
+    "映射", "过滤", "排序按", "排序按比较", "归约", "切片",
 ];
 const DICT_METHOD_NAMES: &[&str] = &[
     "获取", "键", "值", "包含", "更新", "合并", "弹出", "清空",
@@ -8429,6 +8512,25 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                     比较符号(&host.call_value(f.clone(), vec![a.clone(), b.clone()])?)
                 };
                 Ok(list_new(归并排序(snapshot, &mut 比)?))
+            }
+            // M297 / B10：`列表` 补 `切片` —— 口径与 `甲[起:止]` **完全一致**
+            // （含负数下标、越界夹到边界）。做法是**直接构造一个切片对象走同一条
+            // 取值路径**，而不是另写一份截取逻辑：同一个含义在语言里不该有两种算法。
+            (Val::List(l), "切片") => {
+                need_args(&name, args, 0, 2)?;
+                let 数 = |v: &Val| -> Result<Option<i128>, JishiError> {
+                    match v {
+                        Val::None_ => Ok(None),
+                        Val::Int(i) => Ok(Some(i.get())),
+                        other => Err(err("类型错误", format!(
+                            "「切片」的起点/止点要整数（不写到末尾就写 `空`），但收到「{}」",
+                            display(other)))),
+                    }
+                };
+                let start = match args.first() { Some(v) => 数(v)?, None => None };
+                let stop = match args.get(1) { Some(v) => 数(v)?, None => None };
+                let sl = Val::Slice(Rc::new(SliceVal { start, stop, step: None }));
+                get_item(Val::List(l.clone()), sl)
             }
             (Val::List(l), "归约") => {
                 need_args(&name, args, 2, 2)?;

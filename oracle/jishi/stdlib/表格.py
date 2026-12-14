@@ -134,11 +134,97 @@ def 写字典表格(路径, 字典列表: list) -> None:
         raise RunFileError(f"没法写入文件「{路径}」")
 
 
-def 读字典表格(路径) -> list:
-    """读取带表头的 CSV，返回字典列表：[{列名: 值}, ...]。"""
+#: `读字典表格` 的第二个参数认识的类型名（M297 / B5）。
+#:
+#: 🔴 **为什么不做「自动推断」**（清单里其实提了这个选项）：整列都能解析成数
+#: 就当成数，听起来省事，但它会**改变已有程序的行为** —— `如果 r["孔洞"] 在 [0]`
+#: 昨天恒假、今天恒真，而且没有任何一行代码被改过。语言里最贵的事就是
+#: 「今天和昨天不一样」。所以这里只做**显式**：用户在参数里点名哪几列是什么。
+_读表类型 = ("整数", "小数", "布尔", "文本")
+
+
+def _转单元格(原值, 列: str, 行号: int, 路径, 类型: str):
+    """把一格的文本按 `类型` 转过去。**空单元格一律保持 `""`**。
+
+    ⚠️ 为什么空格不转成 `0` / `假`：CSV 里「这一格没填」和「填了 0」是两件事，
+    悄悄当成 0 会让「没数据」变成真实参与统计的假数据 —— 那正是 B5 记的那种
+    「结论全错还查不出原因」。要默认值请显式写 `表格.填充缺失`。
+
+    转换失败时把**行号、列名、原值**一起报出来（可操作）：一份 5000 行的 CSV
+    只说「转不了」等于没说，用户得自己二分找是哪一行。
+    """
+    if 原值 == "":
+        return ""
+    try:
+        if 类型 == "整数":
+            return int(原值)
+        if 类型 == "小数":
+            return float(原值)
+        if 类型 == "布尔":
+            if 原值 in ("真", "假"):
+                return 原值 == "真"
+            if 原值 in ("是", "否"):
+                return 原值 == "是"
+            if 原值 in ("1", "0"):
+                return 原值 == "1"
+            raise ValueError(原值)
+        return 原值                       # 文本：原样
+    except ValueError:
+        raise RunValueError(
+            f"「{路径}」第 {行号} 行「{列}」列的值「{原值}」不能当{类型}用",
+            hint=f"确认这一列的类型标注对不对（现在标的是「{类型}」）；"
+                 f"真的有空缺就让它空着，需要默认值用 `表格.填充缺失`")
+
+
+def 读字典表格(路径, 类型=None) -> list:
+    """读取带表头的 CSV，返回字典列表：[{列名: 值}, ...]。
+
+    ## 第二个参数 `类型`：点名哪几列要按数值/布尔读（M297 / B5）
+
+    不写的时候**一律是文本**（老行为，一个字没变）。写了就按你点名的转：
+
+    ```
+    令 记录们 = 表格.读字典表格("特征.csv", {"孔洞": "整数", "分数": "小数"})
+    ```
+
+    认识的类型名只有四个：`整数` / `小数` / `布尔` / `文本`。点名的列**必须
+    真的在表头里** —— 拼错列名会报错，而不是悄悄什么也不做。
+
+    为什么不是「自动推断」：那会把 `如果 r["孔洞"] 在 [0]` 这类判断从恒假
+    变成恒真，而用户一行代码都没改。
+    """
+    类型表: dict = {}
+    if 类型 is not None:
+        if not isinstance(类型, dict):
+            raise RunTypeError(
+                "「读字典表格」的第二个参数要字典，写成 "
+                "{\"列名\": \"整数\"}"
+                f"，但收到「{jishi_repr(类型, top=True)}」")
+        for 列, 名 in 类型.items():
+            if 名 not in _读表类型:
+                raise RunTypeError(
+                    f"不认识的类型「{jishi_repr(名, top=True)}」（列「{列}」）",
+                    hint="只认这四个：" + " / ".join(_读表类型))
+            类型表[列] = 名
     try:
         with open(_check_path(路径), "r", encoding="utf-8-sig", newline="") as f:
-            return list(_py_csv.DictReader(f))
+            # 🔴 B6：`restval=""` —— 短行（比表头少几格）以前给的是**空**（None），
+            # 而 Rust 宿主给的是 `""`，同一张表两宿主不一样。现在统一成 `""`。
+            reader = _py_csv.DictReader(f, restval="")
+            if not 类型表:
+                return list(reader)
+            表头 = list(reader.fieldnames or [])
+            for 列 in 类型表:
+                if 列 not in 表头:
+                    raise RunValueError(
+                        f"「{路径}」里没有「{列}」这一列，没法按类型读",
+                        hint="表头是：" + "、".join(表头))
+            out = []
+            for 行号, row in enumerate(reader, start=2):     # 1 是表头
+                for 列, 名 in 类型表.items():
+                    row[列] = _转单元格(row.get(列, ""), 列, 行号, 路径, 名)
+                out.append(row)
+            return out
     except FileNotFoundError:
         raise RunFileError(f"找不到文件「{路径}」")
     except OSError:

@@ -36,6 +36,38 @@ impl Table {
     }
 }
 
+/// **M297 / B5**：把一格的文本按 `类型` 转过去。**空单元格一律保持 `""`**。
+///
+/// ⚠️ 为什么空格不转成 `0` / `假`：CSV 里「这一格没填」和「填了 0」是两件事，
+/// 悄悄当成 0 会让「没数据」变成真实参与统计的假数据 —— 那正是 B5 记的那种
+/// 「结论全错还查不出原因」。要默认值请显式写 `表格.填充缺失`。
+///
+/// 转换失败时把**行号、列名、原值**一起报出来：一份 5000 行的 CSV 只说
+/// 「转不了」等于没说，用户得自己二分找是哪一行。
+fn 转单元格(原: &str, 列: &str, 行号: usize, 路径: &str, 类型: &str) -> Result<Val, JishiError> {
+    if 原.is_empty() {
+        return Ok(Val::Str("".to_string().into()));
+    }
+    let 失败 = || -> JishiError {
+        crate::err_with_hint(
+            "值错误",
+            format!("「{路径}」第 {行号} 行「{列}」列的值「{原}」不能当{类型}用"),
+            format!("确认这一列的类型标注对不对（现在标的是「{类型}」）；\
+                     真的有空缺就让它空着，需要默认值用 `表格.填充缺失`"))
+    };
+    match 类型 {
+        "整数" => 原.trim().parse::<i128>().map(|n| Val::Int(crate::jint::JInt::new(n)))
+            .map_err(|_| 失败()),
+        "小数" => 原.trim().parse::<f64>().map(Val::Float).map_err(|_| 失败()),
+        "布尔" => match 原 {
+            "真" | "是" | "1" => Ok(Val::Bool(true)),
+            "假" | "否" | "0" => Ok(Val::Bool(false)),
+            _ => Err(失败()),
+        },
+        _ => Ok(Val::Str(原.to_string().into())),        // 文本：原样
+    }
+}
+
 fn table_new(headers: Vec<Val>, rows: Vec<Vec<Val>>) -> Val {
     Val::Table(Rc::new(Table { headers, rows }))
 }
@@ -501,8 +533,32 @@ pub(crate) fn module() -> HashMap<String, Val> {
             Ok(Val::None_)
         },
         "读字典表格" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
-            need("读字典表格", args, 1)?;
+            // M297 / B5：第二个参数可以点名「哪几列按什么类型读」——
+            // 与 Python 侧 `表格.读字典表格` **逐字同口径**（含每句报错）。
+            need_range("读字典表格", args, 1, 2)?;
             let p = as_text(&args[0]);
+            let mut 类型表: Vec<(String, String)> = Vec::new();
+            if let Some(t) = args.get(1) {
+                if !matches!(t, Val::None_) {
+                    let Val::Dict(d) = t else {
+                        return Err(err("类型错误", format!(
+                            "「读字典表格」的第二个参数要字典，写成 {{\"列名\": \"整数\"}}，\
+                             但收到「{}」", display(t))));
+                    };
+                    let 项们: Vec<(Val, Val)> = d.borrow().iter().cloned().collect();
+                    for (k, v) in 项们 {
+                        let 列 = as_text(&k);
+                        let 名 = as_text(&v);
+                        if !matches!(名.as_str(), "整数" | "小数" | "布尔" | "文本") {
+                            return Err(crate::err_with_hint(
+                                "类型错误",
+                                format!("不认识的类型「{名}」（列「{列}」）"),
+                                "只认这四个：整数 / 小数 / 布尔 / 文本".to_string()));
+                        }
+                        类型表.push((列, 名));
+                    }
+                }
+            }
             let bytes = std::fs::read(&p)
                 .map_err(|_| err("文件错误", format!("找不到文件「{p}」")))?;
             let text = String::from_utf8_lossy(&bytes).to_string();
@@ -511,14 +567,27 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 return Ok(crate::list_new(Vec::new()));
             }
             let headers: Vec<String> = rows[0].clone();
+            for (列, _) in &类型表 {
+                if !headers.iter().any(|h| h == 列) {
+                    return Err(crate::err_with_hint(
+                        "值错误",
+                        format!("「{p}」里没有「{列}」这一列，没法按类型读"),
+                        format!("表头是：{}", headers.join("、"))));
+                }
+            }
             let mut out: Vec<Val> = Vec::new();
-            for r in &rows[1..] {
+            for (离, r) in rows[1..].iter().enumerate() {
+                let 行号 = 离 + 2;              // 1 是表头
                 let mut pairs: Vec<(Val, Val)> = Vec::new();
                 for (i, h) in headers.iter().enumerate() {
-                    pairs.push((
-                        Val::Str(h.clone().into()),
-                        Val::Str(r.get(i).cloned().unwrap_or_default().into()),
-                    ));
+                    // ⚠️ 短行（比表头少几格）补 `""` —— 与 Python 侧 `restval=""` 同口径。
+                    // 以前 Python 给的是**空**（None）而这边给 `""`，同一张表两宿主不一样（B6）。
+                    let 原 = r.get(i).cloned().unwrap_or_default();
+                    let 值 = match 类型表.iter().find(|(列, _)| 列 == h) {
+                        None => Val::Str(原.into()),
+                        Some((_, 名)) => 转单元格(&原, h, 行号, &p, 名)?,
+                    };
+                    pairs.push((Val::Str(h.clone().into()), 值));
                 }
                 out.push(crate::dict_new(pairs));
             }

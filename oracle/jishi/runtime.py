@@ -1237,6 +1237,43 @@ def _b_shl(a, n):
     return _as_bit_int(a, "左移") << _as_shift_count(n, "左移")
 
 
+def _as_count_bits(v, func: str) -> int:
+    """`位数` 的自变量：**非负**整数。
+
+    🔴 **为什么不收负数**（M297 / A6）：负数的「有几个 1」没有唯一答案 ——
+    按 Python 的 `abs(x).bit_count()` 算，`位数(-1)` 是 1；按 128 位补码算，
+    `位数(-1)` 是 128。两个都对，所以这条**必须挑一个口径**，而挑错方向
+    只会让「汉明距算成 128」这种错静默发生。像 `位图/签名/掩码` 这类真实用途
+    全是非负数，负数是**上游算错了**——报错比给个假答案便宜。
+    """
+    n = _as_bit_int(v, func)
+    if n < 0:
+        raise RunValueError(
+            f"「{func}」只接受非负整数，收到 {n}",
+            hint="负数的「有几个 1」有两种算法（绝对值 / 补码），说不清就无法保证"
+                 "结果一致；先 `位与(值, 掩码)` 把范围收住，或确认上游算错了")
+    return n
+
+
+def _b_popcount(v):
+    """`位数(整数)`：二进制里有几个 1（popcount）。A6 的缺口就这一条。
+
+    以前数 1024 位签名的汉明距要预生成 256 项位表再逐字节查表；有了它
+    就是 `位数(位异或(甲, 乙))`。
+    """
+    return bin(_as_count_bits(v, "位数")).count("1")
+
+
+def _b_xor_popcount(a, b):
+    """`异或位数(甲, 乙)`：两位串有多少位不同 —— 汉明距的直接写法。
+
+    单独给这一条不是为了快（`位数(位异或(甲, 乙))` 一样），而是为了让
+    「算汉明距」这件事在代码里**一眼看得出来**，不必先想到「先异或再数」。
+    """
+    x = _as_count_bits(a, "异或位数") ^ _as_count_bits(b, "异或位数")
+    return bin(x).count("1")
+
+
 def _b_shr(a, n):
     """右移：`右移(16, 4)` 给 1。"""
     return _as_bit_int(a, "右移") >> _as_shift_count(n, "右移")
@@ -1279,6 +1316,68 @@ def _b_assert(condition, message=None):
     # 表示（「空」）不一致；Node / Rust 侧也跟着这一条。
     raise RunAssertionError(
         jishi_repr(message, top=True) if message is not None else "条件不成立")
+
+
+def _dump_text(v, 深度: int, 缩进: int = 0) -> str:
+    """`转储` 的渲染：**多行、缩进**，专门为「看一眼整个结构」而生。
+
+    ⚠️ 与 `jishi_repr` 的分工：那个是**一行**、要能塞进 `打印(…)` 和插值里；
+    这个是**多行**，只在调试时看。所以两者**共用**标量渲染（都调 `jishi_repr`），
+    容器怎么分行则各自决定 —— 一致性靠标量那部分兜住，容器分行本来就没有
+    「正确写法」，只有「好读」。
+    """
+    空 = " " * 缩进
+    内 = " " * (缩进 + 2)
+    if isinstance(v, list):
+        if not v:
+            return "[]"
+        if 深度 <= 0:
+            return "[…]"
+        items = [内 + _dump_text(x, 深度 - 1, 缩进 + 2) for x in v]
+        return "[\n" + ",\n".join(items) + "\n" + 空 + "]"
+    if isinstance(v, dict):
+        if not v:
+            return "{}"
+        if 深度 <= 0:
+            return "{…}"
+        items = [
+            内 + jishi_repr(k) + ": " + _dump_text(x, 深度 - 1, 缩进 + 2)
+            for k, x in v.items()
+        ]
+        return "{\n" + ",\n".join(items) + "\n" + 空 + "}"
+    if isinstance(v, tuple):
+        if not v:
+            return "()"
+        if 深度 <= 0:
+            return "(…)"
+        items = [内 + _dump_text(x, 深度 - 1, 缩进 + 2) for x in v]
+        return "(\n" + ",\n".join(items) + "\n" + 空 + ")"
+    return jishi_repr(v)
+
+
+def _b_dump(v, 深度=None):
+    """`转储(值, 深度=3)`：把这个值**摊开**成多行文本，返回文本（不打印）。
+
+    B15 的原话是「没有断点、没有『看当前作用域所有变量』—— 排查『这段为什么
+    算出 0』只能加打印二分」。所以它要解决的是**看得见**：一行 `打印(甲)` 遇到
+    嵌套字典只会给你一整行，眼睛要自己找括号。
+
+    返回文本而不是自己打印，是因为**返回更灵活**：`打印(转储(甲))`、
+    `写文件("a.txt", 转储(甲))`、`断言(假, 转储(甲))` 都能用；自己打印就只能看。
+
+    `深度` 是容器**展开几层**（默认 3）：默认值不想让人被一万行长列表刷屏。
+    超出的层显示 `[…]` / `{…}`，一眼能看出「这里还有东西，没展开」。
+    """
+    if 深度 is None:
+        # 默认 **3**：常见结构是「记录列表 → 记录字典 → 某个字段的列表」，
+        # 默认 2 会让第三层全是 `[…]` —— 调试时恰恰要看那一层。
+        深度 = 3
+    if isinstance(深度, bool) or not isinstance(深度, int):
+        raise RunTypeError(
+            f"「转储」的深度要整数，但收到「{jishi_repr(深度, top=True)}」")
+    if 深度 < 0:
+        raise RunValueError(f"「转储」的深度不能是负数（收到 {深度}）")
+    return _dump_text(v, 深度)
 
 
 #: 内建类型名（用于 `类型(值)` 比较，也用于「是实例」误用时给提示）
@@ -1506,10 +1605,23 @@ def new_builtins() -> dict[str, Any]:
         "位取反": _Builtin("位取反", _b_bit_not, "位取反(甲)：按位取反，等价于 -甲 - 1"),
         "左移": _Builtin("左移", _b_shl, "左移(值, 位数)：值 × 2^位数"),
         "右移": _Builtin("右移", _b_shr, "右移(值, 位数)：值 ÷ 2^位数（向下取整）"),
+        # M297 / A6：数「二进制里有几个 1」。以前 1024 位汉明距要预生成
+        # 256 项位表再逐字节查表（见 D149）
+        "位数": _Builtin(
+            "位数", _b_popcount,
+            "位数(整数)：二进制里有几个 1（popcount），只收非负整数"),
+        "异或位数": _Builtin(
+            "异或位数", _b_xor_popcount,
+            "异或位数(甲, 乙)：两个整数的二进制有多少位不同（汉明距离）"),
         "反转": _Builtin("反转", _b_reverse, "反转列表或文本"),
         "断言": _Builtin(
             "断言", _b_assert,
             "断言(条件, 消息?)：条件不成立就报错，用来尽早发现「不该发生」"),
+        # M297 / B15：调试时把值摊开看（`断言` 早就有，缺的是「看清结构」）
+        "转储": _Builtin(
+            "转储", _b_dump,
+            "转储(值, 深度=3)：把值摊成多行文本（返回文本，不打印），"
+            "嵌套容器按层缩进，超出深度显示 […]"),
         "是实例": _Builtin(
             "是实例", _b_isinstance,
             "是实例(值, 类)：判断值是不是这个类（或其子类）造出来的"),
@@ -2989,6 +3101,26 @@ def _m_list_sort_by_cmp(obj, args, node):
     return sorted(obj, key=functools.cmp_to_key(比))
 
 
+def _m_list_slice(obj, args, node):
+    """`列表.切片(起, 止)`：取一段，**返回新列表**（原列表不动）。
+
+    B10 的原话：「`向量.切片` 有，`列表` 没有；取前 N 个只能写循环或
+    `迭代.取前`」。这是一个纯粹「应该顺手就有」的缺口。
+
+    口径与 `甲[起:止]` 完全一致（含负数下标、越界自动夹到边界），因为
+    同一个含义在语言里**不该有两种算法** —— 用户写过 `甲[1:3]`，就该能猜到
+    `甲.切片(1, 3)` 是什么意思。
+    """
+    _need_args("切片", args, node, 0, 2)
+    起 = args[0] if len(args) >= 1 else None
+    止 = args[1] if len(args) >= 2 else None
+    if 起 is not None and (isinstance(起, bool) or not isinstance(起, int)):
+        raise RunTypeError("「切片」的起点要整数")
+    if 止 is not None and (isinstance(止, bool) or not isinstance(止, int)):
+        raise RunTypeError("「切片」的止点要整数（不写到末尾就写 `空`）")
+    return obj[起:止]
+
+
 def _m_list_reduce(obj, args, node):
     """归约（M24.4）：把列表收敛成一个值。归约(函数(累计, 元素)：…, 初值)。"""
     _need_args("归约", args, node, 2, 2)
@@ -3149,6 +3281,7 @@ LIST_METHODS = {
     "排序按": _m_list_sort_by,
     "排序按比较": _m_list_sort_by_cmp,
     "归约": _m_list_reduce,
+    "切片": _m_list_slice,
 }
 
 # -- 集合方法（M24.1）-----------------------------------------------------

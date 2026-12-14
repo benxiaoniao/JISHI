@@ -30,7 +30,7 @@
   "stdlib/托盘.py": "f0dbdc251eddd132",
   "stdlib/操控.py": "0d8e87b99a348489",
   "stdlib/数学.py": "1c8b1297f5eaa509",
-  "stdlib/文件.py": "22616671e2e323a9",
+  "stdlib/文件.py": "7030f3455954f443",
   "stdlib/文本.py": "eaeb10c61d1ce7a7",
   "stdlib/日志.py": "0a9ac2513501a6bb",
   "stdlib/日期.py": "1e6c35e5d4031ac6",
@@ -50,7 +50,7 @@
   "stdlib/统计.py": "a60fc61e5fd79c5e",
   "stdlib/编码.py": "0b5f510cb365bed5",
   "stdlib/网络.py": "0160e7ad52a85a41",
-  "stdlib/表格.py": "6c629c068a6e17c8",
+  "stdlib/表格.py": "74c4e1c2f81fb7f5",
   "stdlib/路径.py": "f302a85d958f631f",
   "stdlib/进程.py": "f9625e5ab2138be3",
   "stdlib/迭代.py": "c58a89de2c78c065",
@@ -60,7 +60,7 @@
   "jishilib/中文.jsh": "e19f2c958bad78db",
   "jishilib/参数.jsh": "8b5549ec4e72f839",
   "jishilib/容器.jsh": "e5600c9193f94994",
-  "jishilib/数据库.jsh": "81fd9a1f2f93dad6",
+  "jishilib/数据库.jsh": "ca2bb20523fe115e",
   "jishilib/统计.jsh": "56d2b4fdd286182e",
   "jishilib/迭代.jsh": "57813d1801a5d453"
  },
@@ -3045,7 +3045,7 @@
     },
     {
      "name": "读字典表格",
-     "sig": "读字典表格(路径)",
+     "sig": "读字典表格(路径, 类型=空)",
      "doc": "读取带表头的 CSV，返回字典列表：[{列名: 值}, ...]。"
     },
     {
