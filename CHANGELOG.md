@@ -3,6 +3,46 @@
 > 0.4 在写：规划见 `docs/路径图-0.4.x.md`（M286–M306）。**这一节按站累加**，
 > 发版时再整理成对外口径。
 
+### M300 · 字体 ②：CFF / Type 2 charstring（`.otf`，思源黑/宋那种）
+
+M299 只做 TrueType（`glyf`），CFF 的 `.otf` 当时在 `打开` 就明确报错「留到 M300」。
+这一站补上：CFF 表结构（Header / Name / Top DICT / String / Global Subrs / CharStrings /
+Private + Local Subrs / **FDArray + FDSelect** / FontMatrix）+ Type 2 算子
+（moveto / lineto / curveto 家族 / callsubr / callgsubr / return / endchar / stem /
+hintmask / flex 家族）+ **三次贝塞尔**（与 glyf 的二次并存，摊平与光栅化共用一份）。
+
+**三个必须做对的细节**（都踩过，写进 D152 §2）：
+
+1. 🔴 **`hvcurveto`/`vhcurveto` 的第 5 个参数**（参数总数 `4n+1` 时给最后一段的另一轴坐标）——
+   漏了它，钩/捺整体错位：实测「力」的右侧竖笔画成 10px 宽（金标准 4px）、包围盒差 5px；
+2. 🔴 **`hintmask` 后面要跳过 `(stem数+7)/8` 字节**，stem 数要累计前面所有 stem 算子
+   （含 hintmask 自带的隐式 stem），否则掩码字节被当数字读；
+3. 🔴 **FDSelect format 3 的偏移从 +3 开始**（format(1)+nRanges(2)+每区 3 字节），
+   写错就取到别的 FD 的 Local Subrs —— 症状是 `callsubr` 下标越界（`-967 → -860`）。
+
+**结构**：`font.rs` 新增 `段`（线/曲2/曲3）与 `路径`；`glyf路径` 把二次点列（含隐式中点）
+转成它，`cff路径`（`cff.rs`）把 Type 2 跑成它；`摊平路径` + `光栅化` 只有一份 ——
+「两种字体同一条口径」不是约定，是同一段代码。`度量` 多一个键 `轮廓`（`TrueType`/`CFF`）。
+
+**判据**：`tests/test_m300_cff.py` **8 条** —— 参考位图（PIL/FreeType 渲染思源黑 17 字 64px，
+`tests/fixtures/font/shs64.json` 进仓库）**平均一致率 0.980 / 逐条最差 0.962 / 平均 IoU
+0.906 / 包围盒差 ≤1px / 两宿主逐字节相同**（阈值按实测写死 0.97 / 0.95 / 0.88 / 1px）；
+解析对独立 struct 解析、空字形全白、CFF 版本非 1 明确报错、两种轮廓同一条栅格化口径、
+性能 100 次 ≤5 秒（计时节）。`test_m299_font.py` 里那条「CFF 明确报错」**改成正向判据**。
+
+**顺带补了 M299 那张欠账的一格**：思源黑/宋是**静态** CFF ⇒「与 GDI+ 的 1168 条对拍」的
+CFF 半边能算了。实测前 20 条（思源黑 64px）**平均一致率 0.954、包围盒差 ≤1px**；
+差距仍是 GDI+ 的 hinting（竖笔吸整像素）。全量 292 条留 M305 出。
+🔴 **可变字体（两个 Noto）仍不行**：`fvar` 默认 wght=100（Thin）vs 金标准 Regular，
+要 `gvar`，路线图明确不做（D151 §4）。
+
+**联动**：`gen_signature_cache` / `gen_stdlib_sigs` / `gen_langdata_rs`（`字体` 的说明改了）；
+语言卡 `_模块说明["字体"]` 与任务惯用；语言规格 §10 的 `字体` 行；`测试跳过说明.md`；
+wasm 重编。模块数/函数数不变（`字体` 已经在 M299 登记过）。
+
+**验证**（本机；GitHub/CI 暂停中，未推送）：`check_engines` 195 语料 **0 不一致**；
+`conformance` **193/193**；全量两节见提交信息。
+
 ### M299 · `字体`：TrueType（`glyf`）解析 + 光栅化（**GDI+ 对拍未达标，如实记录**）
 
 数据集那条链的最后一块拼图：把「字 → 位图」从外挂脚本搬进语言本体。

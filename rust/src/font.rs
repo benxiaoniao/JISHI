@@ -53,6 +53,8 @@ pub struct Font {
     /// `loca` 用长格式（`head.indexToLocFormat == 1`）
     长loca: bool,
     pub 轮廓: 轮廓源,
+    /// CFF 表（`.otf`）；glyf 字体是 `None`（M300）
+    pub cff: Option<crate::cff::Cff>,
     cmap4: Option<usize>,
     cmap6: Option<usize>,
     cmap12: Option<usize>,
@@ -160,6 +162,13 @@ impl Font {
             return Err(format!("「{标签}」没有可用的 cmap（需要 format 4 或 12）"));
         }
 
+        // CFF（`.otf`）：解析一次常驻（CharStrings 只存偏移，不复制字形数据）
+        let cff = if 轮廓 == 轮廓源::Cff {
+            let off = 表.get(b"CFF ").map(|v| v.0).unwrap_or(0);
+            Some(crate::cff::Cff::解析(&数据, off)?)
+        } else {
+            None
+        };
         let 字形数 = u16at(&数据, maxp + 4);
         let ascent = i16at(&数据, hhea + 4);
         let descent = i16at(&数据, hhea + 6);
@@ -176,6 +185,7 @@ impl Font {
             hmetrics,
             长loca,
             轮廓,
+            cff,
             cmap4,
             cmap6,
             cmap12,
@@ -323,6 +333,17 @@ impl Font {
             return None;
         }
         Some((glyf + a, glyf + b.min(glyf_len)))
+    }
+
+    /// 取一个字形的**通用路径**（glyf 走二次贝塞尔，CFF 走三次）——光栅化只用这一个入口。
+    pub fn 路径们(&self, gid: u16) -> Result<Vec<路径>, String> {
+        match self.轮廓 {
+            轮廓源::Glyf => Ok(glyf路径(&self.轮廓们(gid)?)),
+            轮廓源::Cff => match &self.cff {
+                Some(c) => c.路径(&self.数据, gid),
+                None => Err("这个字体标着 CFF，却没解出 CFF 表".to_string()),
+            },
+        }
     }
 
     /// 取一个字形的轮廓（复合字形递归展开）。`深度` 防递归环。
@@ -499,94 +520,139 @@ impl Font {
 /// 设备坐标下的一个闭合多边形（点序列，首尾自动相连）。
 pub type 多边形 = Vec<(f64, f64)>;
 
-/// 把轮廓摊平成多边形（设备坐标）。
+/// 一段轮廓（**字体单位，y 向上**）。CFF 是三次贝塞尔、glyf 是二次 —— 两种都收。
+#[derive(Clone, Copy, Debug)]
+pub enum 段 {
+    /// 直线到 `(x, y)`
+    线(f64, f64),
+    /// 二次贝塞尔：控制点 `(cx, cy)`、终点 `(x, y)`
+    曲2(f64, f64, f64, f64),
+    /// 三次贝塞尔：两个控制点 + 终点（CFF / Type 2 用的就是它）
+    曲3(f64, f64, f64, f64, f64, f64),
+}
+
+/// 一条闭合路径：起点 + 若干段。
+#[derive(Clone, Debug)]
+pub struct 路径 {
+    pub 起: (f64, f64),
+    pub 段们: Vec<段>,
+}
+
+/// glyf 的「二次轮廓点列」→ 通用路径。
 ///
-/// * `边` = em 方框在设备上的边长；`pad` = 四周留白；
-/// * 二次贝塞尔按**弦高**自适应分割（设备像素空间的容差 `容差`），
-///   两端都是折线 —— 这样扫描线只需要处理直线段。
-pub fn 摊平(轮廓们: &[Vec<点>], em: f64, 边: f64, pad: f64, 容差: f64) -> Vec<多边形> {
-    let 比 = 边 / em;
-    let 换 = |p: &点| -> (f64, f64) {
-        (
-            pad + p.x * 比,
-            pad + (em - p.y) * 比,
-        )
-    };
+/// 规范细节：两个相邻的控制点之间**隐含一个在曲线上的中点**，这里先把它补出来，
+/// 之后「控制点后一定跟着一个在曲线上的点」就成立了。
+pub fn glyf路径(轮廓们: &[Vec<点>]) -> Vec<路径> {
     let mut 出 = Vec::new();
     for 段 in 轮廓们 {
         if 段.is_empty() {
             continue;
         }
-        // 先把「隐式在曲线上的点」补出来：连续两个控制点 ⇒ 中点在曲线上
         let mut 点们: Vec<点> = Vec::with_capacity(段.len() * 2);
-        for i in 0..段.len() {
+        let n0 = 段.len();
+        for i in 0..n0 {
             let 当 = 段[i];
-            let 下 = 段[(i + 1) % 段.len()];
+            let 下 = 段[(i + 1) % n0];
             点们.push(当);
             if !当.连 && !下.连 {
-                // 两个控制点相邻：中点是隐含的在曲线上点
-                点们.push(点 {
-                    x: (当.x + 下.x) / 2.0,
-                    y: (当.y + 下.y) / 2.0,
-                    连: true,
-                });
+                点们.push(点 { x: (当.x + 下.x) / 2.0, y: (当.y + 下.y) / 2.0, 连: true });
             }
         }
-        // 找起点：第一个在曲线上的点（找不到就全用中点）
-        let 起点i = 点们.iter().position(|p| p.连);
-        let (起点i, 点们) = match 起点i {
-            Some(i) => {
-                let mut v = 点们[i..].to_vec();
-                v.extend_from_slice(&点们[..i]);
-                (0usize, v)
-            }
+        // 起点：第一个在曲线上的点（找不到就全用控制点，取首尾中点当起点）
+        match 点们.iter().position(|p| p.连) {
+            Some(i) => 点们.rotate_left(i),
             None => {
-                // 全是控制点：用第一个和最后一个的中点当起点
                 let a = 点们[0];
                 let z = 点们[点们.len() - 1];
-                let mut v = vec![点 {
-                    x: (a.x + z.x) / 2.0,
-                    y: (a.y + z.y) / 2.0,
-                    连: true,
-                }];
-                v.extend_from_slice(&点们);
-                (0usize, v)
+                点们.insert(0, 点 { x: (a.x + z.x) / 2.0, y: (a.y + z.y) / 2.0, 连: true });
             }
-        };
-        let _ = 起点i;
+        }
         let n = 点们.len();
-        let mut 折线: 多边形 = Vec::with_capacity(n + 8);
-        let mut cur = 换(&点们[0]);
-        折线.push(cur);
+        let mut 段们 = Vec::with_capacity(n);
         let mut i = 1usize;
         while i <= n {
             let p = 点们[i % n];
             if p.连 {
-                let q = 换(&p);
-                折线.push(q);
-                cur = q;
+                段们.push(段::线(p.x, p.y));
                 i += 1;
             } else {
-                // 控制点：下一个必须是在曲线上的点（上面已补过中点）
-                let 控 = 换(&p);
-                let 终 = 换(&点们[(i + 1) % n]);
-                let d = {
-                    let dx = cur.0 - 2.0 * 控.0 + 终.0;
-                    let dy = cur.1 - 2.0 * 控.1 + 终.1;
-                    (dx * dx + dy * dy).sqrt()
-                };
-                // 段数 ~ sqrt(弦高/容差)
-                let mut 段数 = (d / (4.0 * 容差).max(1e-9)).sqrt().ceil() as usize;
-                段数 = 段数.clamp(1, 64);
-                for k in 1..=段数 {
-                    let t = k as f64 / 段数 as f64;
-                    let u = 1.0 - t;
-                    let x = u * u * cur.0 + 2.0 * u * t * 控.0 + t * t * 终.0;
-                    let y = u * u * cur.1 + 2.0 * u * t * 控.1 + t * t * 终.1;
-                    折线.push((x, y));
-                }
-                cur = 终;
+                let 终 = 点们[(i + 1) % n];
+                段们.push(段::曲2(p.x, p.y, 终.x, 终.y));
                 i += 2;
+            }
+        }
+        出.push(路径 { 起: (点们[0].x, 点们[0].y), 段们 });
+    }
+    出
+}
+
+/// 把路径摊平成多边形（设备坐标）：em 方框 → `边` 像素，左上角在 `(pad, pad)`。
+///
+/// 曲线按**弦高**自适应分割（容差 `容差` 像素）：二次用 `sqrt(d/(4·tol))`、
+/// 三次用 `sqrt(3·max(d1,d2)/(4·tol))`（`d` 都是二阶差分的大小）。
+pub fn 摊平路径(路径们: &[路径], em: f64, 边: f64, pad: f64, 容差: f64) -> Vec<多边形> {
+    let 比 = 边 / em;
+    let 换 = |x: f64, y: f64| -> (f64, f64) { (pad + x * 比, pad + (em - y) * 比) };
+    let mut 出 = Vec::new();
+    for 路 in 路径们 {
+        let p0 = 换(路.起.0, 路.起.1);
+        let mut 折线: 多边形 = Vec::with_capacity(路.段们.len() + 8);
+        折线.push(p0);
+        let mut cur = p0;
+        for 段 in &路.段们 {
+            match *段 {
+                段::线(x, y) => {
+                    let q = 换(x, y);
+                    折线.push(q);
+                    cur = q;
+                }
+                段::曲2(cx, cy, x, y) => {
+                    let 控 = 换(cx, cy);
+                    let 终 = 换(x, y);
+                    let d = {
+                        let dx = cur.0 - 2.0 * 控.0 + 终.0;
+                        let dy = cur.1 - 2.0 * 控.1 + 终.1;
+                        (dx * dx + dy * dy).sqrt()
+                    };
+                    let mut 段数 = (d / (4.0 * 容差).max(1e-9)).sqrt().ceil() as usize;
+                    段数 = 段数.clamp(1, 64);
+                    for k in 1..=段数 {
+                        let t = k as f64 / 段数 as f64;
+                        let u = 1.0 - t;
+                        let x = u * u * cur.0 + 2.0 * u * t * 控.0 + t * t * 终.0;
+                        let y = u * u * cur.1 + 2.0 * u * t * 控.1 + t * t * 终.1;
+                        折线.push((x, y));
+                    }
+                    cur = 终;
+                }
+                段::曲3(c1x, c1y, c2x, c2y, x, y) => {
+                    let p1 = 换(c1x, c1y);
+                    let p2 = 换(c2x, c2y);
+                    let p3 = 换(x, y);
+                    let d1 = {
+                        let dx = cur.0 - 2.0 * p1.0 + p2.0;
+                        let dy = cur.1 - 2.0 * p1.1 + p2.1;
+                        (dx * dx + dy * dy).sqrt()
+                    };
+                    let d2 = {
+                        let dx = p1.0 - 2.0 * p2.0 + p3.0;
+                        let dy = p1.1 - 2.0 * p2.1 + p3.1;
+                        (dx * dx + dy * dy).sqrt()
+                    };
+                    let d = d1.max(d2);
+                    let mut 段数 = (3.0 * d / (4.0 * 容差).max(1e-9)).sqrt().ceil() as usize;
+                    段数 = 段数.clamp(1, 64);
+                    for k in 1..=段数 {
+                        let t = k as f64 / 段数 as f64;
+                        let u = 1.0 - t;
+                        let x = u * u * u * cur.0 + 3.0 * u * u * t * p1.0
+                            + 3.0 * u * t * t * p2.0 + t * t * t * p3.0;
+                        let y = u * u * u * cur.1 + 3.0 * u * u * t * p1.1
+                            + 3.0 * u * t * t * p2.1 + t * t * t * p3.1;
+                        折线.push((x, y));
+                    }
+                    cur = p3;
+                }
             }
         }
         出.push(折线);

@@ -13,6 +13,8 @@ mod crypto;
 mod gbk_table;   // M204：GBK 码表（生成物，见 tools/gen_gbk_table.py）
 // M299：TrueType 字体解析与光栅化（零依赖；`字体` 模块的实现底座）
 pub mod font;
+// M300：CFF / Type 2 charstring（`.otf` 的三次轮廓）
+pub mod cff;
 pub mod pngdec;  // M205：PNG 解码（自己的，替掉 `png` crate；托盘/窗口图标用）
 pub mod pngenc;  // M207：PNG 编码（`图形.截图`；stored 块，不压缩也合法）
 mod fasthash;   // M212：字典/集合的快哈希（FxHash 风格 + 进程随机种子）

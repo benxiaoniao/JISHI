@@ -1,4 +1,4 @@
-//! 标准库 `字体`（Python 侧 `jishi/stdlib/字体.py`，5 个函数）—— M299。
+//! 标准库 `字体`（Python 侧 `jishi/stdlib/字体.py`，5 个函数）—— M299 glyf / M300 CFF。
 //!
 //! ```jishi
 //! 导入 字体
@@ -107,14 +107,6 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Err(_) => return Err(err("文件错误", format!("文件「{p}」读不出来"))),
             };
             let 字体 = crate::font::Font::打开(数据, &p).map_err(|m| err("文件错误", m))?;
-            if 字体.轮廓 == crate::font::轮廓源::Cff {
-                return Err(crate::err_with_hint(
-                    "值错误",
-                    format!("「{p}」是 CFF 轮廓的字体（思源黑/宋那种 .otf）—— 这个版本只做 TrueType"),
-                    "TrueType（.ttf，`glyf` 表）已经支持；CFF 的 Type 2 charstring 留到 M300"
-                        .to_string(),
-                ));
-            }
             let 句 = 字体句柄 { 路径: p.clone(), 字体: Rc::new(字体) };
             Ok(native_obj("字体", &[], Rc::new(RefCell::new(句))))
         },
@@ -126,6 +118,12 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 (Val::Str("ascent".into()), Val::Int(JInt::new(f.ascent as i128))),
                 (Val::Str("descent".into()), Val::Int(JInt::new(f.descent as i128))),
                 (Val::Str("行距".into()), Val::Int(JInt::new(f.行距 as i128))),
+                // M300：轮廓格式（`TrueType` = glyf 二次 / `CFF` = Type 2 三次）
+                (Val::Str("轮廓".into()), Val::Str(
+                    match f.轮廓 {
+                        crate::font::轮廓源::Glyf => "TrueType",
+                        crate::font::轮廓源::Cff => "CFF",
+                    }.into())),
             ];
             Ok(crate::dict_new(对))
         },
@@ -212,10 +210,10 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     "先用 `字体.包含(句柄, 字)` 判一下，别拿缺字当正常结果".to_string(),
                 ));
             }
-            let 轮廓们 = f.轮廓们(gid).map_err(|m| err("值错误", m))?;
+            let 路径们 = f.路径们(gid).map_err(|m| err("值错误", m))?;
             let em = f.em as f64;
             let 满 = (尺寸u as f64) - 2.0 * (边距 as f64);
-            let 线们 = crate::font::摊平(&轮廓们, em, 满, 边距 as f64, 0.1);
+            let 线们 = crate::font::摊平路径(&路径们, em, 满, 边距 as f64, 0.1);
             let 像素 = crate::font::光栅化(&线们, 尺寸u, 抗锯齿);
             Ok(crate::stdlib::image::image_new(尺寸u as u32, 尺寸u as u32, 1, 像素))
         },

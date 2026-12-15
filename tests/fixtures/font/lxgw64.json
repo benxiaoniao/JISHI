@@ -1,5 +1,5 @@
 {
- "说明": "M299 字体栅格化的参考位图：由 PIL/FreeType 渲染 LXGW WenKai（glyf，非可变字体），口径与 `字体.栅格化` 相同（em 方框 → 64-2*2=60px，边距 2，阈值 128）。由 `tools/gen_font_fixtures.py` 生成（只在重新生成时需要 PIL，判据不依赖 PIL）。",
+ "说明": "M299 字体栅格化的参考位图：由 PIL/FreeType 渲染（口径与 `字体.栅格化` 相同：em 方框 → 尺寸-2*边距，边距 = round(尺寸*0.03)，阈值 128）。由 `tools/gen_font_fixtures.py` 生成；判据不依赖 PIL。",
  "字体": "LXGWWenKai-Regular.ttf",
  "尺寸": 64,
  "边距": 2,

@@ -18,15 +18,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 默认字体 = Path(r"D:\code\中文字形数据集\数据来源\字体\LXGWWenKai-Regular.ttf")
+默认CFF字体 = Path("C:/Users/benxi/AppData/Local/Microsoft/Windows/Fonts/SourceHanSansSC-Regular.otf")
 字们 = list("永未口日人大天一二三十木本末禾米朱")
 尺寸 = 64
 边距 = round(尺寸 * 0.03)
 阈值 = 128
-输出 = ROOT / "tests" / "fixtures" / "font" / "lxgw64.json"
 
 
 def main(argv: list[str]) -> int:
-    字体 = Path(argv[1]) if len(argv) > 1 else 默认字体
+    全部 = len(argv) > 1 and argv[1] == "--全部"
+    字体 = Path(argv[1]) if (len(argv) > 1 and not 全部) else 默认字体
+    输出目标 = ROOT / "tests" / "fixtures" / "font" / ("shs64.json" if "--cff" in argv else "lxgw64.json")
+    if "--cff" in argv:
+        字体 = 默认CFF字体
     if not 字体.is_file():
         print(f"找不到字体：{字体}", file=sys.stderr)
         return 2
@@ -61,9 +65,9 @@ def main(argv: list[str]) -> int:
         "阈值": 阈值,
         "样本": 样本,
     }
-    输出.parent.mkdir(parents=True, exist_ok=True)
-    输出.write_text(json.dumps(文档, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"写出 {输出}（{len(样本)} 个样本）")
+    输出目标.parent.mkdir(parents=True, exist_ok=True)
+    输出目标.write_text(json.dumps(文档, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"写出 {输出目标}（{len(样本)} 个样本）")
     return 0
 
 

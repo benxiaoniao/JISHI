@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""基石标准库：字体（M299）。TrueType（`glyf`）解析 + 光栅化，零依赖。
+"""基石标准库：字体（M299 glyf / M300 CFF）。TrueType 与 CFF 解析 + 光栅化，零依赖。
 
 **为什么需要**：`中文字形数据集` 的第一步「字 → 位图」现在靠 PowerShell + GDI+（全项目唯一
 外挂点）。这一站把「解析 + 光栅化」搬进语言本身 —— 于是「用基石做字形数据集」这件事
@@ -13,8 +13,14 @@
 | `loca` / `glyf` | TrueType **二次**轮廓（简单 + 复合，含位移与三种缩放） |
 | `cmap` | format 4（BMP）+ format 12（增补平面）；format 6 顺带 |
 
-**明确不做**：CFF/CFF2（M300；打开时会**明确报错**，不会静默画错）、彩色字体、
-TrueType hinting（`fpgm`/`prep`/`cvt`）、字距、竖排、`gvar` 轴变形（只读默认实例）。
+M300 补上 **CFF / Type 2 charstring**（`.otf`，思源黑/宋那种 CID 键字体）：
+CFF 表结构（Header / Name / Top DICT / String / Global Subrs / CharStrings /
+Private + Local Subrs / FDArray + FDSelect / FontMatrix）+ Type 2 算子
+（moveto/lineto/curveto 家族 / callsubr / callgsubr / return / endchar / stem /
+hintmask / flex 家族）。CFF2 不做。
+
+**明确不做**：彩色字体、TrueType hinting（`fpgm`/`prep`/`cvt`；CFF 的 stem/hintmask
+**只用来算掩码长度，不真的调坐标**）、字距、竖排、`gvar` 轴变形（只读默认实例）。
 
 ## 光栅化口径
 
@@ -27,6 +33,7 @@ TrueType hinting（`fpgm`/`prep`/`cvt`）、字距、竖排、`gvar` 轴变形�
 
 from __future__ import annotations
 
+import math as _math
 import struct as _struct
 
 from ..errors import RunFileError, RunTypeError, RunValueError
@@ -39,6 +46,453 @@ _ADAM7 = None  # 占位（本模块不用）
 #: 轮廓来源（M299 只做 glyf；CFF 在 `打开` 时就明确报错）
 _GLYF = "glyf"
 _CFF = "cff"
+
+
+# ---------------------------------------------------------------------------
+# CFF / Type 2 charstring（M300）：`.otf`（思源黑/宋这类 CID 键字体）的轮廓
+# ---------------------------------------------------------------------------
+#
+# 与 Rust `rust/src/cff.rs` 逐函数镜像。范围：Header / Name / Top DICT / String /
+# Global Subrs / CharStrings / Private（含 Local Subrs）/ FDArray + FDSelect / FontMatrix；
+# 算子：moveto/lineto/curveto 家族 + callsubr/callgsubr/return/endchar +
+# stem/hintmask（**只数数量、跳过掩码**）+ flex 家族。
+# 🔴 不做 hinting、不做 `12 x` 的其他算子（遇到明确报错，不静默画错）。
+
+
+def _u8(b, p):
+    return b[p] if p < len(b) else 0
+
+
+def _u16(b, p):
+    return (_u8(b, p) << 8) | _u8(b, p + 1)
+
+
+def _i16(b, p):
+    v = _u16(b, p)
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def _u32(b, p):
+    return (_u8(b, p) << 24) | (_u8(b, p + 1) << 16) | (_u8(b, p + 2) << 8) | _u8(b, p + 3)
+
+
+def _读index(b, off):
+    """INDEX → `([(起点, 长度), …], 表末尾位置)`。"""
+    count = _u16(b, off)
+    if count == 0:
+        return [], off + 2
+    osz = _u8(b, off + 2)
+    if osz == 0 or osz > 4:
+        return [], off + 2
+    bp = off + 3
+    offs = []
+    for i in range(count + 1):
+        v = 0
+        for k in range(osz):
+            v = (v << 8) | _u8(b, bp + i * osz + k)
+        offs.append(v)
+    base = bp + (count + 1) * osz - 1
+    return [(base + offs[i], offs[i + 1] - offs[i]) for i in range(count)], base + offs[count]
+
+
+def _读dict(b, 起, 长):
+    """DICT → `[(算子, [操作数…]), …]`；算子 `12 x` 记成 `1200 + x`。"""
+    out = []
+    ops = []
+    i = 起
+    止 = 起 + 长
+    while i < 止:
+        v = b[i]
+        if v <= 21:
+            if v == 12:
+                out.append((1200 + _u8(b, i + 1), ops)); ops = []
+                i += 2
+            else:
+                out.append((v, ops)); ops = []
+                i += 1
+        elif v == 28:
+            ops.append(_i16(b, i + 1)); i += 3
+        elif v == 29:
+            val = _u32(b, i + 1)
+            ops.append(val - 0x100000000 if val & 0x80000000 else val)
+            i += 5
+        elif v == 30:
+            i += 1
+            s = ""
+            完 = False
+            while i < 止 and not 完:
+                byte = b[i]; i += 1
+                for nib in (byte >> 4, byte & 15):
+                    if nib == 15:
+                        完 = True
+                        break
+                    if nib <= 9:
+                        s += "0123456789"[nib]
+                    elif nib == 10:
+                        s += "."
+                    elif nib == 11:
+                        s += "E"
+                    elif nib == 12:
+                        s += "E-"
+                    elif nib == 14:
+                        s += "-"
+            try:
+                ops.append(float(s))
+            except ValueError:
+                ops.append(0.0)
+        elif 32 <= v <= 246:
+            ops.append(v - 139); i += 1
+        elif 247 <= v <= 250:
+            ops.append((v - 247) * 256 + _u8(b, i + 1) + 108); i += 2
+        elif 251 <= v <= 254:
+            ops.append(-(v - 251) * 256 - _u8(b, i + 1) - 108); i += 2
+        else:
+            ops.append(_i16(b, i + 1) / 65536.0); i += 3
+    return out
+
+
+def _取笔(d, key):
+    for k, v in d:
+        if k == key:
+            return v
+    return None
+
+
+def _取首(d, key, 默认=0.0):
+    v = _取笔(d, key)
+    return v[0] if v else 默认
+
+
+class _CFF表:
+    """解析好的 CFF 表（只存偏移，不复制字形数据）。"""
+
+    __slots__ = ("charstrings", "gsubrs", "fds", "fdselect", "fontmatrix", "cid")
+
+    @classmethod
+    def 解析(cls, 数据: bytes, cff: int) -> "_CFF表":
+        if len(数据) < cff + 4:
+            raise ValueError("CFF 表被截断了")
+        版本 = 数据[cff]
+        if 版本 != 1:
+            raise ValueError(f"CFF 版本 {版本} 不支持（只做 1）")
+        hsz = 数据[cff + 2]
+        _names, a = _读index(数据, cff + hsz)
+        tops, a = _读index(数据, a)
+        _strings, a = _读index(数据, a)
+        gsubrs, _a = _读index(数据, a)
+        if not tops:
+            raise ValueError("CFF 里没有 Top DICT")
+        top = _读dict(数据, tops[0][0], tops[0][1])
+        cid = _取笔(top, 1230) is not None
+        cs_off = _取首(top, 17)
+        if cs_off <= 0:
+            raise ValueError("CFF 里没有 CharStrings")
+        charstrings, _ = _读index(数据, cff + int(cs_off))
+        if not charstrings:
+            raise ValueError("CFF 的 CharStrings 是空的")
+        fm = _取笔(top, 1207)
+        fontmatrix = [float(x) for x in fm[:6]] if fm and len(fm) >= 6 else [0.001, 0.0, 0.0, 0.001, 0.0, 0.0]
+
+        f = cls()
+        f.charstrings = charstrings
+        f.gsubrs = gsubrs
+        f.fds = []
+        f.fdselect = ("全", 0)
+        f.fontmatrix = fontmatrix
+        f.cid = cid
+        if cid:
+            fda = _取首(top, 1236)
+            if fda > 0:
+                dicts, _ = _读index(数据, cff + int(fda))
+                for 起, 长 in dicts:
+                    f.fds.append(cls._读private(数据, cff, _读dict(数据, 起, 长)))
+            fds_off = _取首(top, 1237)
+            if fds_off > 0:
+                f.fdselect = cls._读fdselect(数据, cff + int(fds_off))
+        else:
+            f.fds.append(cls._读private(数据, cff, top))
+        if not f.fds:
+            f.fds.append({"subrs": [], "defaultWidth": 0.0, "nominalWidth": 0.0})
+        return f
+
+    @staticmethod
+    def _读private(数据, cff, d):
+        priv = _取笔(d, 18)
+        if not priv or len(priv) < 2:
+            return {"subrs": [], "defaultWidth": 0.0, "nominalWidth": 0.0}
+        size, off = int(priv[0]), int(priv[1])
+        pd = _读dict(数据, cff + off, size)
+        subrs = []
+        if 19 in [k for k, _ in pd]:
+            s_off = _取首(pd, 19)
+            if s_off > 0:
+                subrs, _ = _读index(数据, cff + off + int(s_off))
+        return {"subrs": subrs,
+                "defaultWidth": _取首(pd, 20),
+                "nominalWidth": _取首(pd, 21)}
+
+    @staticmethod
+    def _读fdselect(数据, s):
+        fmt = _u8(数据, s)
+        if fmt == 0:
+            return ("全", _u8(数据, s + 1))
+        if fmt == 3:
+            n = _u16(数据, s + 1)
+            区 = [(_u16(数据, s + 3 + i * 3), _u8(数据, s + 5 + i * 3)) for i in range(n)]
+            return ("区", 区)
+        return ("全", 0)
+
+    def fd号(self, gid: int) -> int:
+        种类, 值 = self.fdselect
+        if 种类 == "全":
+            return int(值)
+        区 = 值
+        for i, (起, fd) in enumerate(区):
+            止 = 区[i + 1][0] if i + 1 < len(区) else 0xFFFF
+            if 起 <= gid < 止:
+                return fd
+        return 区[-1][1] if 区 else 0
+
+
+def _bias(n: int) -> int:
+    return 107 if n < 1240 else (1131 if n < 33900 else 32768)
+
+
+def _type2路径(cff: "_CFF表", 数据: bytes, gid: int):
+    """跑一遍 Type 2 → `[(起点, [(段, …)]), …]`（font units，y 向上）。"""
+    fd = cff.fds[cff.fd号(gid)] if cff.fds else {"subrs": []}
+    gsubrs, lsubrs = cff.gsubrs, fd["subrs"]
+    if gid >= len(cff.charstrings):
+        raise ValueError(f"字形号 {gid} 超出 CFF 的 CharStrings")
+    起0, 长0 = cff.charstrings[gid]
+
+    st = []
+    路径们 = []
+    当 = []
+    状态 = {"x": 0.0, "y": 0.0, "起": (0.0, 0.0), "nstems": 0, "完": False}
+
+    def moveto(dx, dy):
+        状态["x"] += dx
+        状态["y"] += dy
+        if 当:
+            路径们.append((状态["起"], list(当)))
+            当.clear()
+        状态["起"] = (状态["x"], 状态["y"])
+
+    def 曲线(c1x, c1y, c2x, c2y, ex, ey):
+        当.append(("c", c1x, c1y, c2x, c2y, ex, ey))
+        状态["x"], 状态["y"] = ex, ey
+
+    def 直线(dx, dy):
+        状态["x"] += dx
+        状态["y"] += dy
+        当.append(("l", 状态["x"], 状态["y"]))
+
+    def 数(b, i):
+        v = b[i]
+        if v == 28:
+            return _i16(b, i + 1), i + 3
+        if v == 255:
+            return _i16(b, i + 1) / 65536.0, i + 3
+        if 32 <= v <= 246:
+            return v - 139, i + 1
+        if 247 <= v <= 250:
+            return (v - 247) * 256 + b[i + 1] + 108, i + 2
+        if 251 <= v <= 254:
+            return -(v - 251) * 256 - b[i + 1] - 108, i + 2
+        return None, i
+
+    def 跑(code, depth):
+        if depth > 12:
+            raise ValueError("charstring 的 subr 递归太深（可能是坏字体）")
+        i = 0
+        n = len(code)
+        while i < n and not 状态["完"]:
+            v, ni = 数(code, i)
+            if v is not None:
+                st.append(v); i = ni
+                continue
+            op = code[i]; i += 1
+            op2 = -1
+            if op == 12:
+                if i >= n:
+                    break
+                op2 = code[i]; i += 1
+            if op in (1, 3, 18, 23):
+                状态["nstems"] += len(st) // 2
+                st.clear()
+            elif op in (19, 20):
+                if st:
+                    状态["nstems"] += len(st) // 2
+                    st.clear()
+                i += (状态["nstems"] + 7) // 8
+            elif op == 21:
+                if len(st) > 2:
+                    st.pop(0)
+                if len(st) < 2:
+                    raise ValueError("rmoveto 参数不够")
+                moveto(st[-2], st[-1]); st.clear()
+            elif op == 22:
+                if len(st) > 1:
+                    st.pop(0)
+                moveto(st[-1] if st else 0.0, 0.0); st.clear()
+            elif op == 4:
+                if len(st) > 1:
+                    st.pop(0)
+                moveto(0.0, st[-1] if st else 0.0); st.clear()
+            elif op == 5:
+                k = 0
+                while k + 1 < len(st):
+                    直线(st[k], st[k + 1]); k += 2
+                st.clear()
+            elif op in (6, 7):
+                horiz = op == 6
+                for v2 in st:
+                    直线(v2, 0.0) if horiz else 直线(0.0, v2)
+                    horiz = not horiz
+                st.clear()
+            elif op == 8:
+                k = 0
+                while k + 5 < len(st):
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + st[k], y0 + st[k + 1])
+                    c2 = (c1[0] + st[k + 2], c1[1] + st[k + 3])
+                    曲线(c1[0], c1[1], c2[0], c2[1], c2[0] + st[k + 4], c2[1] + st[k + 5])
+                    k += 6
+                st.clear()
+            elif op == 24:
+                n2 = len(st); k = 0
+                while k + 5 < max(0, n2 - 2):
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + st[k], y0 + st[k + 1])
+                    c2 = (c1[0] + st[k + 2], c1[1] + st[k + 3])
+                    曲线(c1[0], c1[1], c2[0], c2[1], c2[0] + st[k + 4], c2[1] + st[k + 5])
+                    k += 6
+                if k + 1 < n2:
+                    直线(st[k], st[k + 1])
+                st.clear()
+            elif op == 25:
+                n2 = len(st); k = 0
+                while k + 1 < max(0, n2 - 6):
+                    直线(st[k], st[k + 1]); k += 2
+                if k + 5 < n2:
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + st[k], y0 + st[k + 1])
+                    c2 = (c1[0] + st[k + 2], c1[1] + st[k + 3])
+                    曲线(c1[0], c1[1], c2[0], c2[1], c2[0] + st[k + 4], c2[1] + st[k + 5])
+                st.clear()
+            elif op == 26:
+                n2 = len(st); k = 0; dx1 = 0.0
+                if n2 % 4 == 1:
+                    dx1 = st[0]; k = 1
+                while k + 3 < n2:
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + dx1, y0 + st[k])
+                    c2 = (c1[0] + st[k + 1], c1[1] + st[k + 2])
+                    曲线(c1[0], c1[1], c2[0], c2[1], c2[0], c2[1] + st[k + 3])
+                    dx1 = 0.0; k += 4
+                st.clear()
+            elif op == 27:
+                n2 = len(st); k = 0; dy1 = 0.0
+                if n2 % 4 == 1:
+                    dy1 = st[0]; k = 1
+                while k + 3 < n2:
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + st[k], y0 + dy1)
+                    c2 = (c1[0] + st[k + 1], c1[1] + st[k + 2])
+                    曲线(c1[0], c1[1], c2[0], c2[1], c2[0] + st[k + 3], c2[1])
+                    dy1 = 0.0; k += 4
+                st.clear()
+            elif op in (30, 31):
+                n2 = len(st)
+                n组 = n2 // 4
+                余 = n2 % 4
+                horiz = op == 31
+                for gi in range(n组):
+                    k = gi * 4
+                    x0, y0 = 状态["x"], 状态["y"]
+                    if horiz:
+                        c1 = (x0 + st[k], y0)
+                        c2 = (c1[0] + st[k + 1], c1[1] + st[k + 2])
+                        ex = c2[0] + st[4 * n组] if (gi == n组 - 1 and 余 == 1) else c2[0]
+                        ey = c2[1] + st[k + 3]
+                    else:
+                        c1 = (x0, y0 + st[k])
+                        c2 = (c1[0] + st[k + 1], c1[1] + st[k + 2])
+                        ex = c2[0] + st[k + 3]
+                        ey = c2[1] + st[4 * n组] if (gi == n组 - 1 and 余 == 1) else c2[1]
+                    曲线(c1[0], c1[1], c2[0], c2[1], ex, ey)
+                    horiz = not horiz
+                st.clear()
+            elif op in (10, 29):
+                if not st:
+                    raise ValueError("callsubr 没有下标")
+                sub = int(st.pop())
+                arr = lsubrs if op == 10 else gsubrs
+                idx = sub + _bias(len(arr))
+                if idx < 0 or idx >= len(arr):
+                    raise ValueError(f"subr 下标越界（{sub} → {idx}，共 {len(arr)} 个）")
+                跑(数据[arr[idx][0]:arr[idx][0] + arr[idx][1]], depth + 1)
+            elif op == 11:
+                return
+            elif op == 14:
+                st.clear()
+                状态["完"] = True
+                return
+            elif op == 12:
+                s = list(st)
+                if op2 == 34:
+                    if len(s) < 7:
+                        raise ValueError("hflex 参数不够")
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + s[0], y0); c2 = (c1[0] + s[1], c1[1] + s[2])
+                    曲线(c1[0], c1[1], c2[0], c2[1], c2[0] + s[3], c2[1])
+                    e = (状态["x"], 状态["y"])
+                    c1 = (e[0] + s[4], e[1]); c2 = (c1[0] + s[5], c1[1] + s[2])
+                    曲线(c1[0], c1[1], c2[0], c2[1], c2[0] + s[6], y0)
+                elif op2 == 35:
+                    if len(s) < 14:
+                        raise ValueError("flex 参数不够")
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + s[0], y0 + s[1]); c2 = (x0 + s[2], y0 + s[3])
+                    曲线(c1[0], c1[1], c2[0], c2[1], x0 + s[4], y0 + s[5])
+                    e = (状态["x"], 状态["y"])
+                    c1 = (e[0] + s[6], e[1] + s[7]); c2 = (e[0] + s[8], e[1] + s[9])
+                    曲线(c1[0], c1[1], c2[0], c2[1], e[0] + s[10], e[1] + s[11])
+                    直线(s[12], s[13])
+                elif op2 == 36:
+                    if len(s) < 10:
+                        raise ValueError("hflex1 参数不够")
+                    x0, y0 = 状态["x"], 状态["y"]
+                    c1 = (x0 + s[0], y0 + s[1]); c2 = (x0 + s[2], y0 + s[3])
+                    曲线(c1[0], c1[1], c2[0], c2[1], x0 + s[4], y0)
+                    e = (状态["x"], 状态["y"])
+                    c1 = (e[0] + s[5], e[1] + s[6]); c2 = (e[0] + s[7], e[1] + s[8])
+                    曲线(c1[0], c1[1], c2[0], c2[1], e[0] + s[9], y0)
+                elif op2 == 37:
+                    if len(s) < 11:
+                        raise ValueError("flex1 参数不够")
+                    x0, y0 = 状态["x"], 状态["y"]
+                    dx = s[0] + s[2] + s[4] + s[6] + s[8]
+                    dy = s[1] + s[3] + s[5] + s[7] + s[9]
+                    c1 = (x0 + s[0], y0 + s[1]); c2 = (x0 + s[2], y0 + s[3])
+                    曲线(c1[0], c1[1], c2[0], c2[1], x0 + s[4], y0 + s[5])
+                    e = (状态["x"], 状态["y"])
+                    c1 = (e[0] + s[6], e[1] + s[7]); c2 = (e[0] + s[8], e[1] + s[9])
+                    if abs(dx) > abs(dy):
+                        曲线(c1[0], c1[1], c2[0], c2[1], e[0] + s[10], y0)
+                    else:
+                        曲线(c1[0], c1[1], c2[0], c2[1], x0, e[1] + s[10])
+                else:
+                    raise ValueError(f"不支持的 Type 2 算子 12 {op2}（算术/逻辑算子这一版不做）")
+                st.clear()
+            else:
+                raise ValueError(f"不认识的 Type 2 算子 {op}")
+
+    跑(数据[起0:起0 + 长0], 0)
+    if 当:
+        路径们.append((状态["起"], list(当)))
+    return 路径们
 
 
 class _点:
@@ -56,7 +510,7 @@ class _字体:
     """解析好的字体（`打开` 的返回值就是它包在一个句柄里）。"""
 
     __slots__ = ("数据", "表", "em", "字形数", "ascent", "descent", "行距",
-                 "hmetrics", "长loca", "轮廓", "_cmap4", "_cmap6", "_cmap12")
+                 "hmetrics", "长loca", "轮廓", "cff", "_cmap4", "_cmap6", "_cmap12")
 
     # -- 基础读取 -----------------------------------------------------------
     def _u16(self, o):
@@ -116,6 +570,10 @@ class _字体:
             f.轮廓 = _CFF
         else:
             raise ValueError(f"「{标签}」既没有 glyf 也没有 CFF 轮廓表，不支持的字体")
+        if f.轮廓 == _CFF:
+            f.cff = _CFF表.解析(数据, 表[b"CFF "][0] if b"CFF " in 表 else 0)
+        else:
+            f.cff = None
         f._cmap4 = f._cmap6 = f._cmap12 = None
         if b"cmap" in 表:
             c = 表[b"cmap"][0]
@@ -238,6 +696,14 @@ class _字体:
         if a > glyf_len:
             return None
         return glyf + a, glyf + min(z, glyf_len)
+
+    def 路径们(self, gid: int):
+        """通用路径：glyf 走二次贝塞尔、CFF 走三次（光栅化只用这一个入口）。"""
+        if self.轮廓 == _GLYF:
+            return _glyf路径(self.轮廓们(gid))
+        if self.cff is None:
+            raise ValueError("这个字体标着 CFF，却没解出 CFF 表")
+        return _type2路径(self.cff, self.数据, gid)
 
     def 轮廓们(self, gid: int):
         """取一个字形的轮廓（复合递归展开）：`[[_点, …], …]`。"""
@@ -366,21 +832,17 @@ def _signed8(v: int) -> int:
 # 摊平 + 光栅化（与 Rust `font.rs` 同一套算法）
 # ---------------------------------------------------------------------------
 
-def _摊平(轮廓们, em: float, 边: float, 边距: float, 容差: float):
-    比 = 边 / em
-
-    def 换(p):
-        return (边距 + p.x * 比, 边距 + (em - p.y) * 比)
-
+def _glyf路径(轮廓们):
+    """glyf 的二次轮廓点列 → 通用路径 `[(起点, [(段, …)])]`（font units）。"""
     出 = []
     for 段 in 轮廓们:
         if not 段:
             continue
         点们 = []
-        n = len(段)
-        for i in range(n):
+        n0 = len(段)
+        for i in range(n0):
             当 = 段[i]
-            下 = 段[(i + 1) % n]
+            下 = 段[(i + 1) % n0]
             点们.append(当)
             if not 当.连 and not 下.连:
                 点们.append(_点((当.x + 下.x) / 2.0, (当.y + 下.y) / 2.0, True))
@@ -391,32 +853,74 @@ def _摊平(轮廓们, em: float, 边: float, 边距: float, 容差: float):
             a, z = 点们[0], 点们[-1]
             点们 = [_点((a.x + z.x) / 2.0, (a.y + z.y) / 2.0, True)] + 点们
         n = len(点们)
-        折线 = [换(点们[0])]
-        cur = 折线[0]
+        段们 = []
         i = 1
         while i <= n:
             p = 点们[i % n]
             if p.连:
-                q = 换(p)
-                折线.append(q)
-                cur = q
+                段们.append(("l", p.x, p.y))
                 i += 1
             else:
-                控 = 换(p)
-                终 = 换(点们[(i + 1) % n])
+                终 = 点们[(i + 1) % n]
+                段们.append(("q", p.x, p.y, 终.x, 终.y))
+                i += 2
+        出.append(((点们[0].x, 点们[0].y), 段们))
+    return 出
+
+
+def _摊平路径(路径们, em: float, 边: float, 边距: float, 容差: float):
+    """路径 → 设备坐标折线（二次/三次贝塞尔都按**弦高**自适应分割）。"""
+    比 = 边 / em
+
+    def 换(x, y):
+        return (边距 + x * 比, 边距 + (em - y) * 比)
+
+    出 = []
+    for 起, 段们 in 路径们:
+        p0 = 换(起[0], 起[1])
+        折线 = [p0]
+        cur = p0
+        for 段 in 段们:
+            种 = 段[0]
+            if 种 == "l":
+                q = 换(段[1], 段[2])
+                折线.append(q)
+                cur = q
+            elif 种 == "q":
+                _, cx, cy, x, y = 段
+                控 = 换(cx, cy)
+                终 = 换(x, y)
                 dx = cur[0] - 2.0 * 控[0] + 终[0]
                 dy = cur[1] - 2.0 * 控[1] + 终[1]
                 d = (dx * dx + dy * dy) ** 0.5
-                段数 = int(-(-((d / max(4.0 * 容差, 1e-9)) ** 0.5) // 1))  # ceil
-                段数 = max(1, min(64, 段数))
+                段数 = max(1, min(64, _math.ceil((d / max(4.0 * 容差, 1e-9)) ** 0.5)))
                 for k in range(1, 段数 + 1):
                     t = k / 段数
                     u = 1.0 - t
-                    x = u * u * cur[0] + 2.0 * u * t * 控[0] + t * t * 终[0]
-                    y = u * u * cur[1] + 2.0 * u * t * 控[1] + t * t * 终[1]
-                    折线.append((x, y))
+                    折线.append((u * u * cur[0] + 2.0 * u * t * 控[0] + t * t * 终[0],
+                                 u * u * cur[1] + 2.0 * u * t * 控[1] + t * t * 终[1]))
                 cur = 终
-                i += 2
+            else:
+                _, c1x, c1y, c2x, c2y, x, y = 段
+                p1 = 换(c1x, c1y)
+                p2 = 换(c2x, c2y)
+                p3 = 换(x, y)
+                dx1 = cur[0] - 2.0 * p1[0] + p2[0]
+                dy1 = cur[1] - 2.0 * p1[1] + p2[1]
+                d1 = (dx1 * dx1 + dy1 * dy1) ** 0.5
+                dx2 = p1[0] - 2.0 * p2[0] + p3[0]
+                dy2 = p1[1] - 2.0 * p2[1] + p3[1]
+                d2 = (dx2 * dx2 + dy2 * dy2) ** 0.5
+                d = max(d1, d2)
+                段数 = max(1, min(64, _math.ceil((3.0 * d / max(4.0 * 容差, 1e-9)) ** 0.5)))
+                for k in range(1, 段数 + 1):
+                    t = k / 段数
+                    u = 1.0 - t
+                    折线.append((u * u * u * cur[0] + 3.0 * u * u * t * p1[0]
+                                 + 3.0 * u * t * t * p2[0] + t * t * t * p3[0],
+                                 u * u * u * cur[1] + 3.0 * u * u * t * p1[1]
+                                 + 3.0 * u * t * t * p2[1] + t * t * t * p3[1]))
+                cur = p3
         出.append(折线)
     return 出
 
@@ -537,9 +1041,9 @@ def _取一字(名: str, args, i: int) -> str:
 
 
 def 打开(路径) -> _句柄:
-    """打开一个 TrueType 字体（`.ttf` 的 `glyf` 轮廓）。
+    """打开一个字体：`.ttf`（`glyf` 二次轮廓）或 `.otf`（CFF / Type 2 三次轮廓）都行。
 
-    ⚠️ CFF 轮廓的 `.otf`（思源黑/宋那种）这一版**明确报错** —— 那是 M300 的活。
+    `.ttc`（字体集合）明确拒绝；CFF 版本不是 1 也明确报错（不静默画错）。
     """
     if not isinstance(路径, str):
         raise RunTypeError(
@@ -555,17 +1059,14 @@ def 打开(路径) -> _句柄:
         字体 = _字体.打开(数据, 路径)
     except ValueError as e:
         raise RunFileError(str(e))
-    if 字体.轮廓 == _CFF:
-        raise RunValueError(
-            f"「{路径}」是 CFF 轮廓的字体（思源黑/宋那种 .otf）—— 这个版本只做 TrueType",
-            hint="TrueType（.ttf，`glyf` 表）已经支持；CFF 的 Type 2 charstring 留到 M300")
     return _句柄(路径, 字体)
 
 
 def 度量(句柄) -> dict:
     """字体的度量：`{em, ascent, descent, 行距}`（font units）。"""
     f = _取字体("度量", [句柄], 0)
-    return {"em": f.em, "ascent": f.ascent, "descent": f.descent, "行距": f.行距}
+    return {"em": f.em, "ascent": f.ascent, "descent": f.descent, "行距": f.行距,
+            "轮廓": "TrueType" if f.轮廓 == _GLYF else "CFF"}
 
 
 def 包含(句柄, 字) -> bool:
@@ -640,11 +1141,11 @@ def 栅格化(句柄, 字, 尺寸: int = 64, 选项=None):
             f"字「{c}」不在这个字体里",
             hint="先用 `字体.包含(句柄, 字)` 判一下，别拿缺字当正常结果")
     try:
-        轮廓们 = f.轮廓们(gid)
+        路径们 = f.路径们(gid)
     except ValueError as e:
         raise RunValueError(str(e))
     em = float(f.em)
     满 = float(尺寸) - 2.0 * float(边距)
-    线们 = _摊平(轮廓们, em, 满, float(边距), 0.1)
+    线们 = _摊平路径(路径们, em, 满, float(边距), 0.1)
     像素 = _光栅化(线们, 尺寸, 抗锯齿)
     return JishiImage(尺寸, 尺寸, 1, 像素)

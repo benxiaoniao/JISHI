@@ -22,7 +22,7 @@
   "stdlib/场景.py": "6fda7dd1f45d9864",
   "stdlib/声音.py": "f1e9c5b0c4a68484",
   "stdlib/外部.py": "24d9f2b46986317b",
-  "stdlib/字体.py": "ecfefc7aa5981fcb",
+  "stdlib/字体.py": "5289948977737c35",
   "stdlib/字节.py": "b56865c60745df07",
   "stdlib/存档.py": "5d4bbeca7b6833c8",
   "stdlib/容器.py": "51e9b168b006cf56",
@@ -1183,7 +1183,7 @@
     {
      "name": "打开",
      "sig": "打开(路径)",
-     "doc": "打开一个 TrueType 字体（`.ttf` 的 `glyf` 轮廓）。"
+     "doc": "打开一个字体：`.ttf`（`glyf` 二次轮廓）或 `.otf`（CFF / Type 2 三次轮廓）都行。"
     },
     {
      "name": "度量",

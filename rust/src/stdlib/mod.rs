@@ -192,7 +192,7 @@ pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, 
         ("字节", bytesmod::module),
         // M298：图像（值类型；Python 侧 `stdlib/图像.py`）
         ("图像", image::module),
-        // M299：字体（句柄是宿主对象；CFF 的字体明确报错，M300 再做）
+        // M299/M300：字体（句柄是宿主对象；glyf 与 CFF 两种轮廓都支持）
         ("字体", fontmod::module),
         ("编码", encode::module),
         ("html", htmlmod::module),
