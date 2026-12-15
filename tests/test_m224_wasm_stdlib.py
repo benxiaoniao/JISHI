@@ -60,8 +60,8 @@ def test_dump_stdlib报的是真实能力():
     码, 出 = _跑([RUST, "--dump-stdlib"])
     assert 码 == 0
     d = json.loads(出)
-    assert len(d) == 58, f"应当是 58 个模块，实际 {len(d)}"
-    assert sum(len(v) for v in d.values()) == 658   # M249 包 +2 · M269 内存侧 +3 · M278 进程 +1 · M291 字节 +8 · M292 字节 +4 · M298 图像 +14
+    assert len(d) == 59, f"应当是 59 个模块，实际 {len(d)}"
+    assert sum(len(v) for v in d.values()) == 663   # M249 包 +2 · M269 内存侧 +3 · M278 进程 +1 · M291 字节 +8 · M292 字节 +4 · M298 图像 +14 · M299 字体 +5
     assert "数据库" in d, "内嵌库模块 `数据库` 没报上来"
 
 

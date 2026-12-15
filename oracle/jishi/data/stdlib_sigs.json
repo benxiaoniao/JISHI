@@ -22,6 +22,7 @@
   "stdlib/场景.py": "6fda7dd1f45d9864",
   "stdlib/声音.py": "f1e9c5b0c4a68484",
   "stdlib/外部.py": "24d9f2b46986317b",
+  "stdlib/字体.py": "ecfefc7aa5981fcb",
   "stdlib/字节.py": "b56865c60745df07",
   "stdlib/存档.py": "5d4bbeca7b6833c8",
   "stdlib/容器.py": "51e9b168b006cf56",
@@ -1173,6 +1174,36 @@
      "name": "释放块",
      "sig": "释放块(块)",
      "doc": "`外部.释放块(块)` → 真/假（幂等）。**只有 Rust 宿主能做。**"
+    }
+   ]
+  },
+  {
+   "module": "字体",
+   "functions": [
+    {
+     "name": "打开",
+     "sig": "打开(路径)",
+     "doc": "打开一个 TrueType 字体（`.ttf` 的 `glyf` 轮廓）。"
+    },
+    {
+     "name": "度量",
+     "sig": "度量(句柄)",
+     "doc": "字体的度量：`{em, ascent, descent, 行距}`（font units）。"
+    },
+    {
+     "name": "包含",
+     "sig": "包含(句柄, 字)",
+     "doc": "这个字在不在字体的 cmap 里（缺字给「假」，不报错 —— 批处理要先问这一句）。"
+    },
+    {
+     "name": "字形前进",
+     "sig": "字形前进(句柄, 字)",
+     "doc": "`hmtx` 里的 advance（font units；`em` 就是 unitsPerEm）。缺字报错。"
+    },
+    {
+     "name": "栅格化",
+     "sig": "栅格化(句柄, 字, 尺寸=64, 选项=空)",
+     "doc": "把一个字栅格化成**1 通道灰度图**（`尺寸 × 尺寸`）。"
     }
    ]
   },

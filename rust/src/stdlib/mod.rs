@@ -96,6 +96,8 @@ pub(crate) mod input;
 mod bytesmod;
 // M298：`图像`（值类型 `Val::Image` + PNG 读写 + 缩放 / 灰度 / 二值）—— 命令行里就能用
 pub(crate) mod image;
+// M299：`字体`（TrueType glyf 解析 + 光栅化；Python 侧 `stdlib/字体.py`）
+mod fontmod;
 mod encode;
 mod htmlmod;
 mod diffmod;
@@ -190,6 +192,8 @@ pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, 
         ("字节", bytesmod::module),
         // M298：图像（值类型；Python 侧 `stdlib/图像.py`）
         ("图像", image::module),
+        // M299：字体（句柄是宿主对象；CFF 的字体明确报错，M300 再做）
+        ("字体", fontmod::module),
         ("编码", encode::module),
         ("html", htmlmod::module),
         ("对比", diffmod::module),
