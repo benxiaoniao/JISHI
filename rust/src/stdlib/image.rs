@@ -1,4 +1,4 @@
-//! 标准库 `图像`（Python 侧 `jishi/stdlib/图像.py`，14 个函数）。
+//! 标准库 `图像`（Python 侧 `jishi/stdlib/图像.py`，23 个函数：M298 的 14 个 + M302 的 9 个图像处理原语）。
 //!
 //! M298：给语言一个**值类型** `图像`（宽 / 高 / 通道 / 像素，不可变）。
 //! 设计取舍见 `docs/设计决策.md` D150 与 `docs/路径图-0.4.x.md` §7.3。
@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::{as_text, need, need_range, table, R};
+use crate::jint::JInt;
 use crate::{display, err, type_label, JishiError, Val};
 
 /// 宽×高的上限（再大就 4 亿字节了）。两宿主同一条数。
@@ -250,6 +251,484 @@ fn 转灰度(im: &Img) -> Img {
         出.push(亮度(p[0], p[1], p[2]));
     }
     Img { 宽: im.宽, 高: im.高, 通道: 1, 像素: 出 }
+}
+
+
+// ---------------------------------------------------------------------------
+// M302：图像处理原语（都只收 1 通道：灰度 / 二值）
+// ---------------------------------------------------------------------------
+
+/// 9 个图像处理原语只收 1 通道图。文案与 Python 侧逐字一致。
+fn 要单通道(名: &str, im: &Img) -> Result<(), JishiError> {
+    if im.通道 != 1 {
+        return Err(err(
+            "值错误",
+            format!(
+                "「{名}」只收 1 通道图（灰度 / 二值），这张是 {} 通道 —— 先 `图像.灰度(图)` 或 `图像.二值(图, 128)`",
+                im.通道
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// `卷积` 的选项：`{"边缘": "复制" | "零"}`。
+struct 卷积选 {
+    零: bool,
+}
+
+fn 取卷积选项(v: Option<&Val>) -> Result<卷积选, JishiError> {
+    let mut 零 = false;
+    let d = match v {
+        None | Some(Val::None_) => return Ok(卷积选 { 零 }),
+        Some(Val::Dict(d)) => d,
+        Some(other) => {
+            return Err(err(
+                "类型错误",
+                format!(
+                    "「卷积」的「选项」要字典（如 {{\"边缘\": \"复制\"}}），但收到「{}」",
+                    display(other)
+                ),
+            ))
+        }
+    };
+    let 项们: Vec<(Val, Val)> = d.borrow().iter().cloned().collect();
+    for (k, x) in 项们 {
+        let 键 = match &k {
+            Val::Str(s) => s.to_string(),
+            other => display(other),
+        };
+        match 键.as_str() {
+            "边缘" => {
+                let 值 = match &x {
+                    Val::Str(s) => s.to_string(),
+                    other => display(other),
+                };
+                match 值.as_str() {
+                    "复制" => 零 = false,
+                    "零" => 零 = true,
+                    _ => {
+                        return Err(err(
+                            "值错误",
+                            format!("「卷积」的「边缘」只认「复制」/「零」，但收到「{值}」"),
+                        ))
+                    }
+                }
+            }
+            other => {
+                return Err(err(
+                    "值错误",
+                    format!("「卷积」的「选项」里有不认识的键「{other}」（只有：边缘）"),
+                ))
+            }
+        }
+    }
+    Ok(卷积选 { 零 })
+}
+
+/// 卷积核：二维数字列表（奇数行 × 奇数列）。返回 `(高, 宽, 行优先的 f64)`。
+fn 取卷积核(v: Option<&Val>) -> Result<(usize, usize, Vec<f64>), JishiError> {
+    let 外层 = match v {
+        Some(Val::List(l)) => l.borrow().clone(),
+        Some(other) => {
+            return Err(err(
+                "类型错误",
+                format!(
+                    "「卷积」的「核」要二维列表（每行一样长），但收到「{}」（{}）",
+                    display(other),
+                    type_label(other)
+                ),
+            ))
+        }
+        None => {
+            return Err(err(
+                "类型错误",
+                "「卷积」的「核」要二维列表（每行一样长），但没给",
+            ))
+        }
+    };
+    if 外层.is_empty() {
+        return Err(err("值错误", "「卷积」的「核」不能为空"));
+    }
+    let mut 行们: Vec<Vec<f64>> = Vec::with_capacity(外层.len());
+    let mut 宽: Option<usize> = None;
+    for (i, row) in 外层.iter().enumerate() {
+        let 行值 = match row {
+            Val::List(r) => r.borrow().clone(),
+            other => {
+                return Err(err(
+                    "类型错误",
+                    format!(
+                        "「卷积」的「核」第 {} 行要是列表，但收到「{}」（{}）",
+                        i + 1,
+                        display(other),
+                        type_label(other)
+                    ),
+                ))
+            }
+        };
+        if 行值.is_empty() {
+            return Err(err("值错误", "「卷积」的「核」不能为空"));
+        }
+        match 宽 {
+            None => 宽 = Some(行值.len()),
+            Some(w) if w != 行值.len() => {
+                return Err(err(
+                    "值错误",
+                    format!(
+                        "「卷积」的「核」每行要一样长（第 {} 行是 {} 个，第一行是 {} 个）",
+                        i + 1,
+                        行值.len(),
+                        w
+                    ),
+                ))
+            }
+            _ => {}
+        }
+        let mut 数行 = Vec::with_capacity(行值.len());
+        for cell in 行值.iter() {
+            let x = match cell {
+                Val::Int(n) => n.get() as f64,
+                Val::Float(f) => *f,
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「卷积」的「核」里每一项要是数字，但收到「{}」（{}）",
+                            display(other),
+                            type_label(other)
+                        ),
+                    ))
+                }
+            };
+            if !x.is_finite() {
+                return Err(err("值错误", "「卷积」的「核」里每一项要是有限数字"));
+            }
+            数行.push(x);
+        }
+        行们.push(数行);
+    }
+    let kh = 行们.len();
+    let kw = 宽.unwrap_or(0);
+    if kh % 2 == 0 || kw % 2 == 0 {
+        return Err(err(
+            "值错误",
+            format!("「卷积」的核要奇数尺寸（现在是 {kh}×{kw}）"),
+        ));
+    }
+    let mut 核 = Vec::with_capacity(kh * kw);
+    for 行 in 行们 {
+        核.extend(行);
+    }
+    Ok((kh, kw, 核))
+}
+
+/// 卷积（1 通道）。内核按行优先；边界「复制」= 夹到边缘，「零」= 出界算 0。
+fn 卷积图(im: &Img, kh: usize, kw: usize, 核: &[f64], 零填充: bool) -> Img {
+    let w = im.宽 as usize;
+    let h = im.高 as usize;
+    let 半高 = (kh / 2) as i64;
+    let 半宽 = (kw / 2) as i64;
+    let mut 出 = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let mut 和 = 0.0f64;
+            for ky in 0..kh {
+                let sy = y as i64 + ky as i64 - 半高;
+                let cy = sy.clamp(0, h as i64 - 1) as usize;
+                for kx in 0..kw {
+                    let sx = x as i64 + kx as i64 - 半宽;
+                    let 像素 = if 零填充 && (sx < 0 || sx >= w as i64 || sy < 0 || sy >= h as i64)
+                    {
+                        0.0
+                    } else {
+                        let cx = sx.clamp(0, w as i64 - 1) as usize;
+                        im.像素[cy * w + cx] as f64
+                    };
+                    和 += 像素 * 核[ky * kw + kx];
+                }
+            }
+            // 四舍五入（半上去），再夹到 0..255 —— 两宿主同一个 floor(x+0.5)
+            let v = (和 + 0.5).floor();
+            出.push(v.clamp(0.0, 255.0) as u8);
+        }
+    }
+    Img { 宽: im.宽, 高: im.高, 通道: 1, 像素: 出 }
+}
+
+/// 形态学核大小：正奇数（默认 3）。上限 999（防止一句 10^9 把机器拖死）。
+fn 取核大小(名: &str, args: &[Val]) -> Result<usize, JishiError> {
+    match args.get(1) {
+        None | Some(Val::None_) => Ok(3),
+        Some(Val::Int(x)) => {
+            let n = x.get();
+            if n <= 0 || n % 2 == 0 {
+                return Err(err("值错误", format!("「{名}」的「核」要正奇数（收到 {n}）")));
+            }
+            if n > 999 {
+                return Err(err(
+                    "值错误",
+                    format!("「{名}」的「核」太大（收到 {n}，上限 999）"),
+                ));
+            }
+            Ok(n as usize)
+        }
+        Some(other) => Err(err(
+            "类型错误",
+            format!(
+                "「{名}」的「核」要正奇数（如 3 / 5 / 7），但收到「{}」（{}）",
+                display(other),
+                type_label(other)
+            ),
+        )),
+    }
+}
+
+/// 一次形态学（灰度 min/max；二值就退化成「全是墨 / 有墨」）。边界复制。
+fn 形态一次(im: &Img, r: usize, 膨胀: bool) -> Img {
+    let w = im.宽 as usize;
+    let h = im.高 as usize;
+    let ri = r as i64;
+    let mut 出 = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let mut 极: u8 = if 膨胀 { 0 } else { 255 };
+            for dy in -ri..=ri {
+                let sy = (y as i64 + dy).clamp(0, h as i64 - 1) as usize;
+                for dx in -ri..=ri {
+                    let sx = (x as i64 + dx).clamp(0, w as i64 - 1) as usize;
+                    let v = im.像素[sy * w + sx];
+                    if 膨胀 {
+                        if v > 极 {
+                            极 = v;
+                        }
+                    } else if v < 极 {
+                        极 = v;
+                    }
+                }
+            }
+            出.push(极);
+        }
+    }
+    Img { 宽: im.宽, 高: im.高, 通道: 1, 像素: 出 }
+}
+
+/// 连通域标记（前景 = 非零）。返回 `(个数, 标注, 各块面积)`；标注按行优先发现顺序 1..n。
+fn 连通域图(im: &Img, 连通: u8) -> Result<(u32, Img, Vec<i128>), JishiError> {
+    let w = im.宽 as usize;
+    let h = im.高 as usize;
+    let mut 标 = vec![0u32; w * h];
+    let mut 面积们: Vec<i128> = Vec::new();
+    let mut 个数 = 0u32;
+    let mut 栈: Vec<usize> = Vec::new();
+    let 邻8: [(i64, i64); 8] =
+        [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
+    let 邻4: [(i64, i64); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    for p in 0..w * h {
+        if im.像素[p] != 0 && 标[p] == 0 {
+            个数 += 1;
+            let 标号 = 个数;
+            标[p] = 标号;
+            栈.clear();
+            栈.push(p);
+            let mut 面积 = 0i128;
+            while let Some(q) = 栈.pop() {
+                面积 += 1;
+                let qy = (q / w) as i64;
+                let qx = (q % w) as i64;
+                let 邻们: &[(i64, i64)] = if 连通 == 8 { &邻8 } else { &邻4 };
+                for (dy, dx) in 邻们 {
+                    let ny = qy + dy;
+                    let nx = qx + dx;
+                    if ny < 0 || ny >= h as i64 || nx < 0 || nx >= w as i64 {
+                        continue;
+                    }
+                    let np = ny as usize * w + nx as usize;
+                    if im.像素[np] != 0 && 标[np] == 0 {
+                        标[np] = 标号;
+                        栈.push(np);
+                    }
+                }
+            }
+            面积们.push(面积);
+        }
+    }
+    if 个数 > 255 {
+        return Err(err(
+            "值错误",
+            format!("「连通域」的连通块有 {个数} 个，超过 1 通道标注图的上限 255"),
+        ));
+    }
+    let 像素: Vec<u8> = 标.iter().map(|&x| x as u8).collect();
+    Ok((个数, Img { 宽: im.宽, 高: im.高, 通道: 1, 像素 }, 面积们))
+}
+
+/// 4 连通地把 `栈` 里的背景像素泛洪完（调用前已经标过 `见`）。
+fn 泛洪背景(im: &Img, 见: &mut Vec<bool>, 栈: &mut Vec<usize>) {
+    let w = im.宽 as usize;
+    let h = im.高 as usize;
+    let 邻4: [(i64, i64); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    while let Some(q) = 栈.pop() {
+        let qy = (q / w) as i64;
+        let qx = (q % w) as i64;
+        for (dy, dx) in 邻4 {
+            let ny = qy + dy;
+            let nx = qx + dx;
+            if ny < 0 || ny >= h as i64 || nx < 0 || nx >= w as i64 {
+                continue;
+            }
+            let np = ny as usize * w + nx as usize;
+            if im.像素[np] == 0 && !见[np] {
+                见[np] = true;
+                栈.push(np);
+            }
+        }
+    }
+}
+
+/// 孔洞数：背景（像素 == 0）的 4 连通块里，**不碰边框**的那些（与数据集同一口径）。
+fn 孔洞计(im: &Img) -> i128 {
+    let w = im.宽 as usize;
+    let h = im.高 as usize;
+    let mut 见 = vec![false; w * h];
+    let mut 栈: Vec<usize> = Vec::new();
+    // 先把边框上的背景像素全标上（等价于从外面泛洪）
+    for x in 0..w {
+        for y in [0usize, h - 1] {
+            let p = y * w + x;
+            if im.像素[p] == 0 && !见[p] {
+                见[p] = true;
+                栈.push(p);
+            }
+        }
+    }
+    for y in 0..h {
+        for x in [0usize, w - 1] {
+            let p = y * w + x;
+            if im.像素[p] == 0 && !见[p] {
+                见[p] = true;
+                栈.push(p);
+            }
+        }
+    }
+    泛洪背景(im, &mut 见, &mut 栈);
+    let mut 孔 = 0i128;
+    for p in 0..w * h {
+        if im.像素[p] == 0 && !见[p] {
+            孔 += 1;
+            见[p] = true;
+            栈.push(p);
+            泛洪背景(im, &mut 见, &mut 栈);
+        }
+    }
+    孔
+}
+
+/// 投影/行谱：沿一个方向逐行（或逐列）统计。
+/// `方式` = `墨量`（非零像素数）/ `段数`（连续墨段数）/ `最长段`（最长连续墨段）。
+fn 投影值(im: &Img, 轴: &str, 方式: &str) -> Vec<i128> {
+    let w = im.宽 as usize;
+    let h = im.高 as usize;
+    let 按行 = 轴 == "行";
+    let 外长 = if 按行 { h } else { w };
+    let 内长 = if 按行 { w } else { h };
+    let mut 出 = Vec::with_capacity(外长);
+    for i in 0..外长 {
+        let mut 墨 = 0i128;
+        let mut 段 = 0i128;
+        let mut 最长 = 0i128;
+        let mut 当前 = 0i128;
+        let mut 前墨 = false;
+        for j in 0..内长 {
+            let p = if 按行 { i * w + j } else { j * w + i };
+            let 亮 = im.像素[p] != 0;
+            if 亮 {
+                墨 += 1;
+                当前 += 1;
+                if !前墨 {
+                    段 += 1;
+                }
+                if 当前 > 最长 {
+                    最长 = 当前;
+                }
+            } else {
+                当前 = 0;
+            }
+            前墨 = 亮;
+        }
+        出.push(match 方式 {
+            "段数" => 段,
+            "最长段" => 最长,
+            _ => 墨,
+        });
+    }
+    出
+}
+
+/// Zhang-Suen 细化（二值，非零当墨）：两轮子迭代直到不再删像素。边界外按 0。
+fn 细化图(im: &Img) -> Img {
+    let w = im.宽 as usize;
+    let h = im.高 as usize;
+    let mut 图: Vec<u8> = im.像素.iter().map(|&v| if v != 0 { 1 } else { 0 }).collect();
+    let mut 已改;
+    loop {
+        已改 = false;
+        for 步 in 0..2 {
+            let 源 = 图.clone();
+            let mut 删: Vec<usize> = Vec::new();
+            if w >= 3 && h >= 3 {
+                for y in 1..h - 1 {
+                    for x in 1..w - 1 {
+                        let p = y * w + x;
+                        if 源[p] == 0 {
+                            continue;
+                        }
+                        let p2 = 源[(y - 1) * w + x];
+                        let p3 = 源[(y - 1) * w + x + 1];
+                        let p4 = 源[y * w + x + 1];
+                        let p5 = 源[(y + 1) * w + x + 1];
+                        let p6 = 源[(y + 1) * w + x];
+                        let p7 = 源[(y + 1) * w + x - 1];
+                        let p8 = 源[y * w + x - 1];
+                        let p9 = 源[(y - 1) * w + x - 1];
+                        let b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+                        if !(2..=6).contains(&b) {
+                            continue;
+                        }
+                        let 序 = [p2, p3, p4, p5, p6, p7, p8, p9, p2];
+                        let mut a = 0u8;
+                        for i in 0..8 {
+                            if 序[i] == 0 && 序[i + 1] == 1 {
+                                a += 1;
+                            }
+                        }
+                        if a != 1 {
+                            continue;
+                        }
+                        let 可删 = if 步 == 0 {
+                            p2 * p4 * p6 == 0 && p4 * p6 * p8 == 0
+                        } else {
+                            p2 * p4 * p8 == 0 && p2 * p6 * p8 == 0
+                        };
+                        if 可删 {
+                            删.push(p);
+                        }
+                    }
+                }
+            }
+            if !删.is_empty() {
+                已改 = true;
+                for p in 删 {
+                    图[p] = 0;
+                }
+            }
+        }
+        if !已改 {
+            break;
+        }
+    }
+    let 像素: Vec<u8> = 图.iter().map(|&v| if v != 0 { 255 } else { 0 }).collect();
+    Img { 宽: im.宽, 高: im.高, 通道: 1, 像素 }
 }
 
 pub(crate) fn module() -> HashMap<String, Val> {
@@ -494,6 +973,146 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 .map(|&v| if v as i128 >= 阈值 { 255 } else { 0 })
                 .collect();
             Ok(image_new(灰.宽, 灰.高, 1, 像素))
+        },
+        // ---- M302：图像处理原语（都只收 1 通道图） ----
+        "卷积" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("卷积", args, 2, 3)?;
+            let im = 取图("卷积", args, 0)?;
+            要单通道("卷积", &im)?;
+            let (kh, kw, 核) = 取卷积核(args.get(1))?;
+            let 选 = 取卷积选项(args.get(2))?;
+            let 出 = 卷积图(&im, kh, kw, &核, 选.零);
+            Ok(image_new(出.宽, 出.高, 出.通道, 出.像素))
+        },
+        "腐蚀" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("腐蚀", args, 1, 2)?;
+            let im = 取图("腐蚀", args, 0)?;
+            要单通道("腐蚀", &im)?;
+            let n = 取核大小("腐蚀", args)?;
+            let 出 = 形态一次(&im, n / 2, false);
+            Ok(image_new(出.宽, 出.高, 出.通道, 出.像素))
+        },
+        "膨胀" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("膨胀", args, 1, 2)?;
+            let im = 取图("膨胀", args, 0)?;
+            要单通道("膨胀", &im)?;
+            let n = 取核大小("膨胀", args)?;
+            let 出 = 形态一次(&im, n / 2, true);
+            Ok(image_new(出.宽, 出.高, 出.通道, 出.像素))
+        },
+        "开" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("开", args, 1, 2)?;
+            let im = 取图("开", args, 0)?;
+            要单通道("开", &im)?;
+            let n = 取核大小("开", args)?;
+            let 出 = 形态一次(&形态一次(&im, n / 2, false), n / 2, true);
+            Ok(image_new(出.宽, 出.高, 出.通道, 出.像素))
+        },
+        "闭" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("闭", args, 1, 2)?;
+            let im = 取图("闭", args, 0)?;
+            要单通道("闭", &im)?;
+            let n = 取核大小("闭", args)?;
+            let 出 = 形态一次(&形态一次(&im, n / 2, true), n / 2, false);
+            Ok(image_new(出.宽, 出.高, 出.通道, 出.像素))
+        },
+        "连通域" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("连通域", args, 1, 2)?;
+            let im = 取图("连通域", args, 0)?;
+            要单通道("连通域", &im)?;
+            let 连通: u8 = match args.get(1) {
+                None | Some(Val::None_) => 8,
+                Some(Val::Int(x)) => {
+                    let n = x.get();
+                    if n == 4 {
+                        4
+                    } else if n == 8 {
+                        8
+                    } else {
+                        return Err(err(
+                            "值错误",
+                            format!("「连通域」的「连通」只认 4 或 8，但收到 {n}"),
+                        ));
+                    }
+                }
+                Some(other) => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「连通域」的「连通」要整数 4 或 8，但收到「{}」（{}）",
+                            display(other),
+                            type_label(other)
+                        ),
+                    ))
+                }
+            };
+            let (个数, 标注, 面积们) = 连通域图(&im, 连通)?;
+            let 面积表: Vec<Val> = 面积们.iter().map(|&n| Val::Int(JInt::new(n))).collect();
+            Ok(crate::dict_new(vec![
+                (Val::Str("个数".into()), Val::Int(JInt::new(个数 as i128))),
+                (Val::Str("标注图".into()), image_new(标注.宽, 标注.高, 标注.通道, 标注.像素)),
+                (Val::Str("各块面积".into()), crate::list_new(面积表)),
+            ]))
+        },
+        "孔洞数" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("孔洞数", args, 1)?;
+            let im = 取图("孔洞数", args, 0)?;
+            要单通道("孔洞数", &im)?;
+            Ok(Val::Int(JInt::new(孔洞计(&im))))
+        },
+        "投影" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("投影", args, 2, 3)?;
+            let im = 取图("投影", args, 0)?;
+            要单通道("投影", &im)?;
+            let 轴 = match &args[1] {
+                Val::Str(s) => s.to_string(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「投影」的「轴」只认「行」/「列」，但收到「{}」（{}）",
+                            display(other),
+                            type_label(other)
+                        ),
+                    ))
+                }
+            };
+            if 轴 != "行" && 轴 != "列" {
+                return Err(err(
+                    "值错误",
+                    format!("「投影」的「轴」只认「行」/「列」，但收到「{轴}」"),
+                ));
+            }
+            let 方式 = match args.get(2) {
+                None | Some(Val::None_) => "墨量".to_string(),
+                Some(Val::Str(s)) => s.to_string(),
+                Some(other) => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「投影」的「方式」只认「墨量」/「段数」/「最长段」，但收到「{}」（{}）",
+                            display(other),
+                            type_label(other)
+                        ),
+                    ))
+                }
+            };
+            if !matches!(方式.as_str(), "墨量" | "段数" | "最长段") {
+                return Err(err(
+                    "值错误",
+                    format!("「投影」的「方式」只认「墨量」/「段数」/「最长段」，但收到「{方式}」"),
+                ));
+            }
+            let 值们 = 投影值(&im, &轴, &方式);
+            let 表: Vec<Val> = 值们.iter().map(|&n| Val::Int(JInt::new(n))).collect();
+            Ok(crate::list_new(表))
+        },
+        "细化" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("细化", args, 1)?;
+            let im = 取图("细化", args, 0)?;
+            要单通道("细化", &im)?;
+            let 出 = 细化图(&im);
+            Ok(image_new(出.宽, 出.高, 出.通道, 出.像素))
         },
     }
 }

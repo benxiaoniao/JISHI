@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import math as _math
 import zlib as _zlib
 
 from ..errors import RunFileError, RunIndexError, RunTypeError, RunValueError
@@ -30,6 +31,8 @@ from ..runtime import jishi_repr, type_name
 __all__ = [
     "读", "写", "到字节", "新建", "从字节", "宽", "高", "通道", "取像素",
     "像素字节", "下采样", "放大", "灰度", "二值",
+    # M302：图像处理原语（都只收 1 通道图）
+    "卷积", "腐蚀", "膨胀", "开", "闭", "连通域", "孔洞数", "投影", "细化",
 ]
 
 #: 宽×高的上限（与 Rust `image.rs` 的 `像素上限` 同一条数）
@@ -718,3 +721,404 @@ def 二值(图: JishiImage, 阈值: int = 128) -> JishiImage:
     灰 = _转灰度(图)
     出 = bytes(255 if v >= 阈 else 0 for v in 灰.像素)
     return JishiImage(灰.宽, 灰.高, 1, 出)
+
+# ---------------------------------------------------------------------------
+# M302：图像处理原语（都只收 1 通道：灰度 / 二值）
+# ---------------------------------------------------------------------------
+
+def _要单通道(名: str, 图: JishiImage) -> None:
+    """9 个图像处理原语只收 1 通道图。文案与 Rust 侧逐字一致。"""
+    if 图.通道 != 1:
+        raise RunValueError(
+            f"「{名}」只收 1 通道图（灰度 / 二值），这张是 {图.通道} 通道 —— "
+            "先 `图像.灰度(图)` 或 `图像.二值(图, 128)`")
+
+
+def _取卷积核(v):
+    """卷积核：二维数字列表（奇数行 × 奇数列）。返回 `(高, 宽, 行优先的行列表)`。"""
+    if not isinstance(v, list):
+        raise RunTypeError(
+            f"「卷积」的「核」要二维列表（每行一样长），但收到「{_display(v)}」（{type_name(v)}）")
+    if not v:
+        raise RunValueError("「卷积」的「核」不能为空")
+    行们 = []
+    宽 = None
+    for i, row in enumerate(v):
+        if not isinstance(row, list):
+            raise RunTypeError(
+                f"「卷积」的「核」第 {i + 1} 行要是列表，但收到「{_display(row)}」（{type_name(row)}）")
+        if not row:
+            raise RunValueError("「卷积」的「核」不能为空")
+        if 宽 is None:
+            宽 = len(row)
+        elif len(row) != 宽:
+            raise RunValueError(
+                f"「卷积」的「核」每行要一样长（第 {i + 1} 行是 {len(row)} 个，第一行是 {宽} 个）")
+        数行 = []
+        for cell in row:
+            if isinstance(cell, bool) or not isinstance(cell, (int, float)):
+                raise RunTypeError(
+                    f"「卷积」的「核」里每一项要是数字，但收到「{_display(cell)}」（{type_name(cell)}）")
+            try:
+                x = float(cell)
+            except OverflowError:
+                raise RunValueError("「卷积」的「核」里每一项要是有限数字")
+            if not _math.isfinite(x):
+                raise RunValueError("「卷积」的「核」里每一项要是有限数字")
+            数行.append(x)
+        行们.append(数行)
+    kh, kw = len(行们), 宽
+    if kh % 2 == 0 or kw % 2 == 0:
+        raise RunValueError(f"「卷积」的核要奇数尺寸（现在是 {kh}×{kw}）")
+    return kh, kw, 行们
+
+
+def _取卷积选项(v) -> bool:
+    """返回 `零填充`（True = 边缘补 0，False = 边缘复制）。"""
+    if v is None:
+        return False
+    if not isinstance(v, dict):
+        raise RunTypeError(
+            f"「卷积」的「选项」要字典（如 {{\"边缘\": \"复制\"}}），但收到「{_display(v)}」")
+    零 = False
+    for k, x in v.items():
+        键 = k if isinstance(k, str) else _display(k)
+        if 键 == "边缘":
+            值 = x if isinstance(x, str) else _display(x)
+            if 值 == "复制":
+                零 = False
+            elif 值 == "零":
+                零 = True
+            else:
+                raise RunValueError(f"「卷积」的「边缘」只认「复制」/「零」，但收到「{值}」")
+        else:
+            raise RunValueError(f"「卷积」的「选项」里有不认识的键「{键}」（只有：边缘）")
+    return 零
+
+
+def _卷积图(图: JishiImage, kh: int, kw: int, 核, 零填充: bool) -> JishiImage:
+    w, h = 图.宽, 图.高
+    半高, 半宽 = kh // 2, kw // 2
+    源 = 图.像素
+    出 = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            和 = 0.0
+            for ky in range(kh):
+                sy = y + ky - 半高
+                cy = 0 if sy < 0 else (h - 1 if sy >= h else sy)
+                for kx in range(kw):
+                    sx = x + kx - 半宽
+                    if 零填充 and (sx < 0 or sx >= w or sy < 0 or sy >= h):
+                        像素 = 0.0
+                    else:
+                        cx = 0 if sx < 0 else (w - 1 if sx >= w else sx)
+                        像素 = float(源[cy * w + cx])
+                    和 += 像素 * 核[ky][kx]
+            # 四舍五入（半上去），再夹到 0..255 —— 与 Rust 同一个 floor(x+0.5)
+            v = _math.floor(和 + 0.5)
+            if v < 0:
+                v = 0
+            elif v > 255:
+                v = 255
+            出[y * w + x] = v
+    return JishiImage(w, h, 1, bytes(出))
+
+
+def 卷积(图: JishiImage, 核, 选项=None) -> JishiImage:
+    """1 通道卷积（只收灰度 / 二值图）。`核` 是奇数行 × 奇数列的二维数字列表。
+
+    `选项`：`{"边缘": "复制"}`（默认：出界取最近的边缘像素）或 `{"边缘": "零"}`（出界算 0）。
+    输出同尺寸 1 通道图，结果四舍五入（`floor(和 + 0.5)`）并夹到 0–255。
+    """
+    图 = _取图("卷积", [图], 0)
+    _要单通道("卷积", 图)
+    kh, kw, 核值 = _取卷积核(核)
+    零 = _取卷积选项(选项)
+    return _卷积图(图, kh, kw, 核值, 零)
+
+
+def _取核大小(名: str, 核) -> int:
+    if 核 is None:
+        return 3
+    if isinstance(核, bool) or not isinstance(核, int):
+        raise RunTypeError(
+            f"「{名}」的「核」要正奇数（如 3 / 5 / 7），但收到「{_display(核)}」（{type_name(核)}）")
+    if 核 <= 0 or 核 % 2 == 0:
+        raise RunValueError(f"「{名}」的「核」要正奇数（收到 {核}）")
+    if 核 > 999:
+        raise RunValueError(f"「{名}」的「核」太大（收到 {核}，上限 999）")
+    return 核
+
+
+def _形态一次(图: JishiImage, r: int, 膨胀: bool) -> JishiImage:
+    w, h = 图.宽, 图.高
+    源 = 图.像素
+    出 = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            极 = 0 if 膨胀 else 255
+            for dy in range(-r, r + 1):
+                sy = y + dy
+                if sy < 0:
+                    sy = 0
+                elif sy >= h:
+                    sy = h - 1
+                for dx in range(-r, r + 1):
+                    sx = x + dx
+                    if sx < 0:
+                        sx = 0
+                    elif sx >= w:
+                        sx = w - 1
+                    v = 源[sy * w + sx]
+                    if 膨胀:
+                        if v > 极:
+                            极 = v
+                    elif v < 极:
+                        极 = v
+            出[y * w + x] = 极
+    return JishiImage(w, h, 1, bytes(出))
+
+
+def 腐蚀(图: JishiImage, 核: int = 3) -> JishiImage:
+    """形态学腐蚀（1 通道）：邻域取**最小值**（二值图上就是「全是墨才留」）。
+
+    `核` 是正奇数边长（默认 3）；边界取最近的边缘像素。
+    """
+    图 = _取图("腐蚀", [图], 0)
+    _要单通道("腐蚀", 图)
+    n = _取核大小("腐蚀", 核)
+    return _形态一次(图, n // 2, False)
+
+
+def 膨胀(图: JishiImage, 核: int = 3) -> JishiImage:
+    """形态学膨胀（1 通道）：邻域取**最大值**（二值图上就是「有墨就点亮」）。
+
+    `核` 是正奇数边长（默认 3）；边界取最近的边缘像素。
+    """
+    图 = _取图("膨胀", [图], 0)
+    _要单通道("膨胀", 图)
+    n = _取核大小("膨胀", 核)
+    return _形态一次(图, n // 2, True)
+
+
+def 开(图: JishiImage, 核: int = 3) -> JishiImage:
+    """形态学开（先腐蚀再膨胀）：去掉小毛刺，大形状大致保留。"""
+    图 = _取图("开", [图], 0)
+    _要单通道("开", 图)
+    n = _取核大小("开", 核)
+    return _形态一次(_形态一次(图, n // 2, False), n // 2, True)
+
+
+def 闭(图: JishiImage, 核: int = 3) -> JishiImage:
+    """形态学闭（先膨胀再腐蚀）：填小缝，大形状大致保留。"""
+    图 = _取图("闭", [图], 0)
+    _要单通道("闭", 图)
+    n = _取核大小("闭", 核)
+    return _形态一次(_形态一次(图, n // 2, True), n // 2, False)
+
+
+def 连通域(图: JishiImage, 连通: int = 8) -> dict:
+    """连通域标记（前景 = 非零像素；`连通` = 4 或 8，默认 8）。
+
+    返回 `{个数, 标注图, 各块面积}`：`标注图` 是 1 通道图，背景 0、块按**行优先发现顺序**
+    标 1..个数；`各块面积` 列表第 i 项是标号 i+1 的像素数。块数超过 255 报错（8 位存不下）。
+    """
+    图 = _取图("连通域", [图], 0)
+    _要单通道("连通域", 图)
+    if 连通 is None:
+        连 = 8
+    elif isinstance(连通, bool) or not isinstance(连通, int):
+        raise RunTypeError(
+            f"「连通域」的「连通」要整数 4 或 8，但收到「{_display(连通)}」（{type_name(连通)}）")
+    elif 连通 not in (4, 8):
+        raise RunValueError(f"「连通域」的「连通」只认 4 或 8，但收到 {连通}")
+    else:
+        连 = 连通
+    w, h = 图.宽, 图.高
+    源 = 图.像素
+    标 = [0] * (w * h)
+    面积们 = []
+    个数 = 0
+    邻 = ([(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+          if 连 == 8 else [(-1, 0), (1, 0), (0, -1), (0, 1)])
+    for p in range(w * h):
+        if 源[p] != 0 and 标[p] == 0:
+            个数 += 1
+            标号 = 个数
+            标[p] = 标号
+            栈 = [p]
+            面积 = 0
+            while 栈:
+                q = 栈.pop()
+                面积 += 1
+                qy, qx = q // w, q % w
+                for dy, dx in 邻:
+                    ny = qy + dy
+                    nx = qx + dx
+                    if ny < 0 or ny >= h or nx < 0 or nx >= w:
+                        continue
+                    np = ny * w + nx
+                    if 源[np] != 0 and 标[np] == 0:
+                        标[np] = 标号
+                        栈.append(np)
+            面积们.append(面积)
+    if 个数 > 255:
+        raise RunValueError(
+            f"「连通域」的连通块有 {个数} 个，超过 1 通道标注图的上限 255")
+    标注图 = JishiImage(w, h, 1, bytes(标))
+    return {"个数": 个数, "标注图": 标注图, "各块面积": 面积们}
+
+
+def _泛洪背景(图: JishiImage, 见, 栈) -> None:
+    w, h = 图.宽, 图.高
+    源 = 图.像素
+    while 栈:
+        q = 栈.pop()
+        qy, qx = q // w, q % w
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            ny = qy + dy
+            nx = qx + dx
+            if ny < 0 or ny >= h or nx < 0 or nx >= w:
+                continue
+            np = ny * w + nx
+            if 源[np] == 0 and not 见[np]:
+                见[np] = True
+                栈.append(np)
+
+
+def 孔洞数(图: JishiImage) -> int:
+    """孔洞数（1 通道）：背景（像素 == 0）的 4 连通块里**不碰边框**的那些。
+
+    与数据集的 `孔洞数` 同一口径（「背景连通块数 − 1」）。
+    """
+    图 = _取图("孔洞数", [图], 0)
+    _要单通道("孔洞数", 图)
+    w, h = 图.宽, 图.高
+    源 = 图.像素
+    见 = [False] * (w * h)
+    栈 = []
+    for x in range(w):
+        for y in (0, h - 1):
+            p = y * w + x
+            if 源[p] == 0 and not 见[p]:
+                见[p] = True
+                栈.append(p)
+    for y in range(h):
+        for x in (0, w - 1):
+            p = y * w + x
+            if 源[p] == 0 and not 见[p]:
+                见[p] = True
+                栈.append(p)
+    _泛洪背景(图, 见, 栈)
+    孔 = 0
+    for p in range(w * h):
+        if 源[p] == 0 and not 见[p]:
+            孔 += 1
+            见[p] = True
+            栈.append(p)
+            _泛洪背景(图, 见, 栈)
+    return 孔
+
+
+def 投影(图: JishiImage, 轴, 方式: str = "墨量") -> list:
+    """沿行（`轴="行"`）或列（`轴="列"`）逐行/逐列统计，返回整数列表。
+
+    `方式`：`墨量`（非零像素数，默认）/ `段数`（连续墨段数）/ `最长段`（最长连续墨段）。
+    """
+    图 = _取图("投影", [图], 0)
+    _要单通道("投影", 图)
+    if not isinstance(轴, str):
+        raise RunTypeError(
+            f"「投影」的「轴」只认「行」/「列」，但收到「{_display(轴)}」（{type_name(轴)}）")
+    if 轴 not in ("行", "列"):
+        raise RunValueError(f"「投影」的「轴」只认「行」/「列」，但收到「{轴}」")
+    if 方式 is None:
+        方 = "墨量"
+    elif not isinstance(方式, str):
+        raise RunTypeError(
+            f"「投影」的「方式」只认「墨量」/「段数」/「最长段」，但收到「{_display(方式)}」（{type_name(方式)}）")
+    else:
+        方 = 方式
+    if 方 not in ("墨量", "段数", "最长段"):
+        raise RunValueError(f"「投影」的「方式」只认「墨量」/「段数」/「最长段」，但收到「{方}」")
+    w, h = 图.宽, 图.高
+    源 = 图.像素
+    按行 = 轴 == "行"
+    外长 = h if 按行 else w
+    内长 = w if 按行 else h
+    出 = []
+    for i in range(外长):
+        墨 = 段 = 最长 = 当前 = 0
+        前墨 = False
+        for j in range(内长):
+            p = i * w + j if 按行 else j * w + i
+            亮 = 源[p] != 0
+            if 亮:
+                墨 += 1
+                当前 += 1
+                if not 前墨:
+                    段 += 1
+                if 当前 > 最长:
+                    最长 = 当前
+            else:
+                当前 = 0
+            前墨 = 亮
+        if 方 == "段数":
+            出.append(段)
+        elif 方 == "最长段":
+            出.append(最长)
+        else:
+            出.append(墨)
+    return 出
+
+
+def 细化(图: JishiImage) -> JishiImage:
+    """Zhang-Suen 细化（1 通道二值，非零当墨）：骨架化，输出 0/255 同尺寸 1 通道图。
+
+    边界像素不处理（图像最外圈保持原样），每个像素的两轮子迭代都按同一份快照判删。
+    """
+    图 = _取图("细化", [图], 0)
+    _要单通道("细化", 图)
+    w, h = 图.宽, 图.高
+    图值 = [1 if v != 0 else 0 for v in 图.像素]
+    while True:
+        已改 = False
+        for 步 in (0, 1):
+            源 = list(图值)
+            删 = []
+            if w >= 3 and h >= 3:
+                for y in range(1, h - 1):
+                    for x in range(1, w - 1):
+                        p = y * w + x
+                        if 源[p] == 0:
+                            continue
+                        p2 = 源[(y - 1) * w + x]
+                        p3 = 源[(y - 1) * w + x + 1]
+                        p4 = 源[y * w + x + 1]
+                        p5 = 源[(y + 1) * w + x + 1]
+                        p6 = 源[(y + 1) * w + x]
+                        p7 = 源[(y + 1) * w + x - 1]
+                        p8 = 源[y * w + x - 1]
+                        p9 = 源[(y - 1) * w + x - 1]
+                        b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9
+                        if b < 2 or b > 6:
+                            continue
+                        序 = (p2, p3, p4, p5, p6, p7, p8, p9, p2)
+                        a = sum(1 for i in range(8) if 序[i] == 0 and 序[i + 1] == 1)
+                        if a != 1:
+                            continue
+                        if 步 == 0:
+                            可删 = (p2 * p4 * p6 == 0) and (p4 * p6 * p8 == 0)
+                        else:
+                            可删 = (p2 * p4 * p8 == 0) and (p2 * p6 * p8 == 0)
+                        if 可删:
+                            删.append(p)
+            if 删:
+                已改 = True
+                for p in 删:
+                    图值[p] = 0
+        if not 已改:
+            break
+    return JishiImage(w, h, 1, bytes(255 if v else 0 for v in 图值))
+
