@@ -108,7 +108,8 @@ fn 生成内嵌库() {
     let 库目录 = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("oracle")
         .join("jishi").join("stdlib-jishi");
     // M246：`中文` 也只有 .jsh（没有原生实现）⇒ 同样要嵌进来。
-    let 模块们 = ["数据库", "中文"];
+    // M303：`训练` 也只有 .jsh（训练逻辑用基石写，热点借原生 `张量`）。
+    let 模块们 = ["数据库", "中文", "训练"];
     let mut 表 = String::new();
     表.push_str("// 自动生成（`rust/build.rs`）—— 请看那边的注释。\n");
     表.push_str("pub static 内嵌库: &[(&str, &str)] = &[\n");

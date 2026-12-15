@@ -355,9 +355,9 @@ def test_基石库模块清单():
     （整份从宿主层搬过来，顺带删掉了 `rusqlite`，见 D115）。
     清单是**显式**的 —— 加模块要改这里（改完顺手把 `_模块用例` 里也补一条，
     否则等于没验收）。"""
-    # M246： 也进库层（中文数字 / 金额大写，纯基石实现）
-    assert jishilib.names() == ["中文", "参数", "容器", "数据库", "统计", "迭代"]
-    assert jishilib.has("统计") and jishilib.has("迭代")
+    # M246：也进库层（中文数字 / 金额大写，纯基石实现）；M303：`训练`（层/前向/交叉熵/优化器）
+    assert jishilib.names() == ["中文", "参数", "容器", "数据库", "统计", "训练", "迭代"]
+    assert jishilib.has("统计") and jishilib.has("迭代") and jishilib.has("训练")
     # 这两个**故意**没搬：依赖宿主原语（见 docs/设计决策.md D45 的判据）
     assert not jishilib.has("编码")      # 要 UTF-8 编解码，而基石没有 序数/字符
     assert not jishilib.has("配置")      # 要文件与 json

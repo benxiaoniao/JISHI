@@ -311,6 +311,22 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 }
             })
         },
+        "开方" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R {
+            need_range("开方", args, 1, 1)?;
+            let o = 取张("开方", args, 0)?;
+            let t = 借(&o);
+            let mut 出 = Vec::with_capacity(t.数据.len());
+            for (i, &x) in t.数据.iter().enumerate() {
+                if x < 0.0 {
+                    return Err(err(
+                        "值错误",
+                        format!("「开方」的第 {} 个元素是负数 —— 负数不能开平方", i + 1),
+                    ));
+                }
+                出.push(x.sqrt());
+            }
+            Ok(句柄(张量 { 形状: t.形状.clone(), 数据: 出 }))
+        },
         "加自" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R { 就地("加自", args, |a, b| Ok(a + b)) },
         "减自" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R { 就地("减自", args, |a, b| Ok(a - b)) },
         "矩阵乘" => |args: &[Val], _h: &mut dyn BuiltinHost| -> R {

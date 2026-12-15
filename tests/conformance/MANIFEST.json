@@ -67,7 +67,7 @@
     "examples": 43,
     "frontend": 1,
     "lang": 143,
-    "stdlib": 6
+    "stdlib": 7
   },
   "语料": [
     {
@@ -405,6 +405,13 @@
       "内容哈希": "sha256:56d2b4fdd286182e",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/统计.jsh"
+    },
+    {
+      "id": "oracle__jishi__stdlib-jishi__训练",
+      "产物哈希": "sha256:b19dd084f686e77c",
+      "内容哈希": "sha256:5bef61c64bd4be1a",
+      "类别": "stdlib",
+      "路径": "oracle/jishi/stdlib-jishi/训练.jsh"
     },
     {
       "id": "oracle__jishi__stdlib-jishi__迭代",
@@ -1422,5 +1429,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 193
+  "语料数": 194
 }
