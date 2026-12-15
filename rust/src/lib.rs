@@ -183,6 +183,8 @@ enum DictKey {
     ///    换成 `Rc` 之后 `DictKey` 24、表项 32 ⇒ **46 ns/次**（同机 A/B）。
     ///    `Val` 是 24 字节，字典又是最热的容器，这个尺寸是会被放大的。
     Bytes(Rc<Vec<u8>>),
+    /// 图像（M298）：与 `Val::Image` 一一对应，按内容当键（`Rc` 只一层，撑不破 24 字节）。
+    Image(Rc<crate::stdlib::image::Img>),
     /// **非整数浮点**（`1.5` / `±inf`）。存 `to_bits()`，`-0.0` 已归一成正零。
     ///
     /// ⚠️ **只有集合用它**（`set_key`）—— 字典**不能**：精确小数可以做字典键，
@@ -586,6 +588,13 @@ pub(crate) enum Val {
     /// ⚠️ 加这个变体时 **`cargo check` 只报得出 1 处**（`display` 没有兜底臂）
     /// —— 其余语义助手全走 `_ =>`，编译器一声不响。那份语义表见 D79 §三。
     Bytes(Rc<Vec<u8>>),
+    /// 图像（M298）：宽 / 高 / 通道（1 灰度 或 4 RGBA）/ 逐行紧排的像素，**不可变**。
+    ///
+    /// 与 `Val::Bytes` 同级的**值类型**：`==` 按内容比、可以当字典键 / 集合成员
+    /// （`是` 仍按对象身份，与 Python 侧 `id()` 一致）。
+    /// 显示成 `<图像 64x64 4通道>`、`类型()` 给「图像」。
+    /// 实现与函数在 `stdlib/image.rs`（Python 侧 `stdlib/图像.py`）。
+    Image(Rc<crate::stdlib::image::Img>),
     /// 精确小数（M29）。`Rc` 只是为了让 `Val::clone` 便宜；内容不可变。
     Dec(Rc<Dec>),
     /// 日期时间（M33）：`日期.解析` 的返回值。
@@ -812,6 +821,8 @@ fn dict_key(v: &Val) -> Option<DictKey> {
         Val::Str(s) => Some(DictKey::Str(s.clone())),
         // 字节（M113）：不可变 ⇒ 可以当字典键（D79 §三）
         Val::Bytes(b) => Some(DictKey::Bytes(Rc::clone(b))),
+        // 图像（M298）：不可变值类型，按内容当键
+        Val::Image(im) => Some(DictKey::Image(Rc::clone(im))),
         _ => None,
     }
 }
@@ -845,6 +856,8 @@ fn set_key(v: &Val) -> Option<DictKey> {
         Val::Str(s) => Some(DictKey::Str(s.clone())),
         // 字节（M113）：与 `dict_key` 同一条
         Val::Bytes(b) => Some(DictKey::Bytes(Rc::clone(b))),
+        // 图像（M298）
+        Val::Image(im) => Some(DictKey::Image(Rc::clone(im))),
         _ => None,
     }
 }
@@ -1651,7 +1664,7 @@ fn file_call(name: &str, f: Rc<RefCell<FileHandle>>,
 /// 用户要判断就写类名本身。
 pub(crate) fn 内建类型名() -> &'static [&'static str] {
     &[
-        "空", "布尔", "整数", "小数", "文本", "字节", "精确小数", "datetime",
+        "空", "布尔", "整数", "小数", "文本", "字节", "图像", "精确小数", "datetime",
         "表格", "切片", "原样片段", "列表", "字典", "集合", "文件", "函数",
         "方法", "内建函数", "模块", "异常类型", "异常", "内建方法", "其他",
     ]
@@ -1664,6 +1677,7 @@ pub(crate) fn type_label(v: &Val) -> String {    match v {
         Val::Float(_) => "小数".to_string(),
         Val::Str(_) => "文本".to_string(),
         Val::Bytes(_) => "字节".to_string(),
+        Val::Image(_) => "图像".to_string(),
         Val::Dec(_) => "精确小数".to_string(),
         // Python 侧 `类型(日期.解析(…))` 给的就是这个
         Val::Date(_) => "datetime".to_string(),
@@ -5284,6 +5298,7 @@ pub(crate) fn display(v: &Val) -> String {
         Val::Str(s) => s.to_string(),
         // 字节（M113）：`字节(0C FF 00)` —— 见下面的 `bytes_display`
         Val::Bytes(b) => bytes_display(b),
+        Val::Image(im) => im.显示(),
         // 原样片段显示成它本身（与 Python 侧 `_Raw.__str__` 同行为）
         Val::HtmlRaw(s) => s.clone(),
         Val::Dec(d) => d.to_string(),
@@ -5980,6 +5995,9 @@ fn identity_key(v: &Val) -> Result<IdKey, JishiError> {
         // 字节按**值**比（M113）：不可变标量，与「文本」「数字」同一条规矩
         // （对齐 Python 侧 `_identity_snapshot`）
         Val::Bytes(b) => Ok(IdKey::Value("字节".into(), format!("{:?}", b))),
+        // 图像（M298）：`是` 按**对象身份**（与 Python 的 `id()` 一致）——
+        // 两张内容一样的图 `==` 为真，但不是同一个东西
+        Val::Image(im) => Ok(IdKey::Identity(Rc::as_ptr(im) as usize)),
         Val::Dec(d) => Ok(IdKey::Value("精确小数".into(), d.to_string())),
         Val::List(l) => Ok(IdKey::Identity(Rc::as_ptr(l) as usize)),
         Val::Dict(d) => Ok(IdKey::Identity(Rc::as_ptr(d) as usize)),
@@ -6031,6 +6049,8 @@ impl PartialEq for Val {
             // 字节按内容比（M113）；跨类型走到最后的 `_ => false` —— 也就是
             // `字节 == 文本` 给「假」而不报错，与 Python 的 bytes 一致（D79 §三）
             (Val::Bytes(a), Val::Bytes(b)) => a == b,
+            // 图像按内容比（M298）：宽、高、通道、像素全一样才算同一张图
+            (Val::Image(a), Val::Image(b)) => a == b,
             // 精确小数按**数值**比（`精确("1.0") == 1` 为真，对齐 Python）
             (Val::Dec(a), Val::Dec(b)) => a.cmp(b) == std::cmp::Ordering::Equal,
             (Val::Date(a), Val::Date(b)) => a == b,

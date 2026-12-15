@@ -94,6 +94,8 @@ pub(crate) mod gamekit;
 //: `输入()` 是内建（读 stdin），同名会让每次导入都刷一句遮蔽提示。
 pub(crate) mod input;
 mod bytesmod;
+// M298：`图像`（值类型 `Val::Image` + PNG 读写 + 缩放 / 灰度 / 二值）—— 命令行里就能用
+pub(crate) mod image;
 mod encode;
 mod htmlmod;
 mod diffmod;
@@ -186,6 +188,8 @@ pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, 
         ("标识", ident::module),
         // M291：字节原语（打包 / 解包 / 可变的累积器）
         ("字节", bytesmod::module),
+        // M298：图像（值类型；Python 侧 `stdlib/图像.py`）
+        ("图像", image::module),
         ("编码", encode::module),
         ("html", htmlmod::module),
         ("对比", diffmod::module),
