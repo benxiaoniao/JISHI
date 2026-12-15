@@ -720,6 +720,16 @@ def _type_error_zh(msg: str) -> str:
     # ⚠️ 标准库函数是**真 Python 函数**，靠 Python 自己抛 TypeError —— 于是
     # 这两句**一直漏成英文**（内建那条路 M55 已经改成 `check_arity` 了，
     # 标准库这条路没人管）。文案与 Rust 的 `need` / `need_range` 对齐。
+    # ⚠️ **有默认值的函数**（`图像.二值(图, 阈值=128)` 这种）Python 说的是
+    #   `二值() takes from 1 to 2 positional arguments but 3 were given` ——
+    #   以前这条**漏成英文**（M301 写 `张量` 时顺手补上，它 20 个函数里
+    #   一半带默认值，不补就整片漏）。
+    m = re.search(
+        r"(\w+)\(\) takes from (\d+) to (\d+) positional arguments? but (\d+) (?:were|was) given",
+        msg)
+    if m:
+        return (f"函数「{m.group(1)}」需要 {m.group(2)} 到 {m.group(3)} 个参数，"
+                f"但传了 {m.group(4)} 个")
     m = re.search(
         r"(\w+)\(\) takes (\d+) positional arguments? but (\d+) (?:were|was) given",
         msg)

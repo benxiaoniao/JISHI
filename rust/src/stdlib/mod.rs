@@ -96,6 +96,8 @@ pub(crate) mod input;
 mod bytesmod;
 // M298：`图像`（值类型 `Val::Image` + PNG 读写 + 缩放 / 灰度 / 二值）—— 命令行里就能用
 pub(crate) mod image;
+// M301：`张量`（引用语义的数值容器 + 原生矩阵乘 + 自带 PRNG；Python 侧 `stdlib/张量.py`）
+pub(crate) mod tensor;
 // M299：`字体`（TrueType glyf 解析 + 光栅化；Python 侧 `stdlib/字体.py`）
 mod fontmod;
 mod encode;
@@ -194,6 +196,8 @@ pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, 
         ("图像", image::module),
         // M299/M300：字体（句柄是宿主对象；glyf 与 CFF 两种轮廓都支持）
         ("字体", fontmod::module),
+        // M301：张量（训练的地基；热点算子在宿主里，训练逻辑在基石里）
+        ("张量", tensor::module),
         ("编码", encode::module),
         ("html", htmlmod::module),
         ("对比", diffmod::module),

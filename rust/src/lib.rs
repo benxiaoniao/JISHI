@@ -6019,6 +6019,14 @@ fn identity_key(v: &Val) -> Result<IdKey, JishiError> {
         // 实例有了 `Rc` 身份——与 Python 侧 `_identity_snapshot` 对实例
         // 用 `id(value)` 一致（`a 是 a` 真，两个 `新建` 出来的互不相同）
         Val::Instance(i) => Ok(IdKey::Identity(Rc::as_ptr(i) as usize)),
+        // 宿主对象（计时器 / 字节缓冲 / 字体 / 张量…）：按 `Rc<NativeObj>` 的身份
+        // （Python 侧是 `id()`）——`a 是 a` 真，两次 `新建` 出来的互不相同。
+        //
+        // 🔴 **M301 补**：以前这里落到 `other` ⇒ **Rust 明确报错**，而 Python 给
+        // 「假」——同一句话两宿主一个报错一个出结果。写 `张量` 的判据时撞出来的
+        // （`张量.复制(a) 是 a` 就是这条）：引用语义的对象，「是不是同一个」是
+        // **日常动作**，不该是「暂不支持」。
+        Val::Native(o) => Ok(IdKey::Identity(Rc::as_ptr(o) as usize)),
         other => Err(err("运行期错误",
             format!("Rust 宿主暂不支持对「{}」用「是 / 不是」", display(other)))),
     }
