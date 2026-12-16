@@ -291,7 +291,8 @@ def test_独立判据_lang_spec结构与关键事实():
     # M301：新增 `张量`（20 个）⇒ **60 模块 / 683 函数**。
     # M302：`图像` 加 9 个原语（模块数不变）⇒ **60 模块 / 692 函数**。
     # M303：`张量.开方` +1；新增 `训练`（12 个）⇒ **61 模块 / 705 函数**。
-    assert sum(len(m["functions"]) for m in d["stdlib"]) == 705
+    # M304：`训练` 加 6 个（梯度/评估/编译/跑/存/载）；`加密` 加 `摘要字节` ⇒ **61 模块 / 712 函数**。
+    assert sum(len(m["functions"]) for m in d["stdlib"]) == 712
     assert d["exceptions"] == _EXCEPTIONS
     assert [c["code"] for c in d["check_codes"]] == _CHECK_CODES
     # M131：包管理加了 E4000–E4009 共 10 个码 ⇒ 35 → 45。

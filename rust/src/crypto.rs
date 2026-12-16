@@ -1,4 +1,4 @@
-//! 标准库 `加密`（Python 侧 `jishi/stdlib/加密.py`，10 个函数）。
+//! 标准库 `加密`（Python 侧 `jishi/stdlib/加密.py`，11 个函数）。
 //!
 //! **四种摘要算法全部自己写**（md5 / sha1 / sha256 / sha512）。
 //! `Cargo.toml` 的 `[dependencies]` 是空的，没有 RustCrypto 可用；
@@ -490,6 +490,24 @@ pub(crate) fn module() -> HashMap<String, Val> {
             let algo = if args.len() > 1 { normalize(&args[1])? } else { "sha256".to_string() };
             let data = as_text(&args[0]);
             Ok(Val::Str(digest(&algo, data.as_bytes()).into()))
+        },
+        "摘要字节" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("摘要字节", args, 1, 2)?;
+            let algo = if args.len() > 1 { normalize(&args[1])? } else { "sha256".to_string() };
+            let data: Vec<u8> = match &args[0] {
+                Val::Bytes(b) => b.as_ref().clone(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「摘要字节」的「数据」要字节，但收到「{}」（{}）",
+                            crate::display(other),
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            Ok(Val::Str(digest(&algo, &data).into()))
         },
         "md5" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("md5", args, 1)?;

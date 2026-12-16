@@ -408,8 +408,8 @@
     },
     {
       "id": "oracle__jishi__stdlib-jishi__训练",
-      "产物哈希": "sha256:b19dd084f686e77c",
-      "内容哈希": "sha256:5bef61c64bd4be1a",
+      "产物哈希": "sha256:72b727e20d6f1a01",
+      "内容哈希": "sha256:dd1d42d8ec3a8080",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/训练.jsh"
     },

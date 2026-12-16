@@ -535,13 +535,19 @@ def _沿轴(名: str, 形, 轴):
 
 
 def _整套(值们, 方式: str) -> float:
-    if 方式 == "和":
-        return sum(值们)
     if 方式 == "最大":
         return max(值们)
     if 方式 == "最小":
         return min(值们)
-    return sum(值们) / len(值们) if 值们 else 0.0
+    # 🔴 不用内置 `sum()`：Python 3.12 起它对小数做 Neumaier 补偿求和，
+    # 而 Rust 的 `iter().sum()` 是**从左到右逐个加** —— 两边差 1 ULP 就会
+    # 在 Adam 多步训练里放大成「两宿主权重不再逐字节相同」（M304 踩到）。
+    总 = 0.0
+    for v in 值们:
+        总 = 总 + v
+    if 方式 == "和":
+        return 总
+    return 总 / len(值们) if 值们 else 0.0
 
 
 def 归约(t, 轴, 方式="平均"):

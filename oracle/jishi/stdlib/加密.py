@@ -10,11 +10,11 @@ import hashlib as _py_hashlib
 import hmac as _py_hmac
 import secrets as _py_secrets
 
-from ..errors import RunValueError, RunError
-from ..runtime import jishi_repr, JishiBytes
+from ..errors import RunValueError, RunTypeError, RunError
+from ..runtime import jishi_repr, JishiBytes, type_name
 
 __all__ = [
-    "摘要", "md5", "sha1", "sha256", "sha512",
+    "摘要", "摘要字节", "md5", "sha1", "sha256", "sha512",
     "文件摘要", "HMAC", "口令摘要", "安全随机字节", "支持的算法",
 ]
 
@@ -43,6 +43,24 @@ def 摘要(文本, 算法: str = "sha256") -> str:
     data = (文本 if isinstance(文本, bytes)
             else jishi_repr(文本, top=True).encode("utf-8"))
     return _算法表[algo](data).hexdigest()
+
+
+def 摘要字节(数据, 算法: str = "sha256") -> str:
+    """返回**字节**的摘要（十六进制小写）—— 按原始字节算，不先转文本。
+
+    与 `摘要` 分工：那个收文本（非文本按显示文本算）；这个只收 `字节`。
+    文件用 `文件摘要`（分块读）。M304 的 `训练.存` / `训练.载` 用它校验
+    模型文件（里面是 f64 原始字节，可能不是合法 UTF-8，转文本必报错）。
+    """
+    algo = _归一摘要算法(算法)
+    if isinstance(数据, JishiBytes):
+        raw = 数据.value
+    elif isinstance(数据, (bytes, bytearray)):
+        raw = bytes(数据)
+    else:
+        raise RunTypeError(
+            f"「摘要字节」的「数据」要字节，但收到「{jishi_repr(数据, top=True)}」（{type_name(数据)}）")
+    return _算法表[algo](raw).hexdigest()
 
 
 def md5(文本) -> str:
