@@ -54,6 +54,11 @@ thread_local! {
     /// ⚠️ 生命周期刻意**长于** `清()`：`图形.停` 之后用户仍要查「刚才为什么停了」。
     /// 只在 `图形.运行` 重新登记时清。
     static 最后错误: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// M306：`系统.当("错误", 函数)` 登记的帧循环错误钩子。
+    ///
+    /// 帧循环里 `每帧` 抛错时调一次（只一次：出错后循环停）。
+    /// 钩子只收到一个参数字典：`{"类型", "信息", "完整"}`（`完整` 就是 帧错误() 的 JSON）。
+    static 错误钩子: RefCell<Option<Val>> = const { RefCell::new(None) };
 }
 
 /// 登记一个帧循环。**覆盖式**（调用方负责先查 `有()`）。
@@ -89,6 +94,48 @@ pub fn 取最后错误() -> Option<String> {
 /// M224：清掉错误（`图形.运行` 重新登记时调 —— 新一轮，旧错误不该再报）。
 pub fn 清最后错误() {
     最后错误.with(|c| *c.borrow_mut() = None);
+}
+
+/// M306：登记帧循环错误钩子（`系统.当("错误", 函数)`；覆盖式）。
+pub fn 设错误钩子(f: Val) {
+    错误钩子.with(|c| *c.borrow_mut() = Some(f));
+}
+
+/// M306：清掉错误钩子（每跑一次源码开头调 —— 上一段代码的钩子不该漏到下一段）。
+pub fn 清错误钩子() {
+    错误钩子.with(|c| *c.borrow_mut() = None);
+}
+
+/// M306：帧循环出错时调错误钩子（没登记就是空操作）。
+///
+/// 不吞错：调用方（wasm `jishi_frame`）仍然把原错误记进 `帧错误()` 并返回码 2；
+/// 钩子自己抛的错由调用方忽略（原错误优先），但钩子只会在出错那一帧被调一次。
+pub fn 调错误钩子(
+    vm: &mut crate::VM,
+    类型: &str,
+    信息: &str,
+    完整: &str,
+) -> Result<(), JishiError> {
+    let 钩 = 错误钩子.with(|c| c.borrow().clone());
+    let Some(f) = 钩 else {
+        return Ok(());
+    };
+    let 参 = crate::dict_new(vec![
+        (
+            crate::Val::Str("类型".into()),
+            crate::Val::Str(类型.into()),
+        ),
+        (
+            crate::Val::Str("信息".into()),
+            crate::Val::Str(信息.into()),
+        ),
+        (
+            crate::Val::Str("完整".into()),
+            crate::Val::Str(完整.into()),
+        ),
+    ]);
+    crate::调用值(vm, f, vec![参])?;
+    Ok(())
 }
 
 /// 现在是不是在事件回调里。

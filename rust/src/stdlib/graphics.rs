@@ -41,7 +41,7 @@ use std::collections::HashMap;
 use crate::{err, err_with_hint, frame, BuiltinHost, JishiError, Val};
 
 use super::browser::{esc, host_call, 通知宿主};
-use super::{need, need_range, table, R};
+use super::{host, need, need_range, table, R};
 
 /// 平台错。**三个宿主各写一份，必须逐字相同**（判据盯着）。
 pub(crate) const 无画布: &str = "这个平台没有画布：「图形」模块只在网页 / 窗口里有\
@@ -70,6 +70,11 @@ pub(crate) fn 要画布() -> Result<(), JishiError> {
     {
         Err(err("运行期错误", 无画布))
     }
+}
+
+/// 试宿主注入的基石后端（M306）：没接 / 没实现这个操作 ⇒ `None`（走默认宿主路径）。
+fn 试后端(vm: &mut dyn BuiltinHost, op: &str, args: &[Val]) -> Option<Result<Val, JishiError>> {
+    host::调后端(vm, "图形", op, args.to_vec())
 }
 
 /// 收一个数（`整数` 或 `浮点` 都收）。
@@ -522,7 +527,7 @@ impl 形状 {
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "图形";
         // ---- 画布 ----------------------------------------------------------
-        "准备" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "准备" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("准备", args, 0, 1)?;
             要画布()?;
             let mut 宽 = String::from("null");
@@ -547,6 +552,15 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     }
                 }
             }
+            // M306：宿主注入的后端优先（基石函数表）
+            if let Some(r) = 试后端(vm, "准备", args) {
+                let r = r?;
+                let d = 字典(&r, "准备", "结果")?;
+                let w = 取数(&d, "宽", "准备")?;
+                let h = 取数(&d, "高", "准备")?;
+                frame::记画布(w, h);
+                return Ok(r);
+            }
             // shim 回 `{宽, 高}`（逻辑像素，与它实际建出来的位图对应）
             let r = host_call(
                 "准备",
@@ -570,16 +584,21 @@ pub(crate) fn module() -> HashMap<String, Val> {
         },
 
         // ---- 绘制 ----------------------------------------------------------
-        "清屏" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "清屏" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("清屏", args, 0, 1)?;
             要画布()?;
             let 色 = 可选文本(args, 0, "清屏", "颜色")?.unwrap_or_else(|| "#000".into());
+            if let Some(r) = host::调后端(vm, "图形", "清屏", vec![Val::Str(色.clone().into())]) {
+                return r;
+            }
             host_call("清屏", &[Val::Str(色.into())])
         },
-        "矩形" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "矩形" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("矩形", args, 4, 5)?;
             要画布()?;
             let 样 = 样式json(args.get(4))?;
+            if let Some(r) = 试后端(vm, "椭圆", args) { return r; }
+            if let Some(r) = 试后端(vm, "矩形", args) { return r; }
             host_call("矩形", &[
                 Val::Float(数(&args[0], "矩形", "x")?),
                 Val::Float(数(&args[1], "矩形", "y")?),
@@ -588,10 +607,11 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Val::Str(样.into()),
             ])
         },
-        "圆" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "圆" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("圆", args, 3, 4)?;
             要画布()?;
             let 样 = 样式json(args.get(3))?;
+            if let Some(r) = 试后端(vm, "圆", args) { return r; }
             host_call("圆", &[
                 Val::Float(数(&args[0], "圆", "x")?),
                 Val::Float(数(&args[1], "圆", "y")?),
@@ -599,7 +619,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Val::Str(样.into()),
             ])
         },
-        "椭圆" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "椭圆" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("椭圆", args, 4, 5)?;
             要画布()?;
             let 样 = 样式json(args.get(4))?;
@@ -611,10 +631,11 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Val::Str(样.into()),
             ])
         },
-        "线" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "线" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("线", args, 4, 5)?;
             要画布()?;
             let 样 = 样式json(args.get(4))?;
+            if let Some(r) = 试后端(vm, "线", args) { return r; }
             host_call("线", &[
                 Val::Float(数(&args[0], "线", "x1")?),
                 Val::Float(数(&args[1], "线", "y1")?),
@@ -623,18 +644,20 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Val::Str(样.into()),
             ])
         },
-        "多边形" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "多边形" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("多边形", args, 1, 2)?;
             要画布()?;
             let 点 = 点列json(&args[0])?;
             let 样 = 样式json(args.get(1))?;
+            if let Some(r) = 试后端(vm, "多边形", args) { return r; }
             host_call("多边形", &[Val::Str(点.into()), Val::Str(样.into())])
         },
-        "文本" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "文本" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("文本", args, 3, 4)?;
             要画布()?;
             let 内 = 文本(&args[0], "文本", "内容")?;
             let 样 = 样式json(args.get(3))?;
+            if let Some(r) = 试后端(vm, "文本", args) { return r; }
             host_call("文本", &[
                 Val::Str(内.into()),
                 Val::Float(数(&args[1], "文本", "x")?),
@@ -642,26 +665,46 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Val::Str(样.into()),
             ])
         },
-        "测文本" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "测文本" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("测文本", args, 1, 2)?;
             要画布()?;
             let 内 = 文本(&args[0], "测文本", "内容")?;
             let 样 = 样式json(args.get(1))?;
+            if let Some(r) = 试后端(vm, "测文本", args) { return r; }
             host_call("测文本", &[Val::Str(内.into()), Val::Str(样.into())])
         },
 
         // ---- 图像 ----------------------------------------------------------
-        "读图" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "读图" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("读图", args, 1)?;
             要画布()?;
-            let 路径 = 文本(&args[0], "读图", "路径")?;
-            host_call("读图", &[Val::Str(路径.into())])
+            // M306：**文本路径或字节都收**（小游戏里 `readFileSync(path,'base64')`
+            // 包成 data URL 才认，业务代码不感知）
+            let 源 = match &args[0] {
+                Val::Str(s) => s.to_string(),
+                Val::Bytes(b) => {
+                    let mime = host::图片_mime(b);
+                    format!("data:{};base64,{}", mime, super::encode::b64_encode_pub(b))
+                }
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「读图」的「路径」要文本或字节，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            if let Some(r) = 试后端(vm, "读图", args) { return r; }
+            host_call("读图", &[Val::Str(源.into())])
         },
-        "画图" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "画图" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("画图", args, 3, 4)?;
             要画布()?;
             let 句 = 数(&args[0], "画图", "图")?;
             let 选 = 选项json(args.get(3))?;
+            if let Some(r) = 试后端(vm, "画图", args) { return r; }
             host_call("画图", &[
                 Val::Float(句),
                 Val::Float(数(&args[1], "画图", "x")?),
@@ -669,7 +712,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 Val::Str(选.into()),
             ])
         },
-        "画子图" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "画子图" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("画子图", args, 9, 10)?;
             要画布()?;
             let 句 = 数(&args[0], "画子图", "图")?;
@@ -679,52 +722,58 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 数们.push(数(&args[i + 1], "画子图", n)?);
             }
             let 选 = 选项json(args.get(9))?;
+            if let Some(r) = 试后端(vm, "画子图", args) { return r; }
             尺(句, &数们, &选)
         },
 
         // ---- 像素 ----------------------------------------------------------
-        "取像素" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "取像素" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("取像素", args, 2)?;
             要画布()?;
-            host_call("取像素", &[
-                Val::Float(数(&args[0], "取像素", "x")?),
-                Val::Float(数(&args[1], "取像素", "y")?),
-            ])
+            let x = 数(&args[0], "取像素", "x")?;
+            let y = 数(&args[1], "取像素", "y")?;
+            if let Some(r) = 试后端(vm, "取像素", args) { return r; }
+            host_call("取像素", &[Val::Float(x), Val::Float(y)])
         },
 
         // ---- 相机 ----------------------------------------------------------
-        "设相机" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "设相机" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("设相机", args, 2)?;
             要画布()?;
-            host_call("设相机", &[
-                Val::Float(数(&args[0], "设相机", "x")?),
-                Val::Float(数(&args[1], "设相机", "y")?),
-            ])
+            let x = 数(&args[0], "设相机", "x")?;
+            let y = 数(&args[1], "设相机", "y")?;
+            if let Some(r) = 试后端(vm, "设相机", args) { return r; }
+            host_call("设相机", &[Val::Float(x), Val::Float(y)])
         },
-        "读相机" => |_a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "读相机" => |_a: &[Val], vm: &mut dyn BuiltinHost| -> R {
             要画布()?;
+            if let Some(r) = 试后端(vm, "读相机", &[]) { return r; }
             host_call("读相机", &[])
         },
 
         // ---- 输入 ----------------------------------------------------------
-        "按着" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "按着" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("按着", args, 1)?;
             要画布()?;
             let 键 = 文本(&args[0], "按着", "键")?;
+            if let Some(r) = 试后端(vm, "按着", args) { return r; }
             host_call("按着", &[Val::Str(键.into())])
         },
-        "按过" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "按过" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("按过", args, 1)?;
             要画布()?;
             let 键 = 文本(&args[0], "按过", "键")?;
+            if let Some(r) = 试后端(vm, "按过", args) { return r; }
             host_call("按过", &[Val::Str(键.into())])
         },
-        "鼠标" => |_a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "鼠标" => |_a: &[Val], vm: &mut dyn BuiltinHost| -> R {
             要画布()?;
+            if let Some(r) = 试后端(vm, "鼠标", &[]) { return r; }
             host_call("鼠标", &[])
         },
-        "滚轮" => |_a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "滚轮" => |_a: &[Val], vm: &mut dyn BuiltinHost| -> R {
             要画布()?;
+            if let Some(r) = 试后端(vm, "滚轮", &[]) { return r; }
             host_call("滚轮", &[])
         },
 
@@ -819,7 +868,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         // 参数校验之后**：用户把 `离屏(0, 10)` 写错时，先说「宽要大于 0」比说
         // 「这个平台没有画布」有用得多 —— 后者会让人以为「换到网页就好了」。
         // M186 那批是「先判平台」，保持原样（改它没有收益，只有回归风险）。
-        "离屏" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "离屏" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("离屏", args, 2, 2)?;
             let 宽 = 数(&args[0], "离屏", "宽")?;
             let 高 = 数(&args[1], "离屏", "高")?;
@@ -829,34 +878,44 @@ pub(crate) fn module() -> HashMap<String, Val> {
             if 宽 > 8192.0 || 高 > 8192.0 {
                 return Err(err("值错误", format!("「离屏」最大 8192 × 8192，现在是 {宽} × {高}")));
             }
+            要画布()?;
+            if let Some(r) = 试后端(vm, "离屏", args) { return r; }
             调("离屏", &[Val::Float(宽), Val::Float(高)])
         },
-        "用画布" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "用画布" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("用画布", args, 1, 1)?;
             // `空` = 回主画布
             let 句 = match &args[0] {
                 Val::None_ => Val::None_,
                 v => Val::Float(数(v, "用画布", "画布")?),
             };
+            要画布()?;
+            if let Some(r) = 试后端(vm, "用画布", args) { return r; }
             调("用画布", &[句])
         },
-        "贴到" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "贴到" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("贴到", args, 3, 4)?;
             let 选 = 选项json(args.get(3))?;
+            let 布号 = 数(&args[0], "贴到", "画布")?;
+            let x = 数(&args[1], "贴到", "x")?;
+            let y = 数(&args[2], "贴到", "y")?;
+            要画布()?;
+            if let Some(r) = 试后端(vm, "贴到", args) { return r; }
             调("贴到", &[
-                Val::Float(数(&args[0], "贴到", "画布")?),
-                Val::Float(数(&args[1], "贴到", "x")?),
-                Val::Float(数(&args[2], "贴到", "y")?),
+                Val::Float(布号),
+                Val::Float(x),
+                Val::Float(y),
                 Val::Str(选.into()),
             ])
         },
-        "离屏像素" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "离屏像素" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("离屏像素", args, 3, 3)?;
-            调("离屏像素", &[
-                Val::Float(数(&args[0], "离屏像素", "画布")?),
-                Val::Float(数(&args[1], "离屏像素", "x")?),
-                Val::Float(数(&args[2], "离屏像素", "y")?),
-            ])
+            let 布号 = 数(&args[0], "离屏像素", "画布")?;
+            let x = 数(&args[1], "离屏像素", "x")?;
+            let y = 数(&args[2], "离屏像素", "y")?;
+            要画布()?;
+            if let Some(r) = 试后端(vm, "离屏像素", args) { return r; }
+            调("离屏像素", &[Val::Float(布号), Val::Float(x), Val::Float(y)])
         },
 
         // ---- M196：裁剪 ----------------------------------------------------
@@ -1135,13 +1194,28 @@ pub(crate) fn module() -> HashMap<String, Val> {
             if !(阈 > 0.0) {
                 return Err(err("值错误", format!("「帧统计」的卡顿阈值要大于 0，现在是 {阈}")));
             }
-            let Some(st) = crate::frame::帧统计(阈) else {
-                return Err(err_with_hint(
-                    "运行期错误",
-                    "还没有帧数据 —— 「帧统计」要在 `图形.运行` 的帧循环里读",
-                    "先 `图形.运行(...)`；命令行里没有帧循环，量不到".into(),
-                ));
-            };
+            // M306：**空样本给零值，不抛错**。
+            // 原来空样本报错 —— 而在 `每帧` 第一帧读它（dt=0 不记样本）就会把
+            // 整条帧循环终止掉（两个真实项目都踩过：按 F 开帧况那一帧整个游戏停住）。
+            // 没跑过帧循环时也给零值（「没有样本」比「函数不存在」准确，口径同 帧错误）。
+            let st = crate::frame::帧统计(阈).unwrap_or_else(|| {
+                let mut 桶们: Vec<(f64, f64, usize)> = Vec::new();
+                let mut 下 = 0.0;
+                for 上 in [8.0, 16.0, 33.0, 50.0, 100.0] {
+                    桶们.push((下, 上, 0));
+                    下 = 上;
+                }
+                桶们.push((下, f64::INFINITY, 0));
+                crate::frame::帧统计 {
+                    帧数: 0,
+                    平均: 0.0,
+                    最小: 0.0,
+                    最大: 0.0,
+                    p95: 0.0,
+                    卡顿: 0,
+                    桶们,
+                }
+            });
             let 桶们 = crate::list_new(
                 st.桶们
                     .iter()

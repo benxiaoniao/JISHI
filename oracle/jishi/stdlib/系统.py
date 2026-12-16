@@ -11,14 +11,36 @@ import os as _os
 import platform as _py_platform
 import subprocess as _py_subprocess
 
-from ..errors import RunError, RunValueError
+from ..errors import RunError, RunValueError, RunTypeError
+from ..runtime import type_name
 
 __all__ = [
     "系统名", "系统版本", "机器架构", "处理器",
     "当前目录", "改目录", "环境变量", "设环境变量",
     "执行", "执行详细", "并行执行", "退出码", "打开", "主机名", "参数",
-    "CPU核数",
+    "CPU核数", "当",
 ]
+
+#: M306：`系统.当("错误", 函数)` 登记的钩子（命令行没有帧循环，登记了也不会触发）。
+_错误钩子 = None
+
+
+def _重置() -> None:
+    global _错误钩子
+    _错误钩子 = None
+
+
+def 当(事件, 函数) -> bool:
+    """M306：登记事件钩子 —— 现在只有 `"错误"`（帧循环抛错时调一次，带 {类型, 信息, 完整}）。"""
+    if not isinstance(事件, str):
+        raise RunTypeError(f"「系统.当」的「事件」要文本，给的是{type_name(事件)}")
+    if 事件 != "错误":
+        raise RunValueError(f"「系统.当」认不出事件「{事件}」，现在只有：错误")
+    if not callable(函数):
+        raise RunTypeError(f"「系统.当」的「函数」要函数，给的是{type_name(函数)}")
+    global _错误钩子
+    _错误钩子 = 函数
+    return True
 
 
 def 系统名() -> str:

@@ -98,6 +98,9 @@ mod bytesmod;
 pub(crate) mod image;
 // M301：`张量`（引用语义的数值容器 + 原生矩阵乘 + 自带 PRNG；Python 侧 `stdlib/张量.py`）
 pub(crate) mod tensor;
+// M306：`宿主`（宿主后端契约 / 环境能力）与 `资源`（资源读取）——
+// Python 侧 `stdlib/宿主.py` / `stdlib/资源.py`；wasm 入口要调 `host::重置`
+pub mod host;
 // M299：`字体`（TrueType glyf 解析 + 光栅化；Python 侧 `stdlib/字体.py`）
 mod fontmod;
 mod encode;
@@ -198,6 +201,9 @@ pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, 
         ("字体", fontmod::module),
         // M301：张量（训练的地基；热点算子在宿主里，训练逻辑在基石里）
         ("张量", tensor::module),
+        // M306：宿主后端契约 + 环境能力；资源读取
+        ("宿主", host::host_module),
+        ("资源", host::resource_module),
         ("编码", encode::module),
         ("html", htmlmod::module),
         ("对比", diffmod::module),

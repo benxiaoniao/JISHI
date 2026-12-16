@@ -449,15 +449,18 @@ def test_声音通道四个函数命令行报平台错(tmp_path):
   assert 平台声音 in 出, f"`{句}` 没报平台错：{出[:300]}"
 
 
-def test_帧统计在命令行报没有帧数据(tmp_path):
- for 句 in ['图形.帧统计()', '图形.帧统计(20)']:
+def test_帧统计在命令行给零值_M306改口径(tmp_path):
+ """M306：空样本给零值字典（不再抛「还没有帧数据」）。命令行没有帧循环 ⇒ 恒零值。"""
+ for 阈 in ("", "20"):
   文件 = tmp_path / f"fs-{os.getpid()}.jsh"
-  文件.write_text("导入 图形\n" + 句 + "\n", encoding="utf-8", newline="\n")
+  句 = f'令 s = 图形.帧统计({阈})\n打印("帧数", s["帧数"], "平均", s["平均"], "卡顿", s["卡顿"], "桶", 长度(s["桶们"]))\n'
+  文件.write_text("导入 图形\n" + 句, encoding="utf-8", newline="\n")
   r = subprocess.run([sys.executable, "-m", "oracle.jishi.cli", str(文件)],
                      capture_output=True, text=True, encoding="utf-8",
                      cwd=str(ROOT), timeout=120)
   出 = (r.stdout or "") + (r.stderr or "")
-  assert "还没有帧数据" in 出, f"`{句}` 没报「还没有帧数据」：{出[:300]}"
+  assert r.returncode == 0, f"空样本不该报错：{出[:300]}"
+  assert "帧数 0" in 出 and "平均 0.0" in 出 and "卡顿 0" in 出 and "桶 6" in 出, 出[:300]
 
 
 # ---------------------------------------------------------------------------
@@ -649,11 +652,8 @@ function 装假手柄(接上) {
         打印("帧数", s["帧数"], "最大", s["最大"], "卡顿", s["卡顿"])
         打印("桶2", s["桶们"][2]["数"])
         图形.清帧统计()
-        尝试：
-            图形.帧统计()
-            打印("清空没生效")
-        捕获 异常 为 e：
-            打印("清空后", e.消息[0:6], 间隔 == 16)
+        令 s2 = 图形.帧统计()
+        打印("清空后 帧数", s2["帧数"])
 图形.运行(开始, 每帧)
 `;
     const r = j.run(源);
@@ -743,7 +743,7 @@ def test_wasm_帧统计能定位卡顿(tmp_path, _wasm可用):
  # 8 个 16ms 的样本全在 [16,33) 这一桶（桶们[2]）
  assert "桶2 8" in 出, 出
  # 清完再读 ⇒ 报「还没有帧数据」
- assert "清空后 还没有帧" in 出, 出
+ assert "清空后 帧数 0" in 出, 出
 
 
 def out_ok(出):

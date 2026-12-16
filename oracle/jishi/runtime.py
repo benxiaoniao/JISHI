@@ -16,6 +16,7 @@ from __future__ import annotations
 import decimal
 import functools
 import importlib
+import sys
 from typing import Any, Optional
 
 from .errors import (
@@ -1284,11 +1285,16 @@ def _b_type(v):
 
 
 def _b_env():
-    """M224：`"页面"` 还是 `"命令行"`。
+    """M224：`"页面"` 还是 `"命令行"`；M306 多一个 `"小游戏"`。
 
-    Python 宿主是 CLI 宿主 —— 恒 `"命令行"`。判定放在运行时而不是编译期，
-    是为了以后真有人拿这套 runtime 跑嵌入场景时不用改函数表。
+    Python 宿主是 CLI 宿主 —— 默认 `"命令行"`；脚本用 `宿主.接入({"平台": ...})`
+    声明过就按声明的（与 Rust / wasm 同一套判据）。
     """
+    m = sys.modules.get("oracle.jishi.stdlib.宿主")
+    if m is not None:
+        p = m._当前平台()
+        if p:
+            return p
     return "命令行"
 
 
@@ -1540,7 +1546,20 @@ def is_internal_builtin(name: str, b: Any = None) -> bool:
     return doc.startswith("内部用")
 
 
+def _重置模块状态():
+    """每起一份新运行时（新一次执行）清掉标准库里「跨执行」的模块状态。
+
+    M306：`宿主.接入` 声明的平台 / 能力与 `系统.当("错误")` 钩子不该从上一段
+    源码漏到下一段（同进程多次执行是判据常态）。
+    """
+    for 名 in ("宿主", "系统"):
+        m = sys.modules.get(f"oracle.jishi.stdlib.{名}")
+        if m is not None and hasattr(m, "_重置"):
+            m._重置()
+
+
 def new_builtins() -> dict[str, Any]:
+    _重置模块状态()
     """返回一份全新的内建函数表（每个执行器实例一份）。"""
     return _装内建逃生口({
         "打印": _Builtin("打印", _b_print, "输出内容到屏幕"),
@@ -1596,7 +1615,7 @@ def new_builtins() -> dict[str, Any]:
         "类型": _Builtin("类型", _b_type, "查看值的类型"),
         # M224：`环境()` —— 跑在命令行还是页面（沙箱里 `导入 系统` 是被拒的，
         # 而这段代码可能在页面里跑；零副作用，所以做成全局内建）
-        "环境": _Builtin("环境", _b_env, "环境()：\"命令行\" 或 \"页面\""),
+        "环境": _Builtin("环境", _b_env, "环境()：\"命令行\" / \"页面\" / \"小游戏\"（M306 起第三值）"),
         # 位运算：**不做语法**（`& | ^ << >>` 日常罕见，且要动三执行器），
         # 改成一小组内建（M36「关 0」）——标志位/掩码/协议解析够用了
         "位与": _Builtin("位与", _b_bit_and, "位与(甲, 乙)：按位与，标志位/掩码用"),

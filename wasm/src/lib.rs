@@ -138,6 +138,8 @@ pub extern "C" fn jishi_run(ptr: *const u8, len: usize) -> i32 {
     });
     jishi_ffi::frame::清();
     jishi_ffi::frame::清画布();
+    jishi_ffi::frame::清错误钩子();
+    jishi_ffi::stdlib::host::重置();
 
     let (json, vm) = sandbox::run_sandboxed_keep(&src, &o, "<playground>");
     set_out(json);
@@ -358,6 +360,9 @@ pub extern "C" fn jishi_frame(ts: f64) -> i32 {
             let 错 = sandbox::错误json(&e);
             // M224：留在引擎里（页面里 `图形.帧错误()` 读得到）
             jishi_ffi::frame::记最后错误(&错);
+            // M306：`系统.当("错误", 函数)` 的钩子在这一帧调一次（不吞错：
+            // 原错误照旧进结果缓冲并返回 2；钩子自己抛的错不让它盖掉原错误）。
+            let _ = jishi_ffi::frame::调错误钩子(&mut vm, &e.type_name, &e.message, &错);
             set_out(错);
             2
         }

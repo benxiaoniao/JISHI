@@ -114,7 +114,7 @@ fn 是非(v: &Val) -> Result<String, JishiError> {
 
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "声音";
-        "载入" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "载入" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("载入", args, 1)?;
             要声音()?;
             let 路径 = match &args[0] {
@@ -126,40 +126,52 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ))
                 }
             };
+            if let Some(r) = super::host::调后端(vm, "声音", "载入", args.to_vec()) { return r; }
             // shim 回一个整数句柄（**立刻可用**：真正的解码是异步的，
             // 没解完之前 `播放` 返回假，见 `无声音` 上面那段）
             host_call("声音载入", &[Val::Str(路径.into())])
         },
-        "播放" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "播放" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("播放", args, 1, 2)?;
             要声音()?;
             let 号 = 句柄(&args[0], "播放")?;
             let 选 = 选项json(args.get(1))?;
+            if let Some(r) = super::host::调后端(vm, "声音", "播放", args.to_vec()) { return r; }
             // 返回 `真` = 真在放了；`假` = 还没解锁 / 还没解码完（**不报错**）
             host_call("声音播放", &[Val::Float(号), Val::Str(选.into())])
         },
-        "停止" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "停止" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("停止", args, 1)?;
             要声音()?;
             let 号 = 句柄(&args[0], "停止")?;
+            if let Some(r) = super::host::调后端(vm, "声音", "停止", args.to_vec()) { return r; }
             host_call("声音停止", &[Val::Float(号)])
         },
-        "在放" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "在放" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("在放", args, 1)?;
             要声音()?;
             let 号 = 句柄(&args[0], "在放")?;
+            if let Some(r) = super::host::调后端(vm, "声音", "在放", args.to_vec()) { return r; }
             host_call("声音在放", &[Val::Float(号)])
         },
-        "设音量" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "设音量" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("设音量", args, 2)?;
             要声音()?;
             let 号 = 句柄(&args[0], "设音量")?;
             let 量 = 数(&args[1], "设音量", "音量")?;
+            if let Some(r) = super::host::调后端(vm, "声音", "设音量", args.to_vec()) { return r; }
             host_call("声音音量", &[Val::Float(号), Val::Float(量)])
         },
-        "主音量" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "主音量" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("主音量", args, 0, 1)?;
             要声音()?;
+            // 值先校验一遍（读：无参；写：数字）
+            if let Some(v) = args.first() {
+                if !matches!(v, Val::None_) {
+                    数(v, "主音量", "音量")?;
+                }
+            }
+            if let Some(r) = super::host::调后端(vm, "声音", "主音量", args.to_vec()) { return r; }
             match args.first() {
                 // 不给参数 = 读当前主音量
                 None | Some(Val::None_) => host_call("声音读主音量", &[]),
@@ -171,7 +183,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         },
 
         // ---- M197：循环 / 淡入 / 淡出 / 静音 -------------------------------
-        "循环" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "循环" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("循环", args, 1, 2)?;
             要声音()?;
             let 号 = 句柄(&args[0], "循环")?;
@@ -185,26 +197,29 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ))
                 }
             };
+            if let Some(r) = super::host::调后端(vm, "声音", "循环", args.to_vec()) { return r; }
             host_call("声音循环", &[Val::Float(号), Val::Bool(开)])
         },
-        "淡入" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "淡入" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("淡入", args, 1, 2)?;
             要声音()?;
             let 号 = 句柄(&args[0], "淡入")?;
             let 毫 = 毫秒(&args, 1, "淡入")?;
+            if let Some(r) = super::host::调后端(vm, "声音", "淡入", args.to_vec()) { return r; }
             host_call("声音淡入", &[Val::Float(号), Val::Float(毫)])
         },
-        "淡出" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "淡出" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("淡出", args, 1, 2)?;
             要声音()?;
             let 号 = 句柄(&args[0], "淡出")?;
             let 毫 = 毫秒(&args, 1, "淡出")?;
+            if let Some(r) = super::host::调后端(vm, "声音", "淡出", args.to_vec()) { return r; }
             host_call("声音淡出", &[Val::Float(号), Val::Float(毫)])
         },
         // ---- M208：通道（分类调音量：音效 / 音乐 / 语音各一条）-----------
         //
         // 建通道(名, 音量 = 1) → 通道名（**幂等**：同名再建就是改音量）
-        "建通道" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "建通道" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("建通道", args, 1, 2)?;
             要声音()?;
             let 名 = 通道名(&args[0], "建通道")?;
@@ -212,23 +227,26 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 None | Some(Val::None_) => 1.0,
                 Some(v) => 音量(&v, "建通道")?,
             };
+            if let Some(r) = super::host::调后端(vm, "声音", "建通道", args.to_vec()) { return r; }
             host_call("声音建通道", &[Val::Str(名.into()), Val::Float(量)])
         },
         // 通道音量(通道, 音量)
-        "通道音量" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "通道音量" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("通道音量", args, 2)?;
             要声音()?;
             let 名 = 通道名(&args[0], "通道音量")?;
             let 量 = 音量(&args[1], "通道音量")?;
+            if let Some(r) = super::host::调后端(vm, "声音", "通道音量", args.to_vec()) { return r; }
             host_call("声音通道音量", &[Val::Str(名.into()), Val::Float(量)])
         },
         // 播到(通道, 声音, 选项?)
-        "播到" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "播到" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("播到", args, 2, 3)?;
             要声音()?;
             let 名 = 通道名(&args[0], "播到")?;
             let 号 = 句柄(&args[1], "播到")?;
             let 选 = 选项json(args.get(2))?;
+            if let Some(r) = super::host::调后端(vm, "声音", "播到", args.to_vec()) { return r; }
             host_call("声音播到", &[
                 Val::Str(名.into()),
                 Val::Float(号),
@@ -236,11 +254,12 @@ pub(crate) fn module() -> HashMap<String, Val> {
             ])
         },
         // 通道们() → [名字…]（按建的时间顺序）
-        "通道们" => |_a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "通道们" => |_a: &[Val], vm: &mut dyn BuiltinHost| -> R {
             要声音()?;
+            if let Some(r) = super::host::调后端(vm, "声音", "通道们", Vec::new()) { return r; }
             host_call("声音通道们", &[])
         },
-        "静音" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "静音" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("静音", args, 0, 1)?;
             要声音()?;
             let 开 = match args.first() {
@@ -253,6 +272,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ))
                 }
             };
+            if let Some(r) = super::host::调后端(vm, "声音", "静音", args.to_vec()) { return r; }
             host_call("声音静音", &[Val::Bool(开)])
         },
     }

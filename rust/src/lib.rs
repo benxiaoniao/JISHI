@@ -6166,6 +6166,15 @@ fn shift_count(v: &Val, func: &str) -> Result<i128, JishiError> {
 /// ⚠️ 四个执行器**必须逐字一致**（`test_m51` / 语料对拍）。Python 与 Node 都
 /// 返回 `"命令行"` —— 它们是 CLI 宿主，不是页面。
 pub(crate) fn 运行环境() -> &'static str {
+    // M306：脚本用 `宿主.接入({"平台": ...})` 声明过就按声明的（三宿主同一套取值：
+    // 命令行 / 页面 / 小游戏）；没声明就按编译目标（wasm = 页面，其余 = 命令行）。
+    if let Some(p) = crate::stdlib::host::声明平台() {
+        return match p.as_str() {
+            "小游戏" => "小游戏",
+            "页面" => "页面",
+            _ => "命令行",
+        };
+    }
     if cfg!(target_arch = "wasm32") {
         "页面"
     } else {

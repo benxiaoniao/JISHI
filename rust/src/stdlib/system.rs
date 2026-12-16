@@ -21,7 +21,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::{as_num, as_text, need, need_range, script_args, table, to_vec, R};
-use crate::{err, Val};
+use crate::{err, err_with_hint, Val};
 
 // ---------------------------------------------------------------------------
 // 默认程序打开（`系统.打开`）
@@ -405,6 +405,49 @@ fn timeout_of(v: Option<&Val>) -> Result<f64, crate::JishiError> {
 
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "系统";
+        // M306：事件钩子。现在只有 `"错误"`（帧循环抛错时调一次，带 {类型,信息,完整}）；
+        // `"显示" / "隐藏" / "内存告警"` 等生命周期钩子在 M310 落地。
+        "当" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("当", args, 2)?;
+            let 事件 = match &args[0] {
+                Val::Str(s) => s.to_string(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「系统.当」的「事件」要文本，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            if 事件 != "错误" {
+                return Err(err_with_hint(
+                    "值错误",
+                    format!("「系统.当」认不出事件「{事件}」，现在只有：错误"),
+                    "「显示 / 隐藏 / 内存告警」等生命周期钩子在 M310 落地".into(),
+                ));
+            }
+            let 可调 = matches!(
+                &args[1],
+                Val::Func(_)
+                    | Val::WalkFn(_)
+                    | Val::Builtin(_)
+                    | Val::UserMethod { .. }
+                    | Val::BoundMethod(_)
+            );
+            if !可调 {
+                return Err(err(
+                    "类型错误",
+                    format!(
+                        "「系统.当」的「函数」要函数，给的是{}",
+                        crate::type_label(&args[1])
+                    ),
+                ));
+            }
+            crate::frame::设错误钩子(args[1].clone());
+            Ok(Val::Bool(true))
+        },
         // M185：把那件东西交给**系统**去开 —— 默认程序 / 浏览器 / 文件管理器。
         //
         // 📌 与 `执行` 的区别：那个是「我起一个子进程、我要它的输出」；

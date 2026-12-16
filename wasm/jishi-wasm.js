@@ -104,7 +104,57 @@
     // ---- M187：声音 ----
     //: `undefined` = 还没建过；`null` = 这个环境没有 AudioContext。
     this._声 = undefined;
+
+    // ---- M306：宿主契约 ----
+    //: JS 宿主对象（`JishiWasm.load(…, {host: {图形, 声音, 存档, 资源}})`）：
+    //: 四个后端都是**工厂**（取画布 / 建画布 / 建图片 / 建上下文 / 取存储 / 资源读写）。
+    this._hostBackends = opts.host || null;
+    //: `宿主.接入({"平台": …})` 声明的平台（没声明 = `null`，报错文案按「页面」）。
+    this._平台 = opts.platform || null;
+    //: 四个类里哪几个走 JS 宿主对象（`宿主.接入` 里写 `真` / `"宿主"` 才打开）。
+    this._启用 = { 图形: false, 声音: false, 存档: false, 资源: false };
   }
+
+  /** 当前平台名（报错文案前缀用；没声明按「页面」）。 */
+  Jishi.prototype._平台名 = function () {
+    return this._平台 || "页面";
+  };
+
+  /** 取一个启用的 JS 宿主后端；没启用给 `null`；启用但宿主没给对象则明确报错。 */
+  Jishi.prototype._宿主后端 = function (类) {
+    if (!this._启用[类]) return null;
+    var 对象 = this._hostBackends && this._hostBackends[类];
+    if (!对象) {
+      throw new Error("宿主没提供「" + 类 + "」后端对象（JishiWasm.load 的 opts.host 里没有）");
+    }
+    return 对象;
+  };
+
+  /** 资源读取（M306）：JS 资源后端 `取(路径)` 优先，否则回落 `opts.fetch`/全局 fetch。 */
+  Jishi.prototype._取资源 = function (路径, 要文本) {
+    var 后 = this._启用["资源"] && this._hostBackends ? this._hostBackends["资源"] : null;
+    if (后 && typeof 后.取 === "function") {
+      return Promise.resolve(后.取(String(路径))).then(function (r) {
+        if (r === null || r === undefined) throw new Error("资源不存在：" + 路径);
+        if (typeof r === "string") return r;
+        if (r && typeof r.arrayBuffer === "function") {
+          return 要文本 ? r.text() : r.arrayBuffer();
+        }
+        if (r instanceof ArrayBuffer || ArrayBuffer.isView(r)) {
+          var u8 = r instanceof ArrayBuffer ? new Uint8Array(r)
+            : new Uint8Array(r.buffer, r.byteOffset || 0, r.byteLength);
+          return 要文本 ? new TextDecoder("utf-8").decode(u8) : u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+        }
+        return String(r);
+      });
+    }
+    var 读 = this._fetch;
+    if (!读) throw new Error("这个环境没有网络（没有 fetch），读不了资源：" + 路径);
+    return Promise.resolve(读(String(路径))).then(function (r) {
+      if (r && r.ok === false) throw new Error("HTTP " + r.status);
+      return 要文本 ? r.text() : r.arrayBuffer();
+    });
+  };
 
   /** 把一段字符串写进 wasm 内存，返回 `{ptr, len}`。调用方负责 `free`。 */
   Jishi.prototype._put = function (text) {
@@ -264,7 +314,10 @@
     try {
       应答 = { ok: true, value: this._doOp(req.op, req.args || []) };
     } catch (e) {
-      应答 = { ok: false, message: String((e && e.message) || e) };
+      // M306：错误文案带平台名（「平台（小游戏）：…」）—— 小游戏里报「没有 DOM」
+      // 时用户一眼知道自己在哪个宿主上
+      var 消息 = String((e && e.message) || e);
+      应答 = { ok: false, message: "平台（" + this._平台名() + "）：" + 消息 };
     }
     return this._respond(应答);
   };
@@ -378,6 +431,12 @@
   };
 
   Jishi.prototype._needStore = function () {
+    var 后 = this._宿主后端("存档");
+    if (后 && typeof 后.取存储 === "function") {
+      var 存 = 后.取存储();
+      if (!存) throw new Error("存档后端「取存储」没返回存储对象");
+      return 存;
+    }
     if (!this._store) throw new Error("这个环境没有 localStorage");
     return this._store;
   };
@@ -542,6 +601,65 @@
       case "池信息": return this._g池信息();
       case "批量": return this._g批量(a);
       case "像素块": return this._g像素块();
+
+      // ---- M306：宿主契约 / 平台能力 / 资源 ----
+      case "宿主接入": {
+        var 配置 = JSON.parse(a[0] || "{}");
+        // `平台` 可能是 null（没声明）——声明了就更新，没声明不动旧值
+        if (配置["平台"]) this._平台 = String(配置["平台"]);
+        this._启用 = { 图形: false, 声音: false, 存档: false, 资源: false };
+        var 启 = 配置["启用"] || [];
+        for (var i = 0; i < 启.length; i++) {
+          var 类 = String(启[i]);
+          if (!this._hostBackends || !this._hostBackends[类]) {
+            throw new Error("宿主没提供「" + 类 + "」后端对象（JishiWasm.load 的 opts.host 里没有）");
+          }
+          this._启用[类] = true;
+        }
+        return null;
+      }
+      case "平台能力": {
+        var 平 = this._平台名();
+        if (平 === "小游戏") {
+          return { 触摸: true, 键盘: false, 鼠标: false, 音频: true, 存储: true,
+                   屏幕: "横屏", 像素比: 2 };
+        }
+        if (平 === "命令行") {
+          return { 触摸: false, 键盘: true, 鼠标: false, 音频: false, 存储: false,
+                   屏幕: "无", 像素比: 1 };
+        }
+        return {
+          触摸: typeof root.ontouchstart !== "undefined",
+          键盘: true,
+          鼠标: true,
+          音频: !!(root.AudioContext || root.webkitAudioContext),
+          存储: !!this._store,
+          屏幕: "窗口",
+          像素比: Number(root.devicePixelRatio) || 1
+        };
+      }
+      case "资源读文本": {
+        var 后资 = this._宿主后端("资源");
+        if (后资 && typeof 后资.读文本 === "function") {
+          return String(后资.读文本(String(a[0])));
+        }
+        throw new Error("没有资源后端：「资源.读文本」要 `宿主.接入({\"资源\": {\"读文本\": 函数…}})`"
+          + " 或 JishiWasm.load 的 opts.host.资源.读文本（页面默认的 fetch 是异步的，读不了同步资源）");
+      }
+      case "资源读字节": {
+        var 后资2 = this._宿主后端("资源");
+        if (后资2 && typeof 后资2.读字节 === "function") {
+          var 资 = 后资2.读字节(String(a[0]));
+          if (typeof 资 === "string") return 资;      // 约定：文本 = base64
+          if (资 instanceof ArrayBuffer) return 转base64(new Uint8Array(资));
+          if (ArrayBuffer.isView(资)) {
+            return 转base64(new Uint8Array(资.buffer, 资.byteOffset || 0, 资.byteLength));
+          }
+          return 转base64(Uint8Array.from(资 || []));
+        }
+        throw new Error("没有资源后端：「资源.读字节」要 `宿主.接入({\"资源\": {\"读字节\": 函数…}})`"
+          + " 或 JishiWasm.load 的 opts.host.资源.读字节");
+      }
 
       // ---- M186：帧循环的开与停（D110）----
       case "开帧": this._开帧(); return null;
@@ -746,17 +864,25 @@
   Jishi.prototype._g准备 = function (a) {
     var 参 = JSON.parse(a[0]);
     var dpr = Number(root.devicePixelRatio) || 1;
-    var doc = this._doc;
-    if (!doc || !doc.querySelector) throw new Error("这个环境没有页面（没有 DOM）");
-    var cv = doc.querySelector("#画布");
-    if (!cv && doc.createElement && doc.body && doc.body.appendChild) {
-      cv = doc.createElement("canvas");
-      cv.id = "画布";
-      doc.body.appendChild(cv);
+    var 后 = this._宿主后端("图形");
+    var cv = null;
+    if (后 && typeof 后.取画布 === "function") {
+      // M306：JS 宿主对象给画布（小游戏 = tt.createCanvas()）—— 不碰 document
+      cv = 后.取画布();
+      if (!cv) throw new Error("图形后端「取画布」没返回画布");
+    } else {
+      var doc = this._doc;
+      if (!doc || !doc.querySelector) throw new Error("这个环境没有页面（没有 DOM）");
+      cv = doc.querySelector("#画布");
+      if (!cv && doc.createElement && doc.body && doc.body.appendChild) {
+        cv = doc.createElement("canvas");
+        cv.id = "画布";
+        doc.body.appendChild(cv);
+      }
+      if (!cv) throw new Error('页面上没有 <canvas id="画布">，也没法自己插一块');
     }
-    if (!cv) throw new Error('页面上没有 <canvas id="画布">，也没法自己插一块');
-    var 宽 = 参[0] == null ? (cv.clientWidth || root.innerWidth || 800) : Number(参[0]);
-    var 高 = 参[1] == null ? (cv.clientHeight || root.innerHeight || 600) : Number(参[1]);
+    var 宽 = 参[0] == null ? (cv.clientWidth || cv.width || root.innerWidth || 800) : Number(参[0]);
+    var 高 = 参[1] == null ? (cv.clientHeight || cv.height || root.innerHeight || 600) : Number(参[1]);
     // 位图放大、CSS 尺寸不变 ⇒ 看着清楚，坐标仍是逻辑像素
     cv.width = Math.max(1, Math.round(宽 * dpr));
     cv.height = Math.max(1, Math.round(高 * dpr));
@@ -798,9 +924,16 @@
   Jishi.prototype._g离屏 = function (a) {
     var 宽 = Math.max(1, Math.round(Number(a[0]) || 1));
     var 高 = Math.max(1, Math.round(Number(a[1]) || 1));
-    var doc = this._doc;
-    var cv = doc && doc.createElement ? doc.createElement("canvas") : null;
-    if (!cv) throw new Error("这个环境建不了离屏画布（没有 document.createElement）");
+    var 后 = this._宿主后端("图形");
+    var cv = null;
+    if (后 && typeof 后.建画布 === "function") {
+      cv = 后.建画布(宽, 高);
+      if (!cv) throw new Error("图形后端「建画布」没返回画布");
+    } else {
+      var doc = this._doc;
+      cv = doc && doc.createElement ? doc.createElement("canvas") : null;
+      if (!cv) throw new Error("这个环境建不了离屏画布（没有 document.createElement）");
+    }
     cv.width = 宽; cv.height = 高;
     var ctx = cv.getContext && cv.getContext("2d");
     if (!ctx) throw new Error("离屏画布拿不到 2d 上下文");
@@ -1423,11 +1556,20 @@
     var 句 = this._图序++;
     var 项 = { img: null, 就绪: false, 错: false };
     this._图[句] = 项;
-    var Img = root.Image;
-    if (!Img) return 句;              // 这个环境没有 Image（判据的假 DOM）⇒ 永远不画
-    var img = new Img();
+    var 后 = this._宿主后端("图形");
+    var img = null;
+    if (后 && typeof 后.建图片 === "function") {
+      img = 后.建图片();
+      if (!img) throw new Error("图形后端「建图片」没返回图片对象");
+    } else {
+      var Img = root.Image;
+      if (!Img) return 句;            // 这个环境没有 Image（判据的假 DOM）⇒ 永远不画
+      img = new Img();
+    }
     img.onload = function () { 项.就绪 = true; };
     img.onerror = function () { 项.错 = true; };
+    // M306：`图形.读图` 收字节时 Rust 已包成 `data:image/…;base64,…`（微信认这个；
+    // 直接喂 ArrayBuffer 微信不触发 onload —— 兼容报告 B-5 更正）
     img.src = String(a[0]);
     项.img = img;
     return 句;
@@ -1488,13 +1630,20 @@
   Jishi.prototype._音 = function () {
     if (this._声 === null) throw new Error("这个环境没有声音（没有 AudioContext）");
     if (this._声 !== undefined) return this._声;
-    var 造 = root.AudioContext || root.webkitAudioContext;
-    if (!造) {
-      // 没有 Web Audio：明确报错，**不假装能放**
-      this._声 = null;
-      throw new Error("这个环境没有声音（没有 AudioContext）");
+    var 后 = this._宿主后端("声音");
+    var ctx = null;
+    if (后 && typeof 后.建上下文 === "function") {
+      ctx = 后.建上下文();
+      if (!ctx) throw new Error("声音后端「建上下文」没返回音频上下文");
+    } else {
+      var 造 = root.AudioContext || root.webkitAudioContext;
+      if (!造) {
+        // 没有 Web Audio：明确报错，**不假装能放**
+        this._声 = null;
+        throw new Error("这个环境没有声音（没有 AudioContext）");
+      }
+      ctx = new 造();
     }
-    var ctx = new 造();
     var 主 = ctx.createGain();
     主.gain.value = 1;
     主.connect(ctx.destination);
@@ -1528,17 +1677,8 @@
     var 项 = { 缓冲: null, 源: null, 增益: null, 在放: false, 音量: 1, 错: null };
     s.表[String(号)] = 项;
     var 自 = this;
-    var 读 = this._fetch || (root.fetch ? root.fetch.bind(root) : null);
-    if (!读) {
-      项.错 = "这个环境没有网络（没有 fetch），读不了声音文件";
-      return 号;
-    }
     // 解码是**异步**的：没解完之前 `播放` 返回假（不是报错）
-    读(路径)
-      .then(function (r) {
-        if (r && r.ok === false) throw new Error("HTTP " + r.status);
-        return r.arrayBuffer();
-      })
+    this._取资源(路径, false)
       .then(function (ab) {
         return new Promise(function (行, 不行) {
           // 老浏览器只认回调形式；新的两个都收
@@ -1624,7 +1764,10 @@
     var 项 = this._音项(a[0]);
     var s = this._音();
     // ① 还没解锁 ② 还没解码完 ③ 文件读失败了 —— 三种都**返回假**
-    if (s.上下文.state !== "running") return false;
+    // M306：`state` 缺失（微信 / 抖音的 AudioContext 没有这个属性）视为可播 ——
+    // 原来 `undefined !== "running"` 恒真 ⇒ 永远静默还不报错（兼容报告 B-3）
+    var 态 = s.上下文.state;
+    if (态 !== undefined && 态 !== null && 态 !== "running") return false;
     if (!项.缓冲) return false;
     var 选 = {};
     try { 选 = JSON.parse(a[1] || "{}") || {}; } catch (_) { 选 = {}; }
@@ -1726,7 +1869,8 @@
       throw new Error("没有「" + 名 + "」这个声音通道（先 `声音.建通道(\"" + 名 + "\")`）");
     }
     var 项 = this._音项(a[1]);
-    if (s.上下文.state !== "running") return false;
+    var 态2 = s.上下文.state;
+    if (态2 !== undefined && 态2 !== null && 态2 !== "running") return false;
     if (!项.缓冲) return false;
     var 选 = {};
     try { 选 = JSON.parse(a[2] || "{}") || {}; } catch (_) { 选 = {}; }
@@ -1953,41 +2097,64 @@
      * @returns {Promise<Jishi>}
      */
     load: function (src, opts) {
+      opts = opts || {};
       // M167：给 `浏览器` 模块接上宿主侧。用 holder 是因为 import 必须在
       // instantiate **之前**给出，而它要用到 instantiate **之后**才有的实例 ——
       // 所以它得在**外层**，不能写在某个 `.then` 里（那是另一个作用域）。
       var holder = { inst: null };
+      var imports = {
+        jishi: {
+          jishi_host_call: function (ptr, len) {
+            return holder.inst ? holder.inst._hostCall(ptr, len) : 0;
+          },
+          // M174（ABI 3）：页面里的基石代码 → 宿主（窗口）的单向命令。
+          // wasm 那边是 `#[link(wasm_import_module = "jishi")]` 的 extern "C"，
+          // **必须挂在这个模块名下**（写成 env.xxx 就找不到）。
+          jishi_native: function (opPtr, opLen, argPtr, argLen) {
+            return holder.inst ? holder.inst._native(opPtr, opLen, argPtr, argLen) : 0;
+          },
+        },
+      };
       var get;
-      if (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) {
-        get = Promise.resolve(src);
+      if (typeof opts.loader === "function") {
+        // M306：小游戏（`WXWebAssembly.instantiate(包路径, 导入对象)` / `TTWebAssembly`）
+        // 直接接管实例化 —— loader 收 `(src, imports)`，可以返回实例 / `{instance}` /
+        // 它们的 Promise。给了 loader 就不再碰 fetch / WebAssembly.instantiate。
+        get = Promise.resolve(opts.loader(src, imports)).then(function (res) {
+          var inst = res && res.instance ? res.instance : res;
+          if (!inst || !inst.exports) {
+            throw new Error("opts.loader 没返回可用的 wasm 实例（要 Instance 或 {instance}）");
+          }
+          return inst;
+        });
       } else {
-        get = fetch(src).then(function (r) {
-          if (!r.ok) throw new Error("拿不到 wasm：" + r.status + " " + src);
-          return r.arrayBuffer();
+        // M306：**取 wasm 必须走 `opts.fetch`**（给了就不碰全局 fetch ——
+        // 微信小游戏里没有全局 fetch，旧代码写死全局 fetch 让注入形同虚设，B-1）。
+        var bytesOrBuf;
+        if (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) {
+          bytesOrBuf = Promise.resolve(src);
+        } else {
+          var 取 = opts.fetch || (root.fetch ? root.fetch.bind(root) : null);
+          if (!取) throw new Error("拿不到 wasm：这个环境没有 fetch，也没给 opts.fetch / opts.loader");
+          bytesOrBuf = Promise.resolve(取(src)).then(function (r) {
+            if (r && r.ok === false) throw new Error("拿不到 wasm：" + r.status + " " + src);
+            return (r && typeof r.arrayBuffer === "function") ? r.arrayBuffer() : r;
+          });
+        }
+        get = bytesOrBuf.then(function (bytes) {
+          // ⚠️ 直接把 `bytes` 交给 `instantiate`：规范接受 ArrayBuffer **或**
+          // 任意 TypedArray 视图。**别写 `bytes.buffer`** —— Node 的 `Buffer` 是
+          // 一块**共享内存池**上的视图，`.buffer` 会把整个池子（含别人的数据）
+          // 交给 wasm，字节偏移全错。
+          // 用 `instantiateStreaming` 会快一点，但它要求 `Content-Type: application/wasm`；
+          // 静态托管有时给 `text/plain`，那就白等一次 —— 所以直接 instantiate。
+          return WebAssembly.instantiate(bytes, imports);
+        }).then(function (res) {
+          return res.instance;
         });
       }
-      return get.then(function (bytes) {
-        // ⚠️ 直接把 `bytes` 交给 `instantiate`：规范接受 ArrayBuffer **或**
-        // 任意 TypedArray 视图。**别写 `bytes.buffer`** —— Node 的 `Buffer` 是
-        // 一块**共享内存池**上的视图，`.buffer` 会把整个池子（含别人的数据）
-        // 交给 wasm，字节偏移全错。
-        // 用 `instantiateStreaming` 会快一点，但它要求 `Content-Type: application/wasm`；
-        // 静态托管有时给 `text/plain`，那就白等一次 —— 所以直接 instantiate。
-        return WebAssembly.instantiate(bytes, {
-          jishi: {
-            jishi_host_call: function (ptr, len) {
-              return holder.inst ? holder.inst._hostCall(ptr, len) : 0;
-            },
-            // M174（ABI 3）：页面里的基石代码 → 宿主（窗口）的单向命令。
-            // wasm 那边是 `#[link(wasm_import_module = "jishi")]` 的 extern "C"，
-            // **必须挂在这个模块名下**（写成 env.xxx 就找不到）。
-            jishi_native: function (opPtr, opLen, argPtr, argLen) {
-              return holder.inst ? holder.inst._native(opPtr, opLen, argPtr, argLen) : 0;
-            },
-          },
-        });
-      }).then(function (res) {
-        var inst = new Jishi(res.instance, opts);
+      return get.then(function (instance) {
+        var inst = new Jishi(instance, opts);
         holder.inst = inst;
         var v = inst._ex.jishi_version();
         if (v !== ABI_VERSION) {

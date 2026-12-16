@@ -1778,7 +1778,7 @@ fn 写索引(名们: &[String]) -> Result<(), JishiError> {
 pub(crate) fn save_module() -> HashMap<String, Val> {
     table! { "存档";
         // 存(名, 值)
-        "存" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "存" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("存", args, 2)?;
             页面检查()?;
             let 名 = 文本(&args[0], "存", "名")?;
@@ -1789,6 +1789,7 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
                     "存档只收 数字 / 文本 / 布尔 / 空 / 列表 / 字典".into(),
                 )
             })?;
+            if let Some(r) = super::host::调后端(vm, "存档", "存", args.to_vec()) { return r; }
             let 文 = crate::jsonw::dump_compact(&jv);
             let 包 = format!("{{\"版本\":{},\"值\":{}}}", 格式版本, 文);
             存本地(&format!("{前缀}{名}"), &包)?;
@@ -1801,11 +1802,12 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
             Ok(Val::Bool(true))
         },
         // 读(名, 默认?)
-        "读" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "读" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("读", args, 1, 2)?;
             页面检查()?;
             let 名 = 文本(&args[0], "读", "名")?;
             let 默认 = args.get(1).cloned().unwrap_or(Val::None_);
+            if let Some(r) = super::host::调后端(vm, "存档", "读", args.to_vec()) { return r; }
             let Some(文) = 读本地(&format!("{前缀}{名}"))? else {
                 return Ok(默认);
             };
@@ -1823,18 +1825,20 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
             }
         },
         // 删(名)
-        "删" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "删" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("删", args, 1)?;
             页面检查()?;
             let 名 = 文本(&args[0], "删", "名")?;
+            if let Some(r) = super::host::调后端(vm, "存档", "删", args.to_vec()) { return r; }
             super::browser::host_call("删本地", &[Val::Str(format!("{前缀}{名}").into())])?;
             let 名们: Vec<String> = 索引()?.into_iter().filter(|n| *n != 名).collect();
             写索引(&名们)?;
             Ok(Val::Bool(true))
         },
         // 清()
-        "清" => |_args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "清" => |_args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             页面检查()?;
+            if let Some(r) = super::host::调后端(vm, "存档", "清", Vec::new()) { return r; }
             let 名们 = 索引()?;
             for 名 in &名们 {
                 super::browser::host_call(
@@ -1847,8 +1851,9 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
         },
 
         // ---- M197：槽们 / 自动存 -------------------------------------------
-        "槽们" => |_args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "槽们" => |_args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             页面检查()?;
+            if let Some(r) = super::host::调后端(vm, "存档", "槽们", Vec::new()) { return r; }
             let mut 名们 = 索引()?;
             名们.sort();
             Ok(crate::list_new(
@@ -1857,7 +1862,7 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
         },
         // 自动存(值, 间隔毫秒?) —— 只把「要存什么」交给宿主，落盘由宿主的定时器做
         // （每帧写 localStorage 是同步 IO，会把主线程卡住）
-        "自动存" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+        "自动存" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("自动存", args, 1, 2)?;
             页面检查()?;
             let 毫 = match args.get(1) {
@@ -1881,6 +1886,7 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
             })?;
             let 文 = crate::jsonw::dump_compact(&jv);
             let 包 = format!("{{\"版本\":{},\"值\":{}}}", 格式版本, 文);
+            if let Some(r) = super::host::调后端(vm, "存档", "自动存", args.to_vec()) { return r; }
             super::browser::host_call(
                 "自动存",
                 &[

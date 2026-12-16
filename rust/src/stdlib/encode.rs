@@ -409,3 +409,8 @@ fn gbk_编码(s: &str) -> Option<Vec<u8>> {
 pub(crate) fn b64_decode_pub(s: &str) -> Result<Vec<u8>, crate::JishiError> {
     b64_decode(s)
 }
+
+/// base64 编码（给 `图形.读图` 把字节包成 `data:` URL 用）。
+pub(crate) fn b64_encode_pub(data: &[u8]) -> String {
+    b64_encode(data)
+}
