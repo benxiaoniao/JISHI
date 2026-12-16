@@ -92,7 +92,8 @@ pub(crate) mod sound;
 pub(crate) mod gamekit;
 //: M208：操控（动作 → 键的映射 + 手柄）。叫「操控」不叫「输入」，因为
 //: `输入()` 是内建（读 stdin），同名会让每次导入都刷一句遮蔽提示。
-pub(crate) mod input;
+//: M307 起含触摸状态机；wasm 入口每跑一段源码调 `input::重置`。
+pub mod input;
 mod bytesmod;
 // M298：`图像`（值类型 `Val::Image` + PNG 读写 + 缩放 / 灰度 / 二值）—— 命令行里就能用
 pub(crate) mod image;

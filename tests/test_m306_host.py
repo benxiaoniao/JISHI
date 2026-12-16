@@ -699,7 +699,8 @@ def test_文档与模块清单齐全():
     assert mods["资源"] == ["读文本", "读字节"], mods["资源"]
     assert "当" in mods["系统"], mods["系统"]
     assert len(s["stdlib"]) == 63, len(s["stdlib"])
-    assert sum(len(v) for v in mods.values()) == 717
+    # M307：`操控` 触摸层 +6（区域/手势/当按下/触摸点/震动/文本输入）⇒ 723
+    assert sum(len(v) for v in mods.values()) == 723
     docs = " ".join(s["module_docs"].get("宿主", []))
     assert "宿主.接入" in docs and "宿主.能力" in docs
     docs2 = " ".join(s["module_docs"].get("资源", []))

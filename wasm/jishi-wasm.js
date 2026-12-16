@@ -113,6 +113,19 @@
     this._平台 = opts.platform || null;
     //: 四个类里哪几个走 JS 宿主对象（`宿主.接入` 里写 `真` / `"宿主"` 才打开）。
     this._启用 = { 图形: false, 声音: false, 存档: false, 资源: false };
+
+    // ---- M307：触摸 / 屏幕文本输入 ----
+    //: 待 Rust 拉取的触摸事件队列：`{类, 编号, x, y, 时}`（x/y 已换算成设计坐标）
+    this._触事件 = [];
+    //: 最近一次给的显式时间（假时钟）；用过显式时间之后 `现在` 就只看它 + 事件时间
+    this._触时钟 = 0;
+    this._假时钟 = false;
+    //: 每个触点最后一次的设计坐标（移动 / 抬起的坐标在画布外时拿它兜底）
+    this._触位 = {};
+    //: 屏幕文本输入请求：null = 没有；否则 `{结果: null | {完成, 取消, 文本}, …}`
+    this._文本 = null;
+    //: 鼠标左键按着时发的是「指针 0」的触摸事件（与手机触摸同一套抽象）
+    this._鼠标指下 = false;
   }
 
   /** 当前平台名（报错文案前缀用；没声明按「页面」）。 */
@@ -189,7 +202,147 @@
   /** 跑一段源码。返回**协议 JSON 解析后的对象**（另加 `durationMs`）。 */
   Jishi.prototype.run = function (source) {
     this._src = String(source == null ? "" : source);
+    // M307：每跑一段新程序 = 新状态（与 Rust 侧 `input::重置` 同一个时机）
+    this._触事件 = [];
+    this._触位 = {};
+    this._文本 = null;
     return this._call("jishi_run", source);
+  };
+
+  // -------------------------------------------------------------------------
+  // M307：触摸喂入（屏幕点 → 设计坐标）与屏幕文本输入
+  // -------------------------------------------------------------------------
+
+  /** 屏幕点 → 设计坐标。宿主输入后端 `换算` 优先（小游戏 = 适配层的屏到逻辑），
+   *  其次画布的 CSS 框（`getBoundingClientRect`），再其次物理画布 ÷ 逻辑尺寸
+   *  （1344×622 设计 ← 2688×1244 物理），都没有就原样。返回 `null` = 落在画布外。 */
+  Jishi.prototype._换设计 = function (x, y) {
+    var 后 = this._hostBackends && this._hostBackends["输入"];
+    if (后 && typeof 后.换算 === "function") {
+      var r = 后.换算(x, y);
+      if (r === null || r === undefined || r === false) return null;
+      return { x: Number(r.x), y: Number(r.y) };
+    }
+    var cv = this._画布;
+    var 点 = null;
+    if (cv && typeof cv.getBoundingClientRect === "function") {
+      var rect = cv.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        点 = {
+          x: (x - rect.left) * this._宽 / rect.width,
+          y: (y - rect.top) * this._高 / rect.height
+        };
+      }
+    }
+    if (!点 && cv && cv.width > 0 && cv.height > 0 && this._宽 > 0 && this._高 > 0) {
+      点 = { x: x * this._宽 / cv.width, y: y * this._高 / cv.height };
+    }
+    if (!点) return { x: Number(x), y: Number(y) };
+    // 设计画布外的点按「画布外」处理（与宿主 `换算` 返回 null 同一个口径）
+    if (this._宽 > 0 && this._高 > 0
+        && (点.x < 0 || 点.y < 0 || 点.x > this._宽 || 点.y > this._高)) {
+      return null;
+    }
+    return 点;
+  };
+
+  Jishi.prototype._喂触摸 = function (类, 号, x, y, 时) {
+    var 时号 = Number(时);
+    if (时 !== undefined && 时 !== null && isFinite(时号)) {
+      this._假时钟 = true;
+      if (时号 > this._触时钟) this._触时钟 = 时号;
+    } else {
+      时号 = this._假时钟 ? this._触时钟 : Date.now();
+    }
+    var 编 = Number(号) || 0;
+    if (类 === "cancel" && 编 < 0) {
+      this._触事件.push({ 类: "cancel", 编号: -1, x: 0, y: 0, 时: 时号 });
+      this._触位 = {};
+      return true;
+    }
+    var 点 = this._换设计(Number(x), Number(y));
+    if (!点) {
+      if (类 === "start") return false;
+      点 = this._触位[编] || { x: 0, y: 0 };
+    }
+    if (类 === "start" || 类 === "move") this._触位[编] = { x: 点.x, y: 点.y };
+    if (类 === "end" || 类 === "cancel") delete this._触位[编];
+    this._触事件.push({ 类: 类, 编号: 编, x: 点.x, y: 点.y, 时: 时号 });
+    return true;
+  };
+
+  /** 喂一个触摸事件：`号` 是触点编号（多指不串），x/y 是屏幕点，`时`（毫秒）给了就走假时钟。 */
+  Jishi.prototype.触摸 = function (类, 号, x, y, 时) {
+    var 表 = { start: "start", move: "move", end: "end", cancel: "cancel",
+               开始: "start", 移动: "move", 结束: "end", 取消: "cancel" };
+    var c = 表[String(类)] || String(类);
+    if (c === "cancel" && (号 === undefined || 号 === null)) return this.触摸取消(时);
+    return this._喂触摸(c, 号, x, y, 时);
+  };
+  Jishi.prototype.触摸开始 = function (号, x, y, 时) { return this._喂触摸("start", 号, x, y, 时); };
+  Jishi.prototype.触摸移动 = function (号, x, y, 时) { return this._喂触摸("move", 号, x, y, 时); };
+  Jishi.prototype.触摸结束 = function (号, x, y, 时) { return this._喂触摸("end", 号, x, y, 时); };
+  /** 取消所有触点（`号 = -1`：Rust 把每个按着的触点按「取消」结束）。 */
+  Jishi.prototype.触摸取消 = function (时) { return this._喂触摸("cancel", -1, 0, 0, 时); };
+
+  /** 外部（宿主键盘 / DOM 输入框）完成一次 `操控.文本输入`：文本，或 `null` = 取消。 */
+  Jishi.prototype.完成文本输入 = function (文本) {
+    if (!this._文本) return false;
+    this._文本.结果 = (文本 === null || 文本 === undefined)
+      ? { 完成: true, 取消: true, 文本: "" }
+      : { 完成: true, 取消: false, 文本: String(文本) };
+    return true;
+  };
+
+  Jishi.prototype._开文本输入 = function (配) {
+    配 = 配 || {};
+    this._文本 = { 结果: null };
+    var 自 = this;
+    // 1) 宿主注入的输入后端（小游戏 = tt.showKeyboard）
+    var 后 = this._hostBackends && this._hostBackends["输入"];
+    if (后 && typeof 后.文本输入 === "function") {
+      var 回;
+      try { 回 = 后.文本输入(配, this); } catch (_) { 回 = null; }
+      if (回 && typeof 回.then === "function") {
+        回.then(function (v) { 自.完成文本输入(v === undefined ? null : v); },
+               function () { 自.完成文本输入(null); });
+        return { 完成: false, 取消: false, 文本: "" };
+      }
+      if (typeof 回 === "string") 自.完成文本输入(回);
+      else if (回 === null) 自.完成文本输入(null);
+      return this._文本 && this._文本.结果
+        ? this._文本.结果 : { 完成: false, 取消: false, 文本: "" };
+    }
+    // 2) 页面：临时插一个输入框（Enter 确认 / Esc 取消）；Node 桩 `doc: null` ⇒ 直接取消
+    var doc = this._doc;
+    if (!doc || typeof doc.createElement !== "function" || !doc.body
+        || typeof doc.body.appendChild !== "function") {
+      自.完成文本输入(null);
+      return this._文本.结果;
+    }
+    var 框 = doc.createElement("input");
+    框.value = 配["默认"] == null ? "" : String(配["默认"]);
+    if (配["提示"]) 框.placeholder = String(配["提示"]);
+    if (Number(配["最多"]) > 0) 框.maxLength = Number(配["最多"]);
+    if (框.style) {
+      框.style.position = "fixed"; 框.style.left = "50%"; 框.style.top = "50%";
+      框.style.transform = "translate(-50%, -50%)"; 框.style.zIndex = "9999";
+      框.style.fontSize = "20px"; 框.style.padding = "10px 14px";
+    }
+    var 收 = function (文本) {
+      try { if (doc.body.removeChild) doc.body.removeChild(框); } catch (_) {}
+      自.完成文本输入(文本);
+    };
+    if (typeof 框.addEventListener === "function") {
+      框.addEventListener("keydown", function (e) {
+        var k = e && e.key;
+        if (k === "Enter") { if (e.preventDefault) e.preventDefault(); 收(框.value); }
+        else if (k === "Escape") { if (e.preventDefault) e.preventDefault(); 收(null); }
+      });
+    }
+    doc.body.appendChild(框);
+    if (typeof 框.focus === "function") 框.focus();
+    return { 完成: false, 取消: false, 文本: "" };
   };
 
   /**
@@ -659,6 +812,37 @@
         }
         throw new Error("没有资源后端：「资源.读字节」要 `宿主.接入({\"资源\": {\"读字节\": 函数…}})`"
           + " 或 JishiWasm.load 的 opts.host.资源.读字节");
+      }
+
+      // ---- M307：触摸事件队列 / 震动 / 屏幕文本输入 ----
+      case "操控事件": {
+        var 现在 = this._假时钟 ? this._触时钟 : Date.now();
+        var 出 = { 现在: 现在, 事件: this._触事件 };
+        this._触事件 = [];
+        return 出;
+      }
+      case "震动": {
+        var 毫 = Number(a[0]) || 0;
+        var 后入 = this._hostBackends && this._hostBackends["输入"];
+        if (后入 && typeof 后入.震动 === "function") {
+          try { return !!后入.震动(毫); } catch (_) { return false; }
+        }
+        var nav = root && root.navigator;
+        if (nav && typeof nav.vibrate === "function") {
+          try { return !!nav.vibrate(毫); } catch (_) { return false; }
+        }
+        return false;
+      }
+      case "文本输入": {
+        var 配 = JSON.parse(a[0] || "{}");
+        return this._开文本输入(配);
+      }
+      case "文本输入结果": {
+        if (!this._文本) return null;
+        if (!this._文本.结果) return { 完成: false, 取消: false, 文本: "" };
+        var 结 = this._文本.结果;
+        this._文本 = null;
+        return 结;
       }
 
       // ---- M186：帧循环的开与停（D110）----
@@ -1915,15 +2099,46 @@
     w.addEventListener("keyup", function (e) { 自._键[自._键名(e.key)] = false; });
     w.addEventListener("mousemove", function (e) {
       自._鼠标.x = e.clientX; 自._鼠标.y = e.clientY;
+      // M307：鼠标按住拖动 = 指针 0 的触摸移动（与手机触摸同一套抽象）
+      if (自._鼠标指下) 自.触摸移动(0, e.clientX, e.clientY);
     });
     w.addEventListener("mousedown", function (e) {
-      if (e.button === 0) 自._鼠标.左键 = true;
+      if (e.button === 0) {
+        自._鼠标.左键 = true;
+        if (!自._鼠标指下) {
+          自._鼠标指下 = true;
+          自.触摸开始(0, e.clientX, e.clientY);
+        }
+      }
       else if (e.button === 2) 自._鼠标.右键 = true;
     });
     w.addEventListener("mouseup", function (e) {
-      if (e.button === 0) 自._鼠标.左键 = false;
+      if (e.button === 0) {
+        自._鼠标.左键 = false;
+        if (自._鼠标指下) {
+          自._鼠标指下 = false;
+          自.触摸结束(0, e.clientX, e.clientY);
+        }
+      }
       else if (e.button === 2) 自._鼠标.右键 = false;
     });
+    // M307：页面里的触摸（平板 / 手机浏览器）也喂进同一套触摸层
+    var 触喂 = function (类) {
+      return function (e) {
+        var 列 = (e && (e.changedTouches || e.touches)) || [];
+        for (var i = 0; i < 列.length; i++) {
+          var t = 列[i];
+          var x = t.clientX !== undefined ? t.clientX : t.x;
+          var y = t.clientY !== undefined ? t.clientY : t.y;
+          var id = t.identifier !== undefined ? t.identifier : i;
+          自.触摸(类, id, x, y);
+        }
+      };
+    };
+    w.addEventListener("touchstart", 触喂("start"));
+    w.addEventListener("touchmove", 触喂("move"));
+    w.addEventListener("touchend", 触喂("end"));
+    w.addEventListener("touchcancel", 触喂("cancel"));
     w.addEventListener("contextmenu", function (e) {
       if (e.preventDefault) e.preventDefault();
     });
