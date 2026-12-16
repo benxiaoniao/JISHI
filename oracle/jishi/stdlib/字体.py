@@ -76,6 +76,11 @@ def _u32(b, p):
     return (_u8(b, p) << 24) | (_u8(b, p + 1) << 16) | (_u8(b, p + 2) << 8) | _u8(b, p + 3)
 
 
+def _i32(b, p):
+    v = _u32(b, p)
+    return v - 0x100000000 if v & 0x80000000 else v
+
+
 def _读index(b, off):
     """INDEX → `([(起点, 长度), …], 表末尾位置)`。"""
     count = _u16(b, off)
@@ -293,7 +298,9 @@ def _type2路径(cff: "_CFF表", 数据: bytes, gid: int):
         if v == 28:
             return _i16(b, i + 1), i + 3
         if v == 255:
-            return _i16(b, i + 1) / 65536.0, i + 3
+            # Type 2 的 255 是 **32 位** 16.16 定点（1+4 字节，不是 1+2）——
+            # 只读 2 字节会把后一半当算子读（思源宋体 41 个字报「不认识的算子 0」）。
+            return _i32(b, i + 1) / 65536.0, i + 5
         if 32 <= v <= 246:
             return v - 139, i + 1
         if 247 <= v <= 250:
