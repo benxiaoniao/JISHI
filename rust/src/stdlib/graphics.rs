@@ -363,6 +363,34 @@ fn 色们json(v: &Val, 名: &str) -> Result<String, JishiError> {
 /// ⚠️ 四项**缺一个就报错**：少写 `高` 而默认成 0 的话，裁剪区就成了空集 ——
 /// 画面上什么都不出来，而且不报错，最难查。
 fn 矩形json(v: &Val, 名: &str) -> Result<String, JishiError> {
+    // M308：矩形参数两种写法都收 —— 字典 `{"x","y","宽","高"}` 或 四元列表 `[x, y, 宽, 高]`
+    if let Val::List(items) = v {
+        let q = items.borrow().clone();
+        if q.len() != 4 {
+            return Err(err_with_hint(
+                "值错误",
+                format!("「{名}」的矩形列表要 4 个数 [x, y, 宽, 高]，现在是 {} 项", q.len()),
+                "也可以写成字典 {\"x\": 0, \"y\": 0, \"宽\": 100, \"高\": 50}".into(),
+            ));
+        }
+        let x = 数(&q[0], 名, "x")?;
+        let y = 数(&q[1], 名, "y")?;
+        let w = 数(&q[2], 名, "宽")?;
+        let h = 数(&q[3], 名, "高")?;
+        if w <= 0.0 || h <= 0.0 {
+            return Err(err(
+                "值错误",
+                format!("「{名}」的宽和高要大于 0，现在是 {w} × {h}"),
+            ));
+        }
+        return Ok(format!(
+            "[{},{},{},{}]",
+            标量json(&Val::Float(x))?,
+            标量json(&Val::Float(y))?,
+            标量json(&Val::Float(w))?,
+            标量json(&Val::Float(h))?
+        ));
+    }
     let (mut x, mut y, mut w, mut h) = (None, None, None, None);
     for (k, val) in 字典(v, 名, "矩形")? {
         match k.as_str() {
@@ -399,6 +427,84 @@ fn 矩形json(v: &Val, 名: &str) -> Result<String, JishiError> {
         标量json(&Val::Float(w))?,
         标量json(&Val::Float(h))?
     ))
+}
+
+/// 贴图选项（M308）：只有 透明度 / 翻转 / 旋转（缩放靠目标框大小表达）。
+fn 贴图选项json(v: Option<&Val>) -> Result<String, JishiError> {
+    let Some(v) = v else { return Ok("{}".to_string()) };
+    if matches!(v, Val::None_) {
+        return Ok("{}".to_string());
+    }
+    let mut 段: Vec<String> = Vec::new();
+    for (k, val) in 字典(v, "贴图", "选项")? {
+        match k.as_str() {
+            "旋转" | "翻转" | "透明度" => {
+                段.push(format!("\"{}\":{}", esc(&k), 标量json(&val)?));
+            }
+            other => {
+                return Err(err_with_hint(
+                    "值错误",
+                    format!("「贴图」的选项里没有「{other}」"),
+                    "能用的是：旋转（度）/ 翻转（「横」或「纵」）/ 透明度（大小靠目标框）".into(),
+                ))
+            }
+        }
+    }
+    Ok(format!("{{{}}}", 段.join(",")))
+}
+
+/// 可空矩形（`贴图` 的源框）：`空` → `null`；否则按 [`矩形json`] 校验。
+fn 可空矩形json(v: &Val, 名: &str) -> Result<String, JishiError> {
+    if matches!(v, Val::None_) {
+        return Ok("null".to_string());
+    }
+    矩形json(v, 名)
+}
+
+/// 点→`(x, y)`（`镜头跟随` 的目标：字典 `{x, y}` 或列表 `[x, y]`）。
+fn 点xyjson(v: &Val, 名: &str, 参: &str) -> Result<(f64, f64), JishiError> {
+    match v {
+        Val::List(items) => {
+            let q = items.borrow().clone();
+            if q.len() != 2 {
+                return Err(err(
+                    "值错误",
+                    format!("「{名}」的「{参}」要 2 个数 [x, y]，现在是 {} 项", q.len()),
+                ));
+            }
+            Ok((数(&q[0], 名, "x")?, 数(&q[1], 名, "y")?))
+        }
+        Val::Dict(_) => {
+            let (mut x, mut y) = (None, None);
+            for (k, val) in 字典(v, 名, 参)? {
+                match k.as_str() {
+                    "x" => x = Some(数(&val, 名, "x")?),
+                    "y" => y = Some(数(&val, 名, "y")?),
+                    other => {
+                        return Err(err_with_hint(
+                            "值错误",
+                            format!("「{名}」的「{参}」里没有「{other}」这一项"),
+                            "要写 {\"x\": 0, \"y\": 0} 或 [x, y]".into(),
+                        ))
+                    }
+                }
+            }
+            match (x, y) {
+                (Some(a), Some(b)) => Ok((a, b)),
+                _ => Err(err(
+                    "值错误",
+                    format!("「{名}」的「{参}」要有 x 和 y"),
+                )),
+            }
+        }
+        other => Err(err(
+            "类型错误",
+            format!(
+                "「{名}」的「{参}」要字典（{{\"x\", \"y\"}}）或 [x, y]，给的是{}",
+                crate::type_label(other)
+            ),
+        )),
+    }
 }
 
 /// 点列表 → JSON：`[[x,y], …]`（`多边形` 用）。
@@ -533,6 +639,9 @@ pub(crate) fn module() -> HashMap<String, Val> {
             let mut 宽 = String::from("null");
             let mut 高 = String::from("null");
             let mut 背景 = String::from("null");
+            let mut 适配 = String::from("\"原始\"");
+            let mut 边 = String::from("null");
+            let mut 像素比 = String::from("null");
             if let Some(o) = args.first() {
                 if !matches!(o, Val::None_) {
                     let d = 字典(o, "准备", "选项")?;
@@ -541,11 +650,40 @@ pub(crate) fn module() -> HashMap<String, Val> {
                             "宽" => 宽 = 标量json(v)?,
                             "高" => 高 = 标量json(v)?,
                             "背景" => 背景 = 标量json(v)?,
+                            "适配" => {
+                                let t = 文本(v, "准备", "适配")?;
+                                if !["原始", "拉伸", "适配宽", "适配高", "裁切"]
+                                    .contains(&t.as_str())
+                                {
+                                    return Err(err_with_hint(
+                                        "值错误",
+                                        format!(
+                                            "「准备」的「适配」认不出「{t}」，只有：原始 / 拉伸 / 适配宽 / 适配高 / 裁切"
+                                        ),
+                                        "原始 = 旧行为；其余四种按宿主画布的 CSS 尺寸（clientWidth × clientHeight）铺放".into(),
+                                    ));
+                                }
+                                适配 = format!("\"{}\"", t);
+                            }
+                            "边" => {
+                                let t = 文本(v, "准备", "边")?;
+                                边 = format!("\"{}\"", super::browser::esc(&t));
+                            }
+                            "像素比" => {
+                                let n = 数(v, "准备", "像素比")?;
+                                if !(n > 0.0) {
+                                    return Err(err(
+                                        "值错误",
+                                        format!("「准备」的「像素比」要大于 0，现在是 {n}"),
+                                    ));
+                                }
+                                像素比 = 标量json(v)?;
+                            }
                             other => {
                                 return Err(err_with_hint(
                                     "值错误",
                                     format!("「准备」的选项里没有「{other}」"),
-                                    "能用的是：宽 / 高 / 背景".into(),
+                                    "能用的是：宽 / 高 / 背景 / 适配 / 边 / 像素比".into(),
                                 ))
                             }
                         }
@@ -564,7 +702,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
             // shim 回 `{宽, 高}`（逻辑像素，与它实际建出来的位图对应）
             let r = host_call(
                 "准备",
-                &[Val::Str(format!("[{宽},{高},{背景}]").into())],
+                &[Val::Str(format!("[{宽},{高},{背景},{适配},{边},{像素比}]").into())],
             )?;
             let d = 字典(&r, "准备", "结果")?;
             let w = 取数(&d, "宽", "准备")?;
@@ -572,6 +710,324 @@ pub(crate) fn module() -> HashMap<String, Val> {
             frame::记画布(w, h);
             Ok(r)
         },
+        // ---- M308：显示适配（视图 / 镜头 / 层次 / 锚点 / 贴图 / 裁剪 / 帧率）----
+
+        // 视图() → {缩放, 缩放y, 左, 上, 宽, 高}（宽/高 = 设计尺寸）
+        "视图" => |a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("视图", a, 0)?;
+            要画布()?;
+            调("视图", &[])
+        },
+        // 设镜头({x, y, 宽, 高, 缩放, 左, 上})
+        "设镜头" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("设镜头", args, 1)?;
+            要画布()?;
+            let 项们 = 字典(&args[0], "设镜头", "选项")?;
+            let (mut x, mut y, mut w, mut h) = (0.0f64, 0.0f64, None::<f64>, None::<f64>);
+            let (mut 缩, mut 左, mut 上) = (1.0f64, 0.0f64, 0.0f64);
+            for (k, v) in &项们 {
+                match k.as_str() {
+                    "x" => x = 数(v, "设镜头", "x")?,
+                    "y" => y = 数(v, "设镜头", "y")?,
+                    "宽" => w = Some(数(v, "设镜头", "宽")?),
+                    "高" => h = Some(数(v, "设镜头", "高")?),
+                    "缩放" => 缩 = 数(v, "设镜头", "缩放")?,
+                    "左" => 左 = 数(v, "设镜头", "左")?,
+                    "上" => 上 = 数(v, "设镜头", "上")?,
+                    other => {
+                        return Err(err_with_hint(
+                            "值错误",
+                            format!("「设镜头」的选项里没有「{other}」这一项"),
+                            "能用的是：x / y / 宽 / 高 / 缩放 / 左 / 上".into(),
+                        ))
+                    }
+                }
+            }
+            if !(缩 > 0.0) {
+                return Err(err("值错误", format!("「设镜头」的「缩放」要大于 0，现在是 {缩}")));
+            }
+            let (设宽, 设高) = 画布尺寸()?;
+            let w = match w {
+                Some(v) => v,
+                None => 设宽 / 缩,
+            };
+            let h = match h {
+                Some(v) => v,
+                None => 设高 / 缩,
+            };
+            if !(w > 0.0) || !(h > 0.0) {
+                return Err(err(
+                    "值错误",
+                    format!("「设镜头」的宽和高要大于 0，现在是 {w} × {h}"),
+                ));
+            }
+            调(
+                "设镜头",
+                &[Val::Str(
+                    format!(
+                        "{{\"x\":{},\"y\":{},\"宽\":{},\"高\":{},\"缩放\":{},\"左\":{},\"上\":{}}}",
+                        标量json(&Val::Float(x))?,
+                        标量json(&Val::Float(y))?,
+                        标量json(&Val::Float(w))?,
+                        标量json(&Val::Float(h))?,
+                        标量json(&Val::Float(缩))?,
+                        标量json(&Val::Float(左))?,
+                        标量json(&Val::Float(上))?
+                    )
+                    .into(),
+                )],
+            )
+        },
+        // 镜头() → {x, y, 宽, 高, 缩放, 左, 上}（没设过给恒等默认）
+        "镜头" => |a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("镜头", a, 0)?;
+            要画布()?;
+            let r = 调("镜头", &[])?;
+            if let Val::Dict(_) = &r {
+                return Ok(r);
+            }
+            let (设宽, 设高) = 画布尺寸()?;
+            Ok(crate::dict_new(vec![
+                (Val::Str("x".into()), Val::Float(0.0)),
+                (Val::Str("y".into()), Val::Float(0.0)),
+                (Val::Str("宽".into()), Val::Float(设宽)),
+                (Val::Str("高".into()), Val::Float(设高)),
+                (Val::Str("缩放".into()), Val::Float(1.0)),
+                (Val::Str("左".into()), Val::Float(0.0)),
+                (Val::Str("上".into()), Val::Float(0.0)),
+            ]))
+        },
+        // 镜头跟随(目标, 选项=空) —— 目标 {x,y} 或 [x,y]；选项 {"夹在":[minx,miny,maxx,maxy]}
+        "镜头跟随" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("镜头跟随", args, 1, 2)?;
+            要画布()?;
+            let (tx, ty) = 点xyjson(&args[0], "镜头跟随", "目标")?;
+            let mut 夹: Option<(f64, f64, f64, f64)> = None;
+            if let Some(o) = args.get(1) {
+                if !matches!(o, Val::None_) {
+                    for (k, v) in 字典(o, "镜头跟随", "选项")? {
+                        match k.as_str() {
+                            "夹在" => {
+                                let Val::List(items) = &v else {
+                                    return Err(err(
+                                        "类型错误",
+                                        format!(
+                                            "「镜头跟随」的「夹在」要 4 个数的列表 [最小x, 最小y, 最大x, 最大y]，给的是{}",
+                                            crate::type_label(&v)
+                                        ),
+                                    ));
+                                };
+                                let q = items.borrow().clone();
+                                if q.len() != 4 {
+                                    return Err(err(
+                                        "值错误",
+                                        format!(
+                                            "「镜头跟随」的「夹在」要 4 个数 [最小x, 最小y, 最大x, 最大y]，现在是 {} 项",
+                                            q.len()
+                                        ),
+                                    ));
+                                }
+                                let a = 数(&q[0], "镜头跟随", "夹在")?;
+                                let b = 数(&q[1], "镜头跟随", "夹在")?;
+                                let c = 数(&q[2], "镜头跟随", "夹在")?;
+                                let d = 数(&q[3], "镜头跟随", "夹在")?;
+                                if a > c || b > d {
+                                    return Err(err(
+                                        "值错误",
+                                        "「镜头跟随」的「夹在」要 [最小x, 最小y, 最大x, 最大y]，最小不能大于最大",
+                                    ));
+                                }
+                                夹 = Some((a, b, c, d));
+                            }
+                            other => {
+                                return Err(err_with_hint(
+                                    "值错误",
+                                    format!("「镜头跟随」的选项里没有「{other}」这一项"),
+                                    "能用的是：夹在".into(),
+                                ))
+                            }
+                        }
+                    }
+                }
+            }
+            let 夹json = match 夹 {
+                Some((a, b, c, d)) => format!(
+                    "[{},{},{},{}]",
+                    标量json(&Val::Float(a))?,
+                    标量json(&Val::Float(b))?,
+                    标量json(&Val::Float(c))?,
+                    标量json(&Val::Float(d))?
+                ),
+                None => "null".to_string(),
+            };
+            let payload = format!(
+                "{{\"目标\":[{},{}],\"夹在\":{}}}",
+                标量json(&Val::Float(tx))?,
+                标量json(&Val::Float(ty))?,
+                夹json
+            );
+            调("镜头跟随", &[Val::Str(payload.into())])
+        },
+        // 层次("屏幕" | "世界")
+        "层次" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("层次", args, 1)?;
+            let 层 = 文本(&args[0], "层次", "层")?;
+            if 层 != "屏幕" && 层 != "世界" {
+                return Err(err_with_hint(
+                    "值错误",
+                    format!("「层次」的层只有「屏幕」或「世界」，给的是「{层}」"),
+                    "世界 = 吃镜头 / 设相机；屏幕 = 1:1 的界面坐标（顶栏 / 日志 / 面板）".into(),
+                ));
+            }
+            要画布()?;
+            调("层次", &[Val::Str(层.into())])
+        },
+        // 世界到屏幕(x, y) / 屏幕到世界(x, y)
+        "世界到屏幕" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("世界到屏幕", args, 2)?;
+            要画布()?;
+            调(
+                "世界到屏幕",
+                &[
+                    Val::Float(数(&args[0], "世界到屏幕", "x")?),
+                    Val::Float(数(&args[1], "世界到屏幕", "y")?),
+                ],
+            )
+        },
+        "屏幕到世界" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("屏幕到世界", args, 2)?;
+            要画布()?;
+            调(
+                "屏幕到世界",
+                &[
+                    Val::Float(数(&args[0], "屏幕到世界", "x")?),
+                    Val::Float(数(&args[1], "屏幕到世界", "y")?),
+                ],
+            )
+        },
+        // 贴图(句柄, 源框, 目标框, 选项=空) —— 图或离屏画布都收；源框 空 = 整张
+        "贴图" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("贴图", args, 3, 4)?;
+            要画布()?;
+            let 句 = 数(&args[0], "贴图", "句柄")?;
+            let 源框 = 可空矩形json(&args[1], "贴图")?;
+            let 目标 = 矩形json(&args[2], "贴图")?;
+            let 选 = 贴图选项json(args.get(3))?;
+            调(
+                "贴图",
+                &[
+                    Val::Float(句),
+                    Val::Str(源框.into()),
+                    Val::Str(目标.into()),
+                    Val::Str(选.into()),
+                ],
+            )
+        },
+        // 裁剪(矩形) —— 与 设裁剪 同一条（字典或 [x,y,w,h] 都收）
+        "裁剪" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("裁剪", args, 1)?;
+            let 矩 = 矩形json(&args[0], "裁剪")?;
+            调("设裁剪", &[Val::Str(矩.into())])
+        },
+        // 居中(宽) → 设计宽内居中这个宽度的 x；右缘(距) → 距右边缘 距 的 x
+        "居中" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("居中", args, 1)?;
+            要画布()?;
+            let 宽 = 数(&args[0], "居中", "宽")?;
+            if 宽 < 0.0 {
+                return Err(err("值错误", format!("「居中」的宽不能是负数，现在是 {宽}")));
+            }
+            let (设宽, _) = 画布尺寸()?;
+            Ok(Val::Float((设宽 - 宽) / 2.0))
+        },
+        "右缘" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("右缘", args, 1)?;
+            要画布()?;
+            let 距 = 数(&args[0], "右缘", "距")?;
+            if 距 < 0.0 {
+                return Err(err("值错误", format!("「右缘」的距不能是负数，现在是 {距}")));
+            }
+            let (设宽, _) = 画布尺寸()?;
+            Ok(Val::Float(设宽 - 距))
+        },
+        // 分栏(列数, 间隔=0, 边距=0) → {列数, 列宽, 列们: [{x, 宽}, …]}
+        "分栏" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("分栏", args, 1, 3)?;
+            要画布()?;
+            let 列数 = match &args[0] {
+                Val::Int(i) => i.get(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!("「分栏」的列数要整数，给的是{}", crate::type_label(other)),
+                    ))
+                }
+            };
+            if 列数 < 1 {
+                return Err(err("值错误", format!("「分栏」的列数要大于 0，现在是 {列数}")));
+            }
+            let 间隔 = match args.get(1) {
+                None | Some(Val::None_) => 0.0,
+                Some(v) => 数(v, "分栏", "间隔")?,
+            };
+            let 边距 = match args.get(2) {
+                None | Some(Val::None_) => 0.0,
+                Some(v) => 数(v, "分栏", "边距")?,
+            };
+            if 间隔 < 0.0 || 边距 < 0.0 {
+                return Err(err("值错误", "「分栏」的间隔和边距不能是负数"));
+            }
+            let (设宽, _) = 画布尺寸()?;
+            let 列数f = 列数 as f64;
+            let 可用 = 设宽 - 2.0 * 边距 - 间隔 * (列数f - 1.0);
+            let 列宽 = 可用 / 列数f;
+            if !(列宽 > 0.0) {
+                return Err(err(
+                    "值错误",
+                    format!("「分栏」的列宽算出来要大于 0（现在 {列宽}）—— 列太多、间隔或边距太大"),
+                ));
+            }
+            let mut 列们: Vec<Val> = Vec::with_capacity(列数 as usize);
+            for i in 0..列数 {
+                let x = 边距 + (i as f64) * (列宽 + 间隔);
+                列们.push(crate::dict_new(vec![
+                    (Val::Str("x".into()), Val::Float(x)),
+                    (Val::Str("宽".into()), Val::Float(列宽)),
+                ]));
+            }
+            Ok(crate::dict_new(vec![
+                (Val::Str("列数".into()), Val::Int(crate::jint::JInt::new(列数))),
+                (Val::Str("列宽".into()), Val::Float(列宽)),
+                (Val::Str("列们".into()), crate::list_new(列们)),
+            ]))
+        },
+        // 设帧率(帧率) —— 调宿主（wasm/小游戏）；宿主没有这个能力给假
+        "设帧率" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("设帧率", args, 1)?;
+            要画布()?;
+            let 帧率 = match &args[0] {
+                Val::Int(i) => i.get(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!("「设帧率」的帧率要整数，给的是{}", crate::type_label(other)),
+                    ))
+                }
+            };
+            if 帧率 < 1 {
+                return Err(err("值错误", format!("「设帧率」的帧率要大于 0，现在是 {帧率}")));
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                调("设帧率", &[Val::Int(crate::jint::JInt::new(帧率))])
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = 帧率;
+                Ok(Val::Bool(false))
+            }
+        },
+
         "宽度" => |_a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             要画布()?;
             let (w, _) = 画布尺寸()?;

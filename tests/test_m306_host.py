@@ -699,8 +699,8 @@ def test_文档与模块清单齐全():
     assert mods["资源"] == ["读文本", "读字节"], mods["资源"]
     assert "当" in mods["系统"], mods["系统"]
     assert len(s["stdlib"]) == 63, len(s["stdlib"])
-    # M307：`操控` 触摸层 +6（区域/手势/当按下/触摸点/震动/文本输入）⇒ 723
-    assert sum(len(v) for v in mods.values()) == 723
+    # M307：`操控` 触摸层 +6 ⇒ 723；M308：`图形` 显示适配 +13（视图/设镜头/镜头/镜头跟随/层次/世界到屏幕/屏幕到世界/贴图/裁剪/居中/右缘/分栏/设帧率）⇒ 736
+    assert sum(len(v) for v in mods.values()) == 736
     docs = " ".join(s["module_docs"].get("宿主", []))
     assert "宿主.接入" in docs and "宿主.能力" in docs
     docs2 = " ".join(s["module_docs"].get("资源", []))

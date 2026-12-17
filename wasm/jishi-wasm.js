@@ -64,8 +64,21 @@
     //: 画布的逻辑尺寸（与 `图形.宽度/高度` 一致）。
     this._宽 = 0;
     this._高 = 0;
-    //: 相机偏移（`设相机`）。所有绘制都 `translate(-x, -y)`。
+    //: 相机偏移（`设相机`）。世界层绘制都 `translate(-x, -y)`。
     this._相机 = { x: 0, y: 0 };
+    // ---- M308：显示适配 / 镜头 / 层次 ----
+    //: 设计→画布逻辑的视图：{缩放, 缩放y, 左, 上}（`图形.视图()` 另带设计宽高）。
+    this._视图 = { 缩放: 1, 缩放y: 1, 左: 0, 上: 0 };
+    //: 适配模式（原始 / 拉伸 / 适配宽 / 适配高 / 裁切）
+    this._适配 = "原始";
+    //: 黑边颜色（`准备({边})`）
+    this._边色 = "#000000";
+    //: 主画布在屏幕上的 CSS 逻辑尺寸（适配模式用）
+    this._主逻辑 = { 宽: 0, 高: 0 };
+    //: 镜头（`设镜头`）：{x, y, 宽, 高, 缩放, 左, 上}；null = 没设过（恒等）
+    this._镜头 = null;
+    //: 当前绘制层次（"世界" 吃镜头 / 设相机；"屏幕" 1:1）
+    this._层次 = "世界";
     //: 图像句柄表：`句柄 → { img, 就绪 }`。`读图` 是异步的，没加载完就跳过这次绘制。
     this._图 = {};
     this._图序 = 1;
@@ -206,6 +219,10 @@
     this._触事件 = [];
     this._触位 = {};
     this._文本 = null;
+    this._镜头 = null;
+    this._层次 = "世界";
+    this._视图 = { 缩放: 1, 缩放y: 1, 左: 0, 上: 0 };
+    this._适配 = "原始";
     return this._call("jishi_run", source);
   };
 
@@ -224,26 +241,38 @@
       return { x: Number(r.x), y: Number(r.y) };
     }
     var cv = this._画布;
-    var 点 = null;
-    if (cv && typeof cv.getBoundingClientRect === "function") {
+    var v = this._视图 || { 缩放: 1, 缩放y: 1, 左: 0, 上: 0 };
+    var 逻辑x = null, 逻辑y = null;
+    if (cv && typeof cv.getBoundingClientRect === "function" && this._主逻辑.宽 > 0) {
       var rect = cv.getBoundingClientRect();
       if (rect && rect.width > 0 && rect.height > 0) {
-        点 = {
-          x: (x - rect.left) * this._宽 / rect.width,
-          y: (y - rect.top) * this._高 / rect.height
-        };
+        逻辑x = (x - rect.left) * this._主逻辑.宽 / rect.width;
+        逻辑y = (y - rect.top) * this._主逻辑.高 / rect.height;
       }
     }
-    if (!点 && cv && cv.width > 0 && cv.height > 0 && this._宽 > 0 && this._高 > 0) {
-      点 = { x: x * this._宽 / cv.width, y: y * this._高 / cv.height };
+    if (逻辑x === null && cv && cv.width > 0 && this._dpr > 0) {
+      // 物理画布坐标（M307 判据的喂法）
+      逻辑x = x / this._dpr;
+      逻辑y = y / this._dpr;
     }
-    if (!点) return { x: Number(x), y: Number(y) };
+    var 点 = 逻辑x === null
+      ? { x: Number(x), y: Number(y) }
+      : { x: (逻辑x - v.左) / v.缩放, y: (逻辑y - v.上) / v.缩放y };
     // 设计画布外的点按「画布外」处理（与宿主 `换算` 返回 null 同一个口径）
     if (this._宽 > 0 && this._高 > 0
         && (点.x < 0 || 点.y < 0 || 点.x > this._宽 || 点.y > this._高)) {
       return null;
     }
     return 点;
+  };
+
+  /** M308：视图快照（适配层换算 / 判据用）—— 与 `图形.视图()` 同形。 */
+  Jishi.prototype.视图 = function () {
+    return {
+      缩放: this._视图.缩放, 缩放y: this._视图.缩放y,
+      左: this._视图.左, 上: this._视图.上,
+      宽: this._宽, 高: this._高
+    };
   };
 
   Jishi.prototype._喂触摸 = function (类, 号, x, y, 时) {
@@ -814,6 +843,64 @@
           + " 或 JishiWasm.load 的 opts.host.资源.读字节");
       }
 
+      // ---- M308：显示适配 / 镜头 / 层次 / 贴图 / 帧率 ----
+      case "视图":
+        return this.视图();
+      case "设镜头": {
+        var 镜 = JSON.parse(a[0] || "{}");
+        this._镜头 = {
+          x: Number(镜.x) || 0, y: Number(镜.y) || 0,
+          宽: Number(镜.宽) || this._宽, 高: Number(镜.高) || this._高,
+          缩放: Number(镜.缩放) || 1,
+          左: Number(镜.左) || 0, 上: Number(镜.上) || 0
+        };
+        return true;
+      }
+      case "镜头":
+        return this._镜头 ? {
+          x: this._镜头.x, y: this._镜头.y, 宽: this._镜头.宽, 高: this._镜头.高,
+          缩放: this._镜头.缩放, 左: this._镜头.左, 上: this._镜头.上
+        } : null;
+      case "镜头跟随": {
+        var 参 = JSON.parse(a[0] || "{}");
+        var 镜 = this._镜头 || { x: 0, y: 0, 宽: this._宽, 高: this._高, 缩放: 1, 左: 0, 上: 0 };
+        var tx = Number(参["目标"][0]) || 0, ty = Number(参["目标"][1]) || 0;
+        var nx = tx - 镜.宽 / 2, ny = ty - 镜.高 / 2;
+        var 夹 = 参["夹在"];
+        if (夹) {
+          var cl = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
+          nx = cl(nx, Number(夹[0]), Number(夹[2]));
+          ny = cl(ny, Number(夹[1]), Number(夹[3]));
+        }
+        this._镜头 = {
+          x: nx, y: ny, 宽: 镜.宽, 高: 镜.高, 缩放: 镜.缩放, 左: 镜.左, 上: 镜.上
+        };
+        return true;
+      }
+      case "层次":
+        this._层次 = String(a[0]) === "屏幕" ? "屏幕" : "世界";
+        return true;
+      case "世界到屏幕": {
+        var p = this._世界点(Number(a[0]) || 0, Number(a[1]) || 0);
+        return { x: p.x, y: p.y };
+      }
+      case "屏幕到世界": {
+        var q = this._屏幕点(Number(a[0]) || 0, Number(a[1]) || 0);
+        return { x: q.x, y: q.y };
+      }
+      case "贴图": return this._g贴图(a);
+      case "设帧率": {
+        var 帧 = Number(a[0]) || 0;
+        var 后图 = this._hostBackends && this._hostBackends["图形"];
+        if (后图 && typeof 后图.设帧率 === "function") {
+          try { return !!后图.设帧率(帧); } catch (_) { return false; }
+        }
+        if (root && typeof root.setPreferredFramesPerSecond === "function") {
+          try { root.setPreferredFramesPerSecond(帧); return true; } catch (_) { return false; }
+        }
+        return false;
+      }
+
       // ---- M307：触摸事件队列 / 震动 / 屏幕文本输入 ----
       case "操控事件": {
         var 现在 = this._假时钟 ? this._触时钟 : Date.now();
@@ -997,7 +1084,42 @@
     return this._目标 ? 1 : this._dpr;
   };
 
-  /** 绘制统一入口：带相机偏移 + `save/restore`（样式不泄漏到下一条图元）。
+  /** M308：把「世界层」的相机 / 镜头变换叠到当前上下文上（屏幕层什么都不做）。
+   *  顺序与约定：先镜头（`(p - 镜头.x) * 缩放 + 镜头.左`），再吃旧 `设相机` 平移。 */
+  Jishi.prototype._加世界变换 = function (ctx) {
+    if (this._层次 !== "世界") return;
+    var c = this._镜头;
+    if (c) {
+      ctx.translate(c.左, c.上);
+      ctx.scale(c.缩放, c.缩放);
+      ctx.translate(-c.x, -c.y);
+    }
+    if (this._相机.x || this._相机.y) ctx.translate(-this._相机.x, -this._相机.y);
+  };
+
+  /** 世界坐标 → 屏幕（设计）坐标（与 `_加世界变换` 同一公式）。 */
+  Jishi.prototype._世界点 = function (x, y) {
+    var c = this._镜头;
+    if (c) {
+      x = (x - c.x) * c.缩放 + c.左;
+      y = (y - c.y) * c.缩放 + c.上;
+    }
+    return { x: x - this._相机.x, y: y - this._相机.y };
+  };
+
+  /** 屏幕（设计）坐标 → 世界坐标（`_世界点` 的逆）。 */
+  Jishi.prototype._屏幕点 = function (x, y) {
+    x = x + this._相机.x;
+    y = y + this._相机.y;
+    var c = this._镜头;
+    if (c) {
+      x = (x - c.左) / c.缩放 + c.x;
+      y = (y - c.上) / c.缩放 + c.y;
+    }
+    return { x: x, y: y };
+  };
+
+  /** 绘制统一入口：带世界变换（镜头 / 设相机）+ `save/restore`（样式不泄漏到下一条图元）。
    *
    * M196：`设混合` / `设透明度` 是**持久状态**，在这里每条图元重新应用一遍 ——
    * `restore` 会把它们弹回去，不重设的话「设了只管一条」。
@@ -1005,7 +1127,7 @@
   Jishi.prototype._画 = function (f) {
     var ctx = this._needCtx();
     ctx.save();
-    ctx.translate(-this._相机.x, -this._相机.y);
+    this._加世界变换(ctx);
     if (this._混合) ctx.globalCompositeOperation = this._混合;
     if (this._透明 != null) ctx.globalAlpha = this._透明;
     // M207：虚线是**持久状态**，和 混合/透明度 一样每条图元重设一次
@@ -1047,7 +1169,6 @@
 
   Jishi.prototype._g准备 = function (a) {
     var 参 = JSON.parse(a[0]);
-    var dpr = Number(root.devicePixelRatio) || 1;
     var 后 = this._宿主后端("图形");
     var cv = null;
     if (后 && typeof 后.取画布 === "function") {
@@ -1065,23 +1186,87 @@
       }
       if (!cv) throw new Error('页面上没有 <canvas id="画布">，也没法自己插一块');
     }
-    var 宽 = 参[0] == null ? (cv.clientWidth || cv.width || root.innerWidth || 800) : Number(参[0]);
-    var 高 = 参[1] == null ? (cv.clientHeight || cv.height || root.innerHeight || 600) : Number(参[1]);
-    // 位图放大、CSS 尺寸不变 ⇒ 看着清楚，坐标仍是逻辑像素
-    cv.width = Math.max(1, Math.round(宽 * dpr));
-    cv.height = Math.max(1, Math.round(高 * dpr));
-    if (cv.style) { cv.style.width = 宽 + "px"; cv.style.height = 高 + "px"; }
+    // M308：适配模式 / 边色 / 像素比上限（[宽, 高, 背景, 适配, 边, 像素比]）
+    var 适配 = 参[3] == null ? "原始" : String(参[3]);
+    var 边 = 参[4] == null ? "#000" : String(参[4]);
+    var 上限 = 参[5] == null ? 0 : Number(参[5]);
+    var dpr = Number(root.devicePixelRatio) || 1;
+    if (上限 > 0 && dpr > 上限) dpr = 上限;
+    var 设计宽, 设计高, 逻辑宽, 逻辑高, 视图;
+    if (适配 === "原始") {
+      // 旧行为：画布逻辑尺寸就是设计尺寸，1:1 不缩放
+      设计宽 = 参[0] == null ? (cv.clientWidth || cv.width || root.innerWidth || 800) : Number(参[0]);
+      设计高 = 参[1] == null ? (cv.clientHeight || cv.height || root.innerHeight || 600) : Number(参[1]);
+      逻辑宽 = 设计宽; 逻辑高 = 设计高;
+      cv.width = Math.max(1, Math.round(设计宽 * dpr));
+      cv.height = Math.max(1, Math.round(设计高 * dpr));
+      if (cv.style) { cv.style.width = 设计宽 + "px"; cv.style.height = 设计高 + "px"; }
+      视图 = { 缩放: 1, 缩放y: 1, 左: 0, 上: 0 };
+    } else {
+      // 适配模式：画布的 CSS 尺寸 = 屏幕逻辑尺寸（clientWidth × clientHeight）
+      逻辑宽 = Number(cv.clientWidth);
+      逻辑高 = Number(cv.clientHeight);
+      if (!(逻辑宽 > 0 && 逻辑高 > 0)) {
+        // 宿主画布没有 DOM 的 clientWidth（小游戏 Canvas）：问 opts.host.图形.屏幕尺寸()
+        var 后图 = this._hostBackends && this._hostBackends["图形"];
+        if (后图 && typeof 后图.屏幕尺寸 === "function") {
+          var 屏尺 = 后图.屏幕尺寸() || {};
+          逻辑宽 = Number(屏尺.宽) || 0;
+          逻辑高 = Number(屏尺.高) || 0;
+        }
+      }
+      if (!(逻辑宽 > 0 && 逻辑高 > 0)) {
+        throw new Error("适配模式「" + 适配 + "」要画布有 CSS 尺寸（clientWidth / clientHeight）"
+          + " —— 宿主画布是离屏的就把屏幕逻辑尺寸补到这两个属性上，"
+          + "或给 opts.host.图形.屏幕尺寸()");
+      }
+      设计宽 = 参[0] == null ? 逻辑宽 : Number(参[0]);
+      设计高 = 参[1] == null ? 逻辑高 : Number(参[1]);
+      cv.width = Math.max(1, Math.round(逻辑宽 * dpr));
+      cv.height = Math.max(1, Math.round(逻辑高 * dpr));
+      if (cv.style) { cv.style.width = 逻辑宽 + "px"; cv.style.height = 逻辑高 + "px"; }
+      var sx = 1, sy = 1, lx = 0, ty = 0;
+      if (适配 === "拉伸") {
+        sx = 逻辑宽 / 设计宽; sy = 逻辑高 / 设计高;
+      } else if (适配 === "适配宽") {
+        sx = sy = 逻辑宽 / 设计宽;
+        ty = (逻辑高 - 设计高 * sy) / 2;
+      } else if (适配 === "适配高") {
+        sx = sy = 逻辑高 / 设计高;
+        lx = (逻辑宽 - 设计宽 * sx) / 2;
+      } else if (适配 === "裁切") {
+        sx = sy = Math.max(逻辑宽 / 设计宽, 逻辑高 / 设计高);
+        lx = (逻辑宽 - 设计宽 * sx) / 2;
+        ty = (逻辑高 - 设计高 * sy) / 2;
+      } else {
+        throw new Error("不认识的适配模式「" + 适配 + "」（只有：原始 / 拉伸 / 适配宽 / 适配高 / 裁切）");
+      }
+      视图 = { 缩放: sx, 缩放y: sy, 左: lx, 上: ty };
+    }
     var ctx = cv.getContext && cv.getContext("2d");
     if (!ctx) throw new Error("这块 <canvas> 拿不到 2d 上下文");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this._画布 = cv; this._ctx = ctx; this._dpr = dpr;
-    this._宽 = 宽; this._高 = 高;
+    this._宽 = 设计宽; this._高 = 设计高;
+    this._适配 = 适配; this._边色 = 边;
+    this._主逻辑 = { 宽: 逻辑宽, 高: 逻辑高 };
+    this._视图 = 视图;
     // M196：重新准备画布 = 回到主画布（否则绘制还留在上一条离屏上，
     // 「刷新了但还是画不出来」这种最难查）
     this._目标 = null;
-    if (参[2]) { ctx.fillStyle = 参[2]; ctx.fillRect(0, 0, 宽, 高); }
+    var 基 = function () {
+      ctx.setTransform(dpr * 视图.缩放, 0, 0, dpr * 视图.缩放y,
+                       dpr * 视图.左, dpr * 视图.上);
+    };
+    // 先把整块物理画布铺上「边」色（适配模式有黑边时才有意义），再铺背景
+    if (适配 !== "原始") {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 边;
+      ctx.fillRect(0, 0, cv.width, cv.height);
+    }
+    基();
+    if (参[2]) { ctx.fillStyle = 参[2]; ctx.fillRect(0, 0, 设计宽, 设计高); }
     this._挂输入();
-    return { 宽: 宽, 高: 高 };
+    return { 宽: 设计宽, 高: 设计高 };
   };
 
   Jishi.prototype._g清屏 = function (a) {
@@ -1089,7 +1274,19 @@
     var 尺 = this._目标尺寸();
     // 清屏**不吃相机**：它清的是整块画布，不是世界坐标里的某一块
     ctx.save();
-    ctx.setTransform(this._目标dpr(), 0, 0, this._目标dpr(), 0, 0);
+    if (!this._目标) {
+      var v = this._视图, d = this._dpr;
+      if (this._适配 !== "原始") {
+        // 适配模式：整块物理画布先铺「边」色（上下/左右黑边），再填设计区
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = this._边色 || "#000";
+        ctx.fillRect(0, 0, this._画布.width, this._画布.height);
+      }
+      ctx.setTransform(d * v.缩放, 0, 0, d * v.缩放y, d * v.左, d * v.上);
+    } else {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
     ctx.globalAlpha = 1;
     ctx.fillStyle = String(a[0] || "#000");
     ctx.fillRect(0, 0, 尺[0], 尺[1]);
@@ -1141,7 +1338,21 @@
     return null;
   };
 
-  /** 把离屏画布贴到**当前目标**上。 */
+  /** M308：句柄查图源 —— 图像句柄（就绪后）或离屏画布句柄（立即就绪）。
+   *  `等加载` 为真时图还没就绪给 null（旧 画图/画子图 的异步语义）；离屏句柄永远可用。 */
+  Jishi.prototype._取图源 = function (id, 等加载) {
+    var 项 = this._图[id];
+    if (项) {
+      if (!项.就绪) return null;
+      var im = 项.img;
+      return { 源: im, 宽: im.width || im.naturalWidth || 0, 高: im.height || im.naturalHeight || 0 };
+    }
+    var 离 = this._离屏们[Number(id)];
+    if (离) return { 源: 离.cv, 宽: 离.宽, 高: 离.高 };
+    return null;
+  };
+
+  /** 把离屏画布贴到**当前目标**上（M308：选项认 透明度 / 缩放 / 旋转 / 翻转）。 */
   Jishi.prototype._g贴到 = function (a) {
     var 块 = this._离屏们[Number(a[0])];
     if (!块) {
@@ -1149,9 +1360,23 @@
     }
     var 选 = JSON.parse(a[3] || "{}");
     var 透 = 选["透明度"];
+    var 缩 = 选["缩放"] == null ? 1 : Number(选["缩放"]);
+    var 转 = (Number(选["旋转"]) || 0) * Math.PI / 180;
+    var 翻 = 选["翻转"];
+    var 翻x = 翻 === "横" || 翻 === "水平" ? -1 : 1;
+    var 翻y = 翻 === "纵" || 翻 === "垂直" ? -1 : 1;
+    var x = Number(a[1]) || 0, y = Number(a[2]) || 0;
     this._画(function (ctx) {
       if (透 != null) ctx.globalAlpha = Number(透);
-      ctx.drawImage(块.cv, Number(a[1]) || 0, Number(a[2]) || 0);
+      var w = 块.宽 * 缩, h = 块.高 * 缩;
+      if (转 || 翻x < 0 || 翻y < 0) {
+        ctx.translate(x + w / 2, y + h / 2);
+        if (转) ctx.rotate(转);
+        if (翻x < 0 || 翻y < 0) ctx.scale(翻x, 翻y);
+        ctx.drawImage(块.cv, 0, 0, 块.宽, 块.高, -w / 2, -h / 2, w, h);
+      } else {
+        ctx.drawImage(块.cv, x, y, w, h);
+      }
     });
     return null;
   };
@@ -1226,12 +1451,12 @@
    * 做成 200×60 和 80×300 都不变形）。
    */
   Jishi.prototype._g九宫格 = function (a) {
-    var 项 = this._图[a[0]];
-    if (!项 || !项.就绪) return null;      // 没加载完：跳过这次绘制（同 画图）
-    var img = 项.img;
+    var 源 = this._取图源(a[0], true);
+    if (!源) return null;                  // 没加载完：跳过这次绘制（同 画图）
+    var img = 源.源;
     var sx = 0, sy = 0;
-    var sw = img.width || img.naturalWidth || 0;
-    var sh = img.height || img.naturalHeight || 0;
+    var sw = 源.宽;
+    var sh = 源.高;
     if (!sw || !sh) return null;
     var dx = Number(a[1]) || 0, dy = Number(a[2]) || 0;
     var dw = Number(a[3]) || sw, dh = Number(a[4]) || sh;
@@ -1381,11 +1606,16 @@
    */
   Jishi.prototype._g像素块 = function () {
     this._needCtx();                    // 没准备过就先准备一块
-    var 尺 = this._目标尺寸();
-    var dpr = this._目标dpr();
-    var 宽 = Math.max(1, Math.round(尺[0] * dpr));
-    var 高 = Math.max(1, Math.round(尺[1] * dpr));
     var ctx = this._needCtx();
+    var 宽, 高;
+    if (this._目标) {
+      宽 = Math.max(1, Math.round(this._目标.宽));
+      高 = Math.max(1, Math.round(this._目标.高));
+    } else {
+      // M308：主画布给整块物理画布（适配后就是屏幕尺寸 1688×780 之类）
+      宽 = Math.max(1, Math.round(this._画布.width));
+      高 = Math.max(1, Math.round(this._画布.height));
+    }
     var im = ctx.getImageData(0, 0, 宽, 高);
     return { 宽: 宽, 高: 高, 数据: 转base64(im.data) };
   };
@@ -1417,7 +1647,7 @@
     var 矩 = JSON.parse(a[0]);
     var ctx = this._needCtx();
     ctx.save();
-    ctx.translate(-this._相机.x, -this._相机.y);
+    this._加世界变换(ctx);
     ctx.beginPath();
     ctx.rect(矩[0], 矩[1], 矩[2], 矩[3]);
     ctx.clip();
@@ -1642,19 +1872,23 @@
     var 效 = String(a[0] || "");
     var 进 = Math.max(0, Math.min(1, Number(a[1]) || 0));
     var ctx = this._needCtx();
-    var 尺 = this._目标尺寸();
-    var d = this._目标dpr();
+    var 宽, 高;
+    if (this._目标) {
+      宽 = this._目标.宽; 高 = this._目标.高;
+    } else {
+      宽 = this._画布.width; 高 = this._画布.height;
+    }
     ctx.save();
-    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#000";
     if (效 === "淡出") {
       ctx.globalAlpha = 进;
-      ctx.fillRect(0, 0, 尺[0], 尺[1]);
+      ctx.fillRect(0, 0, 宽, 高);
     } else if (效 === "淡入") {
       ctx.globalAlpha = 1 - 进;
-      ctx.fillRect(0, 0, 尺[0], 尺[1]);
+      ctx.fillRect(0, 0, 宽, 高);
     } else if (效 === "擦除") {
-      ctx.fillRect(0, 0, 尺[0] * 进, 尺[1]);
+      ctx.fillRect(0, 0, 宽 * 进, 高);
     }
     ctx.restore();
     return null;
@@ -1760,9 +1994,9 @@
   };
 
   Jishi.prototype._g画图 = function (a, 子) {
-    var 项 = this._图[a[0]];
-    if (!项 || !项.就绪) return null;   // 没加载完 / 没这张图：跳过这次绘制
-    var img = 项.img;
+    var 源项 = this._取图源(a[0], true);
+    if (!源项) return null;   // 没加载完 / 没这张图：跳过这次绘制（M308：离屏句柄立即就绪）
+    var img = 源项.源;
     var 选 = JSON.parse((子 ? a[9] : a[3]) || "{}");
     var 转 = (Number(选["旋转"]) || 0) * Math.PI / 180;
     var 缩 = 选["缩放"] == null ? 1 : Number(选["缩放"]);
@@ -1777,8 +2011,8 @@
         sx = a[1]; sy = a[2]; sw = a[3]; sh = a[4];
         dx = a[5]; dy = a[6]; dw = a[7]; dh = a[8];
       } else {
-        sw = img.width || img.naturalWidth || 0;
-        sh = img.height || img.naturalHeight || 0;
+        sw = 源项.宽;
+        sh = 源项.高;
         dw = sw * 缩; dh = sh * 缩;
         dx = a[1]; dy = a[2];
       }
@@ -1793,9 +2027,49 @@
 
   Jishi.prototype._g取像素 = function (a) {
     var ctx = this._needCtx();
-    var dpr = this._dpr;
-    var d = ctx.getImageData(Math.round(a[0] * dpr), Math.round(a[1] * dpr), 1, 1).data;
+    var px, py;
+    if (this._目标) {
+      px = Math.round(a[0]); py = Math.round(a[1]);
+    } else {
+      var v = this._视图, dpr = this._dpr;
+      px = Math.round((Number(a[0]) * v.缩放 + v.左) * dpr);
+      py = Math.round((Number(a[1]) * v.缩放y + v.上) * dpr);
+    }
+    var d = ctx.getImageData(px, py, 1, 1).data;
     return [d[0], d[1], d[2], d[3]];
+  };
+
+  /** M308：贴图(句柄, 源框, 目标框, 选项) —— 图 / 离屏画布都收；源框 null = 整张。 */
+  Jishi.prototype._g贴图 = function (a) {
+    var 源项 = this._取图源(a[0], true);
+    if (!源项) {
+      throw new Error("没有句柄为 " + a[0] + " 的图或离屏画布 —— 先用 图形.读图 / 图形.离屏 拿一个"
+        + "（图还没加载完也会报这个）");
+    }
+    var 源 = 源项.源;
+    var 源框 = JSON.parse(a[1] || "null");
+    var 目标 = JSON.parse(a[2] || "{}");
+    var 选 = JSON.parse(a[3] || "{}");
+    var sx = 0, sy = 0, sw = 源项.宽, sh = 源项.高;
+    if (源框) { sx = 源框[0]; sy = 源框[1]; sw = 源框[2]; sh = 源框[3]; }
+    var dx = 目标[0], dy = 目标[1], dw = 目标[2], dh = 目标[3];
+    var 透 = 选["透明度"];
+    var 转 = (Number(选["旋转"]) || 0) * Math.PI / 180;
+    var 翻 = 选["翻转"];
+    var 翻x = 翻 === "横" || 翻 === "水平" ? -1 : 1;
+    var 翻y = 翻 === "纵" || 翻 === "垂直" ? -1 : 1;
+    this._画(function (ctx) {
+      if (透 != null) ctx.globalAlpha = Number(透);
+      if (转 || 翻x < 0 || 翻y < 0) {
+        ctx.translate(dx + dw / 2, dy + dh / 2);
+        if (转) ctx.rotate(转);
+        if (翻x < 0 || 翻y < 0) ctx.scale(翻x, 翻y);
+        ctx.drawImage(源, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+      } else {
+        ctx.drawImage(源, sx, sy, sw, sh, dx, dy, dw, dh);
+      }
+    });
+    return true;
   };
 
   // -------------------------------------------------------------------------
