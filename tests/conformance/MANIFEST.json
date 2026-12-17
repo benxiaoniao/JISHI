@@ -64,7 +64,7 @@
     "python": "3.13.14"
   },
   "类别计数": {
-    "examples": 43,
+    "examples": 45,
     "frontend": 1,
     "lang": 143,
     "stdlib": 7
@@ -111,6 +111,20 @@
       "内容哈希": "sha256:a26183ca649597d3",
       "类别": "examples",
       "路径": "examples/13_面向对象.jsh"
+    },
+    {
+      "id": "examples__pack__归档目标__hello",
+      "产物哈希": "sha256:75080ef2fe866005",
+      "内容哈希": "sha256:789e2634ffd9332f",
+      "类别": "examples",
+      "路径": "examples/pack/归档目标/hello.jsh"
+    },
+    {
+      "id": "examples__pack__归档目标__工具__归档目标",
+      "产物哈希": "sha256:72027d278f297398",
+      "内容哈希": "sha256:a4ce777025dbb22a",
+      "类别": "examples",
+      "路径": "examples/pack/归档目标/工具/归档目标.jsh"
     },
     {
       "id": "examples__packages__图片格式转换__图片格式转换",
@@ -1429,5 +1443,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 194
+  "语料数": 196
 }

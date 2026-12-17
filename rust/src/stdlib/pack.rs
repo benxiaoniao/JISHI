@@ -846,6 +846,20 @@ pub(crate) fn 建包(
     Ok(包)
 }
 
+/// M313：CLI 给自定义适配器算「基线清单」用的 `清单.json` 文本。
+///
+/// 与 `清单` 语义一致（同一个 `准备` + `建清单` + `清单文本`），只是直接吐文本。
+pub(crate) fn 清单文本从目录(
+    来源: &str,
+    选项: Option<&Val>,
+) -> Result<String, crate::JishiError> {
+    let 选 = 读选项(选项)?;
+    let 源值 = Val::Str(来源.to_string().into());
+    let (项们, 选, _) = 准备(&源值, 选)?;
+    let (列, 总) = 建清单(&项们, &选)?;
+    Ok(清单文本(&列, &选, 总))
+}
+
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "打包";
         "清单" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
@@ -939,62 +953,71 @@ pub(crate) fn module() -> HashMap<String, Val> {
         },
         "校验" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("校验", args, 1, 1)?;
-            let 路径 = super::as_text(&args[0]);
+            let (通过, 问题们, 清单) = 校验包(&super::as_text(&args[0]));
+            Ok(校验结果(通过, 问题们, 清单))
+        },
+    }
+}
+
+/// M313：`打包.校验` 的实现体（CLI 校验自定义适配器产物也走这一处）。
+/// 返回 `(是否通过, 问题们, 重建的清单字典)`。
+pub(crate) fn 校验包(路径: &str) -> (bool, Vec<String>, Val) {
+
             let data = match fs::read(&路径) {
                 Ok(d) => d,
                 Err(e) => {
-                    return Ok(校验结果(
+                    return (
                         false,
                         vec![format!("打不开包「{路径}」：{e}")],
                         crate::dict_new(vec![]),
-                    ))
+                    )
                 }
             };
             let 条目们 = match crate::zip::read_all(&data) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Ok(校验结果(
+                    return (
                         false,
                         vec![format!("打不开包「{路径}」：{}", e.message)],
                         crate::dict_new(vec![]),
-                    ))
+                    )
                 }
             };
             let Some((_, 原文)) = 条目们.iter().find(|(n, _)| n == 清单名) else {
-                return Ok(校验结果(
+                return (
                     false,
                     vec![format!(
                         "包里没有「{清单名}」—— 这不是「打包.生成」造的包（或者是老包）"
                     )],
                     crate::dict_new(vec![]),
-                ));
+                );
             };
             let 文本 = match std::str::from_utf8(原文) {
                 Ok(s) => s,
                 Err(e) => {
-                    return Ok(校验结果(
+                    return (
                         false,
                         vec![format!("「{清单名}」读不出来：{e}")],
                         crate::dict_new(vec![]),
-                    ))
+                    )
                 }
             };
             let 解析 = match crate::json::parse(文本) {
                 Ok(j) => j,
                 Err(e) => {
-                    return Ok(校验结果(
+                    return (
                         false,
                         vec![format!("「{清单名}」读不出来：{e}")],
                         crate::dict_new(vec![]),
-                    ))
+                    )
                 }
             };
             let Some(文件们) = 解析.get("文件们").and_then(|v| v.as_array()) else {
-                return Ok(校验结果(
+                return (
                     false,
                     vec![format!("「{清单名}」格式不对：缺「文件们」那一项")],
                     crate::dict_new(vec![]),
-                ));
+                );
             };
             // (路径, 大小, sha256)
             let mut 应有: Vec<(String, Option<i128>, Option<String>)> = Vec::new();
@@ -1006,11 +1029,11 @@ pub(crate) fn module() -> HashMap<String, Val> {
                         f.get("sha256").and_then(|v| v.as_str()).map(|s| s.to_string()),
                     )),
                     None => {
-                        return Ok(校验结果(
+                        return (
                             false,
                             vec![format!("「{清单名}」里有一条不认识（缺「路径」）")],
                             crate::dict_new(vec![]),
-                        ))
+                        )
                     }
                 }
             }
@@ -1052,11 +1075,9 @@ pub(crate) fn module() -> HashMap<String, Val> {
             for 名 in 多出 {
                 问题们.push(format!("清单外多出：{名}"));
             }
-            Ok(校验结果(
+            (
                 问题们.is_empty(),
                 问题们,
                 清单成值从json(&解析),
-            ))
-        },
-    }
+            )
 }

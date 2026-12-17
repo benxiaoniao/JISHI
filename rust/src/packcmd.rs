@@ -4,15 +4,20 @@
 //! 同样的 `install.sh` / `Info.plist` 文本（逐字），同样的「中间包放临时目录、
 //! 成品才落 `--出`」。
 //!
+//! M313：目标适配器契约（`docs/打包规范.md`）—— 四类内置目标与自定义目标
+//! （项目 `打包.json` / 本地注册表里的 `.jsh` 脚本或外部命令）走同一套
+//! 「暂存目录 + 基线清单 + 候选出 + 结果声明」流程；全部校验通过才落 `--出`。
+//!
 //! ⚠️ **两次打包的字节只在「同一个引擎内」相同**（与 `压缩.打包确定` 同一条口径）：
 //! Python/Node 侧 zip 用 deflate，Rust 侧 `build_stored` 只做 stored；gzip 也是
 //! `gzip_stored`（合法 gzip，但不压缩 —— 见 `zip.rs::gzip_stored` 的说明，
 //! `压缩.压缩文件` 一直是这个行为）。所以判据比的是「产物清单 + 解出来的内容」，
 //! 不是跨引擎的字节。
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use crate::{Val, JishiError};
 
@@ -348,26 +353,20 @@ fn 解析组件简写(文: &str) -> Vec<(String, String, bool)> {
     出
 }
 
-/// 打一个包（调语言层那份实现，`基础` = 源目录，来源 = 显式文件列表）。
+/// 打包的选项字典（`打一个包` 与自定义适配器的「基线清单」共用）。
 #[allow(clippy::too_many_arguments)]
-fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, 向导: &向导参,
-            版本: &str, 入口: &str, 平台值: &str, 带运行时: bool,
-            引擎: &str, 关联: &[(String, String)]) -> Result<String, JishiError> {
-    let 列表 = crate::list_new(
-        文件们.iter().map(|p| Val::Str(p.clone().into())).collect(),
-    );
+fn 打包选项(基础: &str, 名字: &str, 向导: &向导参, 版本: &str, 入口: &str,
+            平台值: &str, 带运行时: bool, 引擎: &str, 关联: &[(String, String)]) -> Val {
     let mut 对 = vec![
         (Val::Str("名字".into()), Val::Str(名字.to_string().into())),
         (Val::Str("版本".into()), Val::Str(版本.to_string().into())),
         (Val::Str("平台".into()), Val::Str(平台值.to_string().into())),
         (Val::Str("入口".into()), Val::Str(入口.to_string().into())),
-        (Val::Str("基础".into()), Val::Str(源.to_string().into())),
+        (Val::Str("基础".into()), Val::Str(基础.to_string().into())),
     ];
-    // M286：显示名。空不写 —— 老包清单字节不变。
     if !向导.显示名.is_empty() {
         对.push((Val::Str("显示名".into()), Val::Str(向导.显示名.clone().into())));
     }
-    // M288：许可 / 组件 / 开始菜单组 —— 同样「空不写」。
     if !向导.许可.is_empty() {
         对.push((Val::Str("许可".into()), Val::Str(向导.许可.clone().into())));
     }
@@ -404,8 +403,6 @@ fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, �
             Val::Str(向导.开始菜单组.clone().into()),
         ));
     }
-    // M222：文件关联（`--关联 .jishi` / `打包.json` 的「关联」）——
-    // 声明写进清单，安装器照着写注册表 / Info.plist / .desktop。
     if !关联.is_empty() {
         let 项们: Vec<Val> = 关联
             .iter()
@@ -418,14 +415,24 @@ fn 打一个包(文件们: &[String], 源: &str, 临时: &Path, 名字: &str, �
             .collect();
         对.push((Val::Str("关联".into()), crate::list_new(项们)));
     }
-    // M177：自带运行时（包内布局 app/ + bin/ 由 `打包.生成` 负责）
     if 带运行时 {
         对.push((Val::Str("运行时".into()), Val::Bool(true)));
         if !引擎.is_empty() {
             对.push((Val::Str("引擎".into()), Val::Str(引擎.to_string().into())));
         }
     }
-    let 选项 = crate::dict_new(对);
+    crate::dict_new(对)
+}
+
+/// 打一个包（调语言层那份实现，`基础` = 暂存目录，来源 = 暂存里的显式文件列表）。
+#[allow(clippy::too_many_arguments)]
+fn 打一个包(文件们: &[String], 暂存: &str, 临时: &Path, 名字: &str, 向导: &向导参,
+            版本: &str, 入口: &str, 平台值: &str, 带运行时: bool,
+            引擎: &str, 关联: &[(String, String)]) -> Result<String, JishiError> {
+    let 列表 = crate::list_new(
+        文件们.iter().map(|p| Val::Str(p.clone().into())).collect(),
+    );
+    let 选项 = 打包选项(暂存, 名字, 向导, 版本, 入口, 平台值, 带运行时, 引擎, 关联);
     crate::stdlib::pack::建包(&列表, &临时.display().to_string(), Some(&选项))
 }
 
@@ -464,11 +471,411 @@ fn 找存根() -> String {
     String::new()
 }
 
+// ---------------------------------------------------------------------------
+// M313：目标适配器（开放打包契约）
+//
+// 内置四类（便携 / 安装包 / 应用 / 压缩包）与自定义目标走同一套流程：
+//   · 驱动先把程序文件复制成「规范化暂存目录」、算一份基线清单.json；
+//   · 每个目标适配器在临时「候选出」里产出，并声明产物相对路径；
+//   · 全部成功且校验通过后，才把声明的产物落到真正的 `--出`（失败不留半成品）；
+//   · 自定义适配器可越界写盘 / 改源目录 / 产不出带清单的包 —— 一律拒绝。
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+enum 适配器形 {
+    脚本(String),
+    命令(Vec<String>),
+}
+
+#[derive(Clone)]
+struct 自定义适配器 {
+    名字: String,
+    形: 适配器形,
+    #[allow(dead_code)]
+    说明: String,
+}
+
+/// 解析注册表（`打包.json` 的 `适配器` 或本地适配器文件；都是 `{目标名: 描述}`）。
+fn 解析适配器表(
+    j: &crate::json::Json,
+    出处: &str,
+    出: &mut BTreeMap<String, 自定义适配器>,
+) -> Result<(), String> {
+    let Some(tab) = j.as_obj() else {
+        return Err(format!("「{出处}」里的「适配器」要是一个对象（目标名 → 适配器描述）"));
+    };
+    for (原名, v) in tab {
+        let 名 = 原名.trim();
+        if 名.is_empty() {
+            return Err(format!("「{出处}」的「适配器」里有空的目标名"));
+        }
+        if 全部类型.contains(&名) {
+            return Err(format!(
+                "「{名}」是内置目标（{}），不能在「{出处}」里重定义",
+                全部类型.join("、")
+            ));
+        }
+        let Some(描) = v.as_obj() else {
+            return Err(format!(
+                "「{出处}」的适配器「{名}」要是一个对象（例如 {{\"脚本\": \"工具/我的目标.jsh\"}}）"
+            ));
+        };
+        let 说明 = 描.get("说明").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let 脚本 = match 描.get("脚本") {
+            None => None,
+            Some(x) => match x.as_str() {
+                Some(t) => Some(t.trim().to_string()),
+                None => {
+                    return Err(format!(
+                        "「{出处}」的适配器「{名}」的「脚本」要是一个文本（.jsh 相对路径）"
+                    ))
+                }
+            },
+        };
+        let 命令 = match 描.get("命令") {
+            None => None,
+            Some(x) => match x.as_array() {
+                Some(a) => {
+                    let mut v2 = Vec::new();
+                    for it in a {
+                        match it.as_str() {
+                            Some(t) => v2.push(t.to_string()),
+                            None => {
+                                return Err(format!(
+                                    "「{出处}」的适配器「{名}」的「命令」要是一个字符串列表"
+                                ))
+                            }
+                        }
+                    }
+                    Some(v2)
+                }
+                None => {
+                    return Err(format!(
+                        "「{出处}」的适配器「{名}」的「命令」要是一个字符串列表（例如 [\"python\", \"工具/x.py\"]）"
+                    ))
+                }
+            },
+        };
+        let 形 = match (脚本, 命令) {
+            (Some(t), None) if !t.is_empty() => 适配器形::脚本(t),
+            (None, Some(c)) if !c.is_empty() => 适配器形::命令(c),
+            (Some(_), Some(_)) => {
+                return Err(format!("「{出处}」的适配器「{名}」不能同时写「脚本」和「命令」"))
+            }
+            _ => {
+                return Err(format!(
+                    "「{出处}」的适配器「{名}」要么写「脚本」（.jsh 相对路径），要么写「命令」（字符串列表）"
+                ))
+            }
+        };
+        出.insert(名.to_string(), 自定义适配器 { 名字: 名.to_string(), 形, 说明 });
+    }
+    Ok(())
+}
+
+fn 读适配器文件(路径: &Path, 出: &mut BTreeMap<String, 自定义适配器>) -> Result<(), String> {
+    let 文本 = fs::read_to_string(路径)
+        .map_err(|e| format!("读适配器配置「{}」失败：{e}", 路径.display()))?;
+    let j = crate::json::parse(&文本)
+        .map_err(|e| format!("适配器配置「{}」不是有效 JSON：{e}", 路径.display()))?;
+    if j.as_obj().is_none() {
+        return Err(format!(
+            "适配器配置「{}」要是一个对象（目标名 → 适配器描述）",
+            路径.display()
+        ));
+    }
+    解析适配器表(&j, &路径.display().to_string(), 出)
+}
+
+fn 默认本地适配器路径() -> Option<PathBuf> {
+    let home = std::env::var("HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("USERPROFILE").ok().filter(|s| !s.is_empty()))?;
+    let p = PathBuf::from(home).join(".jishi-pack").join("适配器.json");
+    if p.is_file() { Some(p) } else { None }
+}
+
+/// 把源目录的文件复制进「规范化暂存目录」（相对路径原样保留）。
+fn 造暂存(源: &str, 文件们: &[String], 暂存: &Path) -> Result<Vec<String>, String> {
+    let 源斜 = 源.replace('\\', "/").trim_end_matches('/').to_string();
+    let mut 出 = Vec::with_capacity(文件们.len());
+    for f in 文件们 {
+        let f斜 = f.replace('\\', "/");
+        let rel = f斜
+            .strip_prefix(&format!("{源斜}/"))
+            .ok_or_else(|| format!("「{f}」不在源目录「{源}」里"))?;
+        let 目标 = 暂存.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Some(父) = 目标.parent() {
+            fs::create_dir_all(父).map_err(|e| format!("建暂存目录失败：{e}"))?;
+        }
+        fs::copy(f, &目标).map_err(|e| format!("复制「{f}」到暂存失败：{e}"))?;
+        出.push(目标.display().to_string());
+    }
+    Ok(出)
+}
+
+fn 树快照(根: &Path) -> BTreeMap<String, (bool, u64, u128)> {
+    fn 走(d: &Path, 根: &Path, 出: &mut BTreeMap<String, (bool, u64, u128)>) {
+        let Ok(rd) = fs::read_dir(d) else { return };
+        let mut 子们: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        子们.sort();
+        for p in 子们 {
+            let Ok(m) = fs::symlink_metadata(&p) else { continue };
+            let rel = p
+                .strip_prefix(根)
+                .ok()
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if m.is_dir() {
+                出.insert(rel, (true, 0, 0));
+                走(&p, 根, 出);
+            } else if m.is_file() {
+                let mt = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                出.insert(rel, (false, m.len(), mt));
+            }
+        }
+    }
+    let mut m = BTreeMap::new();
+    走(根, 根, &mut m);
+    m
+}
+
+fn 快照差异(
+    a: &BTreeMap<String, (bool, u64, u128)>,
+    b: &BTreeMap<String, (bool, u64, u128)>,
+) -> Option<String> {
+    for (k, va) in a {
+        match b.get(k) {
+            None => return Some(format!("删除了「{k}」")),
+            Some(vb) if va != vb => return Some(format!("改动了「{k}」")),
+            _ => {}
+        }
+    }
+    for k in b.keys() {
+        if !a.contains_key(k) {
+            return Some(format!("新增了「{k}」"));
+        }
+    }
+    None
+}
+
+fn 写选项json(
+    路径: &Path,
+    目标: &str,
+    项目: &str,
+    暂存: &str,
+    清单: &str,
+    出: &str,
+    结果: &str,
+    名字: &str,
+    显示名: &str,
+    版本: &str,
+    入口: &str,
+) -> Result<(), String> {
+    let esc = crate::jsonw::esc;
+    let 文 = format!(
+        "{{\n  \"名字\": {},\n  \"显示名\": {},\n  \"版本\": {},\n  \"入口\": {},\n  \"平台\": \"\",\n  \"目标\": {},\n  \"项目\": {},\n  \"暂存\": {},\n  \"清单\": {},\n  \"出\": {},\n  \"结果\": {}\n}}\n",
+        esc(名字), esc(显示名), esc(版本), esc(入口), esc(目标), esc(项目), esc(暂存), esc(清单), esc(出), esc(结果)
+    );
+    fs::write(路径, 文).map_err(|e| format!("写适配器选项失败：{e}"))
+}
+
+/// 启动自定义适配器（`.jsh` 脚本或外部命令）。协议参数原样附在末尾。
+fn 跑自定义适配器(
+    适配: &自定义适配器,
+    源: &str,
+    协议参: &[String],
+    工作: &Path,
+) -> Result<(), String> {
+    let mut c = match &适配.形 {
+        适配器形::脚本(相) => {
+            if 相.is_empty() || Path::new(相).is_absolute() {
+                return Err(format!(
+                    "适配器「{}」的脚本要写项目目录里的相对路径：{相}",
+                    适配.名字
+                ));
+            }
+            let 源规范 = fs::canonicalize(源).map_err(|e| format!("读项目目录失败：{e}"))?;
+            let 规范 = fs::canonicalize(Path::new(源).join(相))
+                .map_err(|_| format!("适配器「{}」的脚本「{相}」找不到", 适配.名字))?;
+            if !规范.starts_with(&源规范) {
+                return Err(format!(
+                    "适配器「{}」的脚本「{相}」不在项目目录里",
+                    适配.名字
+                ));
+            }
+            if !规范.is_file() {
+                return Err(format!("适配器「{}」的脚本「{相}」不是文件", 适配.名字));
+            }
+            let 规范文 = 规范.display().to_string();
+            let 规范文 = 规范文.strip_prefix(r"\\?\").unwrap_or(&规范文).to_string();
+            let exe = std::env::current_exe().map_err(|e| format!("找不到当前可执行文件：{e}"))?;
+            let mut cmd = Command::new(exe);
+            cmd.arg(&规范文);
+            cmd
+        }
+        适配器形::命令(命令们) => {
+            let 程序 = &命令们[0];
+            let 可执 = if Path::new(程序).is_absolute() {
+                PathBuf::from(程序)
+            } else if 程序.contains('/') || 程序.contains('\\') {
+                Path::new(源).join(程序)
+            } else {
+                PathBuf::from(程序)
+            };
+            let mut cmd = Command::new(可执);
+            cmd.args(&命令们[1..]);
+            cmd
+        }
+    };
+    c.args(协议参);
+    c.current_dir(工作);
+    let 产物 = c
+        .output()
+        .map_err(|e| format!("适配器「{}」起动失败：{e}", 适配.名字))?;
+    if !产物.status.success() {
+        let 码 = 产物
+            .status
+            .code()
+            .map(|x| x.to_string())
+            .unwrap_or_else(|| "异常终止".to_string());
+        let 错文 = String::from_utf8_lossy(&产物.stderr);
+        let 文 = if 错文.trim().is_empty() {
+            String::from_utf8_lossy(&产物.stdout).to_string()
+        } else {
+            错文.trim().to_string()
+        };
+        let 摘: String = 文.chars().take(400).collect();
+        return Err(format!("适配器「{}」失败（退出码 {码}）：{摘}", 适配.名字));
+    }
+    Ok(())
+}
+
+/// 自定义适配器的工作目录里只能有「候选出 / 工作 / 结果.json / 选项.json」。
+fn 查越界写盘(工作根: &Path, 允许: &[&str], 名: &str) -> Result<(), String> {
+    let rd = fs::read_dir(工作根).map_err(|e| format!("读工作目录失败：{e}"))?;
+    let mut 多出: Vec<String> = Vec::new();
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if !允许.iter().any(|a| *a == n) {
+            多出.push(n);
+        }
+    }
+    if !多出.is_empty() {
+        多出.sort();
+        return Err(format!(
+            "适配器「{名}」越界写盘：在「--出」之外写了「{}」—— 产物只能落在 --出 里",
+            多出.join("、")
+        ));
+    }
+    Ok(())
+}
+
+fn 规范化相对输出路径(p: &str) -> Result<String, String> {
+    let s = p.trim().replace('\\', "/");
+    if s.is_empty() {
+        return Err("路径是空的".into());
+    }
+    if s.starts_with('/') || s.contains(':') {
+        return Err("必须是相对 --出 的路径（不能是绝对路径或带盘符）".into());
+    }
+    for seg in s.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err("不能包含「..」「.」或空路径段".into());
+        }
+    }
+    Ok(s)
+}
+
+fn 读适配器结果(
+    名: &str,
+    结果路径: &Path,
+    候选出: &Path,
+) -> Result<Vec<(String, String, PathBuf)>, String> {
+    let 文本 = fs::read_to_string(结果路径).map_err(|_| {
+        format!(
+            "适配器「{名}」没有写结果文件「{}」（要按协议用 --结果 写 {{\"产物\": [...]}}）",
+            结果路径.display()
+        )
+    })?;
+    let j = crate::json::parse(&文本)
+        .map_err(|e| format!("适配器「{名}」的结果文件不是有效 JSON：{e}"))?;
+    let Some(项们) = j.get("产物").and_then(|v| v.as_array()) else {
+        return Err(format!(
+            "适配器「{名}」的结果要写成 {{\"产物\": [\"相对路径\", ...]}}"
+        ));
+    };
+    if 项们.is_empty() {
+        return Err(format!("适配器「{名}」没有产出任何产物（「产物」是空的）"));
+    }
+    let 根canon = fs::canonicalize(候选出).map_err(|e| format!("读候选输出目录失败：{e}"))?;
+    let mut 出: Vec<(String, String, PathBuf)> = Vec::new();
+    let mut 通过包数 = 0usize;
+    for it in 项们 {
+        let (路径文, 类) = match it {
+            crate::json::Json::Str(t) => (t.clone(), 名.to_string()),
+            obj if obj.as_obj().is_some() => {
+                let p = obj
+                    .get("路径")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| format!("适配器「{名}」的结果里有一条缺「路径」"))?;
+                let c = obj.get("类").and_then(|v| v.as_str()).unwrap_or(名);
+                (p.to_string(), c.to_string())
+            }
+            _ => {
+                return Err(format!(
+                    "适配器「{名}」的结果里有一条不认识（要相对路径文本，或 {{\"路径\": ..., \"类\": ...}}）"
+                ))
+            }
+        };
+        let 相对 = 规范化相对输出路径(&路径文)
+            .map_err(|e| format!("适配器「{名}」的产物路径「{路径文}」不合法：{e}"))?;
+        let 全 = 候选出.join(相对.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if !全.exists() {
+            return Err(format!(
+                "适配器「{名}」报告了产物「{相对}」，但「--出」里没有这个文件"
+            ));
+        }
+        let 实canon = fs::canonicalize(&全).map_err(|e| format!("读产物「{相对}」失败：{e}"))?;
+        if !实canon.starts_with(&根canon) {
+            return Err(format!(
+                "适配器「{名}」的产物「{相对}」跑到了「--出」之外"
+            ));
+        }
+        if 全.is_file() && 相对.to_lowercase().ends_with(".zip") {
+            let (通过, 问题们, _) = crate::stdlib::pack::校验包(&全.display().to_string());
+            if !通过 {
+                return Err(format!(
+                    "适配器「{名}」的包「{相对}」没通过打包校验：{}",
+                    问题们.join("；")
+                ));
+            }
+            通过包数 += 1;
+        }
+        出.push((类, 相对, 全));
+    }
+    if 通过包数 == 0 {
+        return Err(format!(
+            "适配器「{名}」没有产出带「清单.json」的合法包（无清单产物被拒）—— 自定义目标至少要产出一个 打包.校验 能过的 zip 包"
+        ));
+    }
+    Ok(出)
+}
+
 fn 用法() -> String {
     "用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--显示名 X] [--版本 X] [--入口 X]\n\
      \x20    [--许可 路径] [--组件 名=前缀[@默认]] [--开始菜单组 名]\n\
-     \x20               [--存根 路径] [--目标 便携,安装包,应用,压缩包]\n\
-     \x20               [--安装器 自研] [--安静]\n"
+     \x20               [--存根 路径] [--目标 便携,安装包,应用,压缩包,自定义目标]\n\
+     \x20               [--适配器 本地适配器文件] [--安装器 自研] [--安静]\n\
+     \x20\n\
+     \x20内置目标：便携、安装包、应用、压缩包；自定义目标在 打包.json 的「适配器」\n\
+     \x20或本地适配器文件（--适配器 / JISHI_PACK_ADAPTERS / ~/.jishi-pack/适配器.json）里注册。\n"
         .to_string()
 }
 
@@ -481,14 +888,11 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
          String::new());
     let mut 向导 = 向导参::default();
     let mut 安静 = false;
-    // M177：自带运行时
     let mut 带运行时 = false;
     let mut 引擎 = String::new();
-    // M290：只剩「自研」一种（存根 + 自带向导）。`--安装器` 这个开关留着 ——
-    // 显式写「自研」的脚本不该突然报「不认识这个参数」；写「inno」的**报错**。
     let mut 安装器 = "自研".to_string();
-    // M222：`--关联 .jishi` / `--关联 .jishi,.jsh`（可多次；逗号也认）
     let mut 关联: Vec<(String, String)> = Vec::new();
+    let mut 本地适配器 = String::new();
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
@@ -499,9 +903,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
         match a {
             "--出" | "--out" => 出 = 取值(&mut i),
             "--名字" | "--name" => 名字 = 取值(&mut i),
-            // M286：显示名（开始菜单 /「应用和功能」/ 任务栏读的那个）。默认 = 名字。
             "--显示名" | "--display-name" => 向导.显示名 = 取值(&mut i),
-            // M288：向导用的三个键
             "--许可" | "--license" => 向导.许可 = 取值(&mut i),
             "--组件" | "--components" => 向导.组件 = 取值(&mut i),
             "--开始菜单组" | "--start-menu" => 向导.开始菜单组 = 取值(&mut i),
@@ -509,6 +911,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             "--入口" | "--entry" => 入口 = 取值(&mut i),
             "--存根" | "--stub" => 存根 = 取值(&mut i),
             "--目标" | "--targets" => 目标们 = 取值(&mut i),
+            "--适配器" | "--adapter" => 本地适配器 = 取值(&mut i),
             "--安静" | "-q" | "--quiet" => 安静 = true,
             "--安装器" | "--installer" => 安装器 = 取值(&mut i),
             "--关联" | "--assoc" => {
@@ -524,7 +927,6 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
                     }
                 }
             }
-            // M177：把引擎打进包里，装到没装过基石的机器上双击就能用
             "--自带运行时" | "--with-runtime" => 带运行时 = true,
             "--引擎" | "--engine" => 引擎 = 取值(&mut i),
             "-h" | "--help" => {
@@ -560,6 +962,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
     let 源 = 源.trim_end_matches(['/', '\\']).to_string();
 
     // 配置：`打包.json`（命令行优先）
+    let mut 项目适配器: BTreeMap<String, 自定义适配器> = BTreeMap::new();
     if let Ok(文本) = fs::read_to_string(Path::new(&源).join("打包.json")) {
         if let Ok(j) = crate::json::parse(&文本) {
             let 取 = |k: &str| j.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -576,8 +979,6 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
                 向导.开始菜单组 = 取("开始菜单组");
             }
             if 向导.组件表.is_empty() {
-                // `打包.json` 的「组件」是**字典列表**（带「说明」）；这里读成
-                // 统一形状，`打一个包` 直接用它（缺失的字段按默认补）。
                 if let Some(列) = j.get("组件").and_then(|v| v.as_array()) {
                     向导.组件表 = 列
                         .iter()
@@ -610,16 +1011,12 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             if 入口.is_empty() {
                 入口 = 取("入口");
             }
-            // M177：`打包.json` 里也能开自带运行时（命令行优先 —— 命令行只能"打开"，
-            // 没有"关掉"的开关，因为写配置的人本来就知道自己要什么）
             if !带运行时 {
                 带运行时 = j.get("运行时").and_then(|v| v.as_bool()).unwrap_or(false);
             }
             if 引擎.is_empty() {
                 引擎 = 取("引擎");
             }
-            // M222：`打包.json` 的「关联」支持对象 `{".jishi": "基石脚本"}`，
-            // 也支持数组 `[".jishi", ".jsh"]`。**命令行优先**（同名字段）。
             if 关联.is_empty() {
                 if let Some(jv) = j.get("关联") {
                     match jv {
@@ -643,6 +1040,12 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
                     }
                 }
             }
+            if let Some(jv) = j.get("适配器") {
+                if let Err(e) = 解析适配器表(jv, &format!("{源}/打包.json"), &mut 项目适配器) {
+                    eprintln!("错误：{e}");
+                    return ExitCode::from(2);
+                }
+            }
         }
     }
     if 名字.is_empty() {
@@ -661,14 +1064,52 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
 
+    // M313：自定义目标注册表（项目 `打包.json` 覆盖本地；本地文件优先级：
+    // --适配器 > 环境变量 JISHI_PACK_ADAPTERS > 用户目录默认文件）
+    let mut 适配器们: BTreeMap<String, 自定义适配器> = BTreeMap::new();
+    let 本地加载: Result<(), String> = (|| -> Result<(), String> {
+        if !本地适配器.is_empty() {
+            let p = PathBuf::from(&本地适配器);
+            if !p.is_file() {
+                return Err(format!("找不到适配器配置文件「{}」", p.display()));
+            }
+            return 读适配器文件(&p, &mut 适配器们);
+        }
+        if let Ok(环境p) = std::env::var("JISHI_PACK_ADAPTERS") {
+            let 文 = 环境p.trim();
+            if !文.is_empty() {
+                let p = PathBuf::from(文);
+                if !p.is_file() {
+                    return Err(format!("找不到适配器配置文件「{}」", p.display()));
+                }
+                return 读适配器文件(&p, &mut 适配器们);
+            }
+        }
+        if let Some(p) = 默认本地适配器路径() {
+            return 读适配器文件(&p, &mut 适配器们);
+        }
+        Ok(())
+    })();
+    if let Err(e) = 本地加载 {
+        eprintln!("错误：{e}");
+        return ExitCode::from(2);
+    }
+    for (k, v) in 项目适配器 {
+        适配器们.insert(k, v);
+    }
+
     let mut 要哪些: Vec<String> = if 目标们.is_empty() {
         全部类型.iter().map(|s| s.to_string()).collect()
     } else {
         目标们.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
     };
+    let mut 已知们: Vec<String> = 全部类型.iter().map(|s| s.to_string()).collect();
+    for k in 适配器们.keys() {
+        已知们.push(k.clone());
+    }
     for t in &要哪些 {
-        if !全部类型.contains(&t.as_str()) {
-            eprintln!("错误：不认识的产物类型「{t}」（认：{}）", 全部类型.join("、"));
+        if !已知们.iter().any(|x| x == t) {
+            eprintln!("错误：不认识的产物类型「{t}」（认：{}）", 已知们.join("、"));
             return ExitCode::from(2);
         }
     }
@@ -677,9 +1118,6 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
                    用 --存根 指给它，或者 `--目标` 里去掉「安装包」。");
         return ExitCode::from(2);
     }
-    // M290：`--安装器 inno` **明确报错**（退出码 2），绝不静默换成自研产物 ——
-    // 静默换的代价是「作者以为拿到的是 Inno 向导版，装出来却是另一套」，
-    // 那种事查起来要一整天（M198 就为它写过一大段说明）。
     match 安装器.as_str() {
         "自研" => {}
         "inno" => {
@@ -704,9 +1142,6 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
         eprintln!("错误：「{源}」里没有文件");
         return ExitCode::from(2);
     }
-    // 🔴 入口必须在**要打包的目录里**（M188 加）：
-    //    入口写错（或者忘了把那个 .jsh 放进目录）时，包照样能出，
-    //    装完双击的后果是「找不到文件」—— 用户看到的是「装了个坏东西」。
     if !入口.is_empty() && !Path::new(&源).join(&入口).is_file() {
         eprintln!(
             "错误：入口「{入口}」不在「{源}」里 —— 装上之后双击会「找不到文件」。\n　　 \
@@ -717,9 +1152,6 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
         eprintln!("错误：建输出目录「{出}」失败：{e}");
         return ExitCode::FAILURE;
     }
-    // 输出目录**必须绝对路径**：产物名与清单里的路径都按它拼，相对路径会在
-    // 临时目录跟「用户在哪儿敲的命令」之间飘（M198 在第三方编译器上踩过，
-    // 那边更糟：编完在输出目录里找不到产物，退出码还是 0）。
     let 出 = match fs::canonicalize(&出) {
         Ok(p) => {
             let s = p.display().to_string();
@@ -730,81 +1162,191 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
 
     let 临时 = std::env::temp_dir().join(format!("jishi-pack-{}", std::process::id()));
     let _ = fs::remove_dir_all(&临时);
-    if let Err(e) = fs::create_dir_all(&临时) {
-        eprintln!("错误：建临时目录失败：{e}");
-        return ExitCode::FAILURE;
+    let 暂存 = 临时.join("暂存");
+    let 内置 = 临时.join("内置");
+    let 内置出 = 内置.join("出");
+    let 输入 = 临时.join("输入");
+    for d in [&暂存, &内置出, &输入] {
+        if let Err(e) = fs::create_dir_all(d) {
+            let _ = fs::remove_dir_all(&临时);
+            eprintln!("错误：建临时目录失败：{e}");
+            return ExitCode::FAILURE;
+        }
     }
-
-    let mut 成品: Vec<(String, String)> = Vec::new();
-    let 结果 = (|| -> Result<(), String> {
-        if 要哪些.iter().any(|t| t == "便携") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("便携"), 带运行时, &引擎, &关联)
-                .map_err(|e| e.message)?;
-            let 目标 = format!("{出}/{}", 文件名(&包));
-            fs::copy(&包, &目标).map_err(|e| format!("复制便携包失败：{e}"))?;
-            成品.push(("便携".to_string(), 目标));
+    let 暂存文件们 = match 造暂存(&源, &文件们, &暂存) {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&临时);
+            eprintln!("错误：{e}");
+            return ExitCode::FAILURE;
         }
-        if 要哪些.iter().any(|t| t == "安装包") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("安装包"), 带运行时, &引擎, &关联)
-                .map_err(|e| e.message)?;
-            let 目标 = format!("{出}/{名字}-{版本}-windows-x64-setup.exe");
-            // M290：载荷就是这一个 zip（清单 + 文件），不再套 Inno 编出来的
-            // 子安装器 —— 壳（`jishi-pack-stub`）自己就是向导。
-            let 包字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
-            let 存根字节 = fs::read(&存根).map_err(|e| format!("读存根失败：{e}"))?;
-            // 尾部索引：`[存根][包][偏移 u64][长度 u64]["JISHIPK1"]`（与 `打包.安装包` 同格式）
-            let mut 全 = Vec::with_capacity(存根字节.len() + 包字节.len() + 24);
-            全.extend_from_slice(&存根字节);
-            全.extend_from_slice(&包字节);
-            全.extend_from_slice(&(存根字节.len() as u64).to_le_bytes());
-            全.extend_from_slice(&(包字节.len() as u64).to_le_bytes());
-            全.extend_from_slice(b"JISHIPK1");
-            fs::write(&目标, &全).map_err(|e| format!("写安装包失败：{e}"))?;
-            成品.push(("安装包".to_string(), 目标));
-        }
-        if 要哪些.iter().any(|t| t == "应用") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("应用"), 带运行时, &引擎, &关联)
-                .map_err(|e| e.message)?;
-            let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
-            let 束 = 临时.join(format!("{名字}.app"));
-            let 内容 = 束.join("Contents");
-            解到(&字节, &内容.join("MacOS"))?;
-            fs::write(内容.join("Info.plist"), 应用清单(&名字, &版本, &入口))
-                .map_err(|e| format!("写 Info.plist 失败：{e}"))?;
-            fs::write(内容.join("PkgInfo"), "APPL????")
-                .map_err(|e| format!("写 PkgInfo 失败：{e}"))?;
-            // `.app` 本身就是产物（macOS 上它是个目录，双击就开）⇒ 落在 `--出`
-            let 成品束 = Path::new(&出).join(format!("{名字}.app"));
-            if 成品束.is_dir() {
-                let _ = fs::remove_dir_all(&成品束);
+    };
+    let 暂存串 = 暂存.display().to_string();
+    let 清单路径 = 输入.join("清单.json");
+    let 清单路径串 = 清单路径.display().to_string();
+    let 基准选项 = 打包选项(&暂存串, &名字, &向导, &版本, &入口, "", 带运行时, &引擎, &关联);
+    match crate::stdlib::pack::清单文本从目录(&暂存串, Some(&基准选项)) {
+        Ok(文) => {
+            if let Err(e) = fs::write(&清单路径, 文) {
+                let _ = fs::remove_dir_all(&临时);
+                eprintln!("错误：写基线清单失败：{e}");
+                return ExitCode::FAILURE;
             }
-            拷树(&束, &成品束)?;
-            let tar = format!("{出}/{名字}-{版本}-macos-arm64.tar.gz");
-            写tar_gz(&成品束, &format!("{名字}.app"), Path::new(&tar))?;
-            成品.push(("应用".to_string(), 成品束.display().to_string()));
-            成品.push(("应用".to_string(), tar));
         }
-        if 要哪些.iter().any(|t| t == "压缩包") {
-            let 包 = 打一个包(&文件们, &源, &临时, &名字, &向导, &版本, &入口, 平台("压缩包"), 带运行时, &引擎, &关联)
-                .map_err(|e| e.message)?;
-            let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
-            let 顶层 = format!("{名字}-{版本}-linux-x64");
-            let 暂存 = 临时.join(&顶层);
-            解到(&字节, &暂存)?;
-            fs::write(暂存.join("install.sh"), 安装脚本(&名字, &入口))
-                .map_err(|e| format!("写 install.sh 失败：{e}"))?;
-            let tar = format!("{出}/{顶层}.tar.gz");
-            写tar_gz(&暂存, &顶层, Path::new(&tar))?;
-            成品.push(("压缩包".to_string(), tar));
+        Err(e) => {
+            let _ = fs::remove_dir_all(&临时);
+            eprintln!("错误：{}", e.message);
+            return ExitCode::FAILURE;
+        }
+    }
+    let 源快照 = 树快照(Path::new(&源));
+
+    let mut 产记录: Vec<(String, String, PathBuf)> = Vec::new();
+    let 构建: Result<(), String> = (|| -> Result<(), String> {
+        for (idx, t) in 要哪些.iter().enumerate() {
+            match t.as_str() {
+                "便携" => {
+                    let 包 = 打一个包(&暂存文件们, &暂存串, &内置, &名字, &向导, &版本,
+                         &入口, 平台("便携"), 带运行时, &引擎, &关联)
+                        .map_err(|e| e.message)?;
+                    let 名 = 文件名(&包);
+                    let 目标 = 内置出.join(&名);
+                    fs::copy(&包, &目标).map_err(|e| format!("复制便携包失败：{e}"))?;
+                    产记录.push(("便携".to_string(), 名, 目标));
+                }
+                "安装包" => {
+                    let 包 = 打一个包(&暂存文件们, &暂存串, &内置, &名字, &向导, &版本,
+                         &入口, 平台("安装包"), 带运行时, &引擎, &关联)
+                        .map_err(|e| e.message)?;
+                    let 名 = format!("{名字}-{版本}-windows-x64-setup.exe");
+                    let 目标 = 内置出.join(&名);
+                    let 包字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
+                    let 存根字节 = fs::read(&存根).map_err(|e| format!("读存根失败：{e}"))?;
+                    let mut 全 = Vec::with_capacity(存根字节.len() + 包字节.len() + 24);
+                    全.extend_from_slice(&存根字节);
+                    全.extend_from_slice(&包字节);
+                    全.extend_from_slice(&(存根字节.len() as u64).to_le_bytes());
+                    全.extend_from_slice(&(包字节.len() as u64).to_le_bytes());
+                    全.extend_from_slice(b"JISHIPK1");
+                    fs::write(&目标, &全).map_err(|e| format!("写安装包失败：{e}"))?;
+                    产记录.push(("安装包".to_string(), 名, 目标));
+                }
+                "应用" => {
+                    let 包 = 打一个包(&暂存文件们, &暂存串, &内置, &名字, &向导, &版本,
+                         &入口, 平台("应用"), 带运行时, &引擎, &关联)
+                        .map_err(|e| e.message)?;
+                    let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
+                    let 束 = 内置.join(format!("{名字}.app"));
+                    let 内容 = 束.join("Contents");
+                    解到(&字节, &内容.join("MacOS"))?;
+                    fs::write(内容.join("Info.plist"), 应用清单(&名字, &版本, &入口))
+                        .map_err(|e| format!("写 Info.plist 失败：{e}"))?;
+                    fs::write(内容.join("PkgInfo"), "APPL????")
+                        .map_err(|e| format!("写 PkgInfo 失败：{e}"))?;
+                    let 成品束 = 内置出.join(format!("{名字}.app"));
+                    if 成品束.is_dir() {
+                        let _ = fs::remove_dir_all(&成品束);
+                    }
+                    拷树(&束, &成品束)?;
+                    let tar名 = format!("{名字}-{版本}-macos-arm64.tar.gz");
+                    let tar = 内置出.join(&tar名);
+                    写tar_gz(&成品束, &format!("{名字}.app"), &tar)?;
+                    产记录.push(("应用".to_string(), format!("{名字}.app"), 成品束));
+                    产记录.push(("应用".to_string(), tar名, tar));
+                }
+                "压缩包" => {
+                    let 包 = 打一个包(&暂存文件们, &暂存串, &内置, &名字, &向导, &版本,
+                         &入口, 平台("压缩包"), 带运行时, &引擎, &关联)
+                        .map_err(|e| e.message)?;
+                    let 字节 = fs::read(&包).map_err(|e| format!("读包失败：{e}"))?;
+                    let 顶层 = format!("{名字}-{版本}-linux-x64");
+                    let 暂存2 = 内置.join(&顶层);
+                    解到(&字节, &暂存2)?;
+                    fs::write(暂存2.join("install.sh"), 安装脚本(&名字, &入口))
+                        .map_err(|e| format!("写 install.sh 失败：{e}"))?;
+                    let tar名 = format!("{顶层}.tar.gz");
+                    let tar = 内置出.join(&tar名);
+                    写tar_gz(&暂存2, &顶层, &tar)?;
+                    产记录.push(("压缩包".to_string(), tar名, tar));
+                }
+                _ => {
+                    let 适配 = 适配器们
+                        .get(t.as_str())
+                        .ok_or_else(|| format!("不认识的产物类型「{t}」"))?
+                        .clone();
+                    let 工作根 = 临时.join(format!("自定义-{idx}"));
+                    let 工作 = 工作根.join("工作");
+                    let 候选出 = 工作根.join("候选出");
+                    let 结果路径 = 工作根.join("结果.json");
+                    let 选项路径 = 工作根.join("选项.json");
+                    fs::create_dir_all(&工作).map_err(|e| format!("建适配器工作目录失败：{e}"))?;
+                    fs::create_dir_all(&候选出).map_err(|e| format!("建适配器输出目录失败：{e}"))?;
+                    let 候选出串 = 候选出.display().to_string();
+                    let 结果串 = 结果路径.display().to_string();
+                    let 选项串 = 选项路径.display().to_string();
+                    写选项json(&选项路径, &适配.名字, &源, &暂存串, &清单路径串,
+                         &候选出串, &结果串, &名字, &向导.显示名, &版本, &入口)?;
+                    let 协议参: Vec<String> = vec![
+                        "--暂存".into(), 暂存串.clone(),
+                        "--清单".into(), 清单路径串.clone(),
+                        "--选项".into(), 选项串,
+                        "--出".into(), 候选出串,
+                        "--结果".into(), 结果串,
+                    ];
+                    跑自定义适配器(&适配, &源, &协议参, &工作)?;
+                    let 新快照 = 树快照(Path::new(&源));
+                    if let Some(d) = 快照差异(&源快照, &新快照) {
+                        return Err(format!(
+                            "适配器「{}」修改了源目录（{d}）—— 打包禁止动源目录",
+                            适配.名字
+                        ));
+                    }
+                    查越界写盘(&工作根, &["候选出", "工作", "结果.json", "选项.json"], &适配.名字)?;
+                    let 产物们 = 读适配器结果(&适配.名字, &结果路径, &候选出)?;
+                    产记录.extend(产物们);
+                }
+            }
         }
         Ok(())
     })();
 
+    let 落盘结果: Result<Vec<(String, String)>, String> = if let Err(e) = 构建 {
+        Err(e)
+    } else {
+        (|| -> Result<Vec<(String, String)>, String> {
+            let mut 成品: Vec<(String, String)> = Vec::new();
+            for (类, 相对, 源路径) in &产记录 {
+                let 目标 = Path::new(&出).join(相对.replace('/', std::path::MAIN_SEPARATOR_STR));
+                if let Some(父) = 目标.parent() {
+                    fs::create_dir_all(父).map_err(|e| format!("建输出目录失败：{e}"))?;
+                }
+                if 源路径.is_dir() {
+                    if 目标.is_dir() {
+                        let _ = fs::remove_dir_all(&目标);
+                    } else if 目标.exists() {
+                        let _ = fs::remove_file(&目标);
+                    }
+                    拷树(源路径, &目标)?;
+                } else {
+                    if 目标.is_dir() {
+                        let _ = fs::remove_dir_all(&目标);
+                    }
+                    fs::copy(源路径, &目标)
+                        .map_err(|e| format!("复制产物「{相对}」失败：{e}"))?;
+                }
+                成品.push((类.clone(), 目标.display().to_string()));
+            }
+            Ok(成品)
+        })()
+    };
     let _ = fs::remove_dir_all(&临时);
-    if let Err(e) = 结果 {
-        eprintln!("错误：{e}");
-        return ExitCode::FAILURE;
-    }
+    let 成品 = match 落盘结果 {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("错误：{e}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     if !安静 {
         for w in &警告 {
