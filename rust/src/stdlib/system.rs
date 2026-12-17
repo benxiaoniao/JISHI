@@ -405,8 +405,7 @@ fn timeout_of(v: Option<&Val>) -> Result<f64, crate::JishiError> {
 
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "系统";
-        // M306：事件钩子。现在只有 `"错误"`（帧循环抛错时调一次，带 {类型,信息,完整}）；
-        // `"显示" / "隐藏" / "内存告警"` 等生命周期钩子在 M310 落地。
+        // M306 + M310：事件钩子 —— 错误 / 显示 / 隐藏 / 内存告警（函数给 `空` = 取消登记）
         "当" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("当", args, 2)?;
             let 事件 = match &args[0] {
@@ -421,13 +420,15 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ))
                 }
             };
-            if 事件 != "错误" {
-                return Err(err_with_hint(
+            if !["错误", "显示", "隐藏", "内存告警"].contains(&事件.as_str()) {
+                return Err(err(
                     "值错误",
-                    format!("「系统.当」认不出事件「{事件}」，现在只有：错误"),
-                    "「显示 / 隐藏 / 内存告警」等生命周期钩子在 M310 落地".into(),
+                    format!(
+                        "「系统.当」认不出事件「{事件}」，现在只有：错误 / 显示 / 隐藏 / 内存告警"
+                    ),
                 ));
             }
+            let 清 = matches!(&args[1], Val::None_);
             let 可调 = matches!(
                 &args[1],
                 Val::Func(_)
@@ -436,17 +437,93 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     | Val::UserMethod { .. }
                     | Val::BoundMethod(_)
             );
-            if !可调 {
+            if !可调 && !清 {
                 return Err(err(
                     "类型错误",
                     format!(
-                        "「系统.当」的「函数」要函数，给的是{}",
+                        "「系统.当」的「函数」要函数或空，给的是{}",
                         crate::type_label(&args[1])
                     ),
                 ));
             }
-            crate::frame::设错误钩子(args[1].clone());
+            if 事件 == "错误" {
+                if 清 {
+                    crate::frame::清错误钩子();
+                } else {
+                    crate::frame::设错误钩子(args[1].clone());
+                }
+            } else {
+                super::platform::设生命周期钩子(&事件, if 清 { None } else { Some(args[1].clone()) });
+            }
             Ok(Val::Bool(true))
+        },
+        // M310：系统.平台() —— 桌面 / 网页 / 微信小游戏 / 抖音小游戏
+        "平台" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("平台", args, 0)?;
+            Ok(Val::Str(super::platform::平台名().into()))
+        },
+        // M310：系统.出口(名, 函数) —— 游戏注册可被宿主触发的入口（`空` 取消）
+        "出口" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("出口", args, 2)?;
+            let 名 = match &args[0] {
+                Val::Str(s) => s.to_string(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「系统.出口」的「名」要文本，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            if 名.trim().is_empty() {
+                return Err(err("值错误", "「系统.出口」的「名」不能是空文本"));
+            }
+            let 清 = matches!(&args[1], Val::None_);
+            let 可调 = matches!(
+                &args[1],
+                Val::Func(_)
+                    | Val::WalkFn(_)
+                    | Val::Builtin(_)
+                    | Val::UserMethod { .. }
+                    | Val::BoundMethod(_)
+            );
+            if !可调 && !清 {
+                return Err(err(
+                    "类型错误",
+                    format!(
+                        "「系统.出口」的「函数」要函数或空，给的是{}",
+                        crate::type_label(&args[1])
+                    ),
+                ));
+            }
+            super::platform::登记出口(&名, if 清 { None } else { Some(args[1].clone()) });
+            Ok(Val::Bool(true))
+        },
+        // M310：系统.进口(名, 数据=空) —— 触发同名的出口回调（没登记给假）
+        "进口" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
+            need_range("进口", args, 1, 2)?;
+            let 名 = match &args[0] {
+                Val::Str(s) => s.to_string(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「系统.进口」的「名」要文本，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            if 名.trim().is_empty() {
+                return Err(err("值错误", "「系统.进口」的「名」不能是空文本"));
+            }
+            let 数据 = match args.get(1) {
+                None | Some(Val::None_) => crate::dict_new(Vec::new()),
+                Some(v) => v.clone(),
+            };
+            super::platform::触发出口(vm, &名, 数据)
         },
         // M185：把那件东西交给**系统**去开 —— 默认程序 / 浏览器 / 文件管理器。
         //

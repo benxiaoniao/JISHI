@@ -411,6 +411,22 @@ fn 目标平台() -> &'static str {
     }
 }
 
+/// 当前环境名（宿主.接入 声明过就用声明值，否则按编译目标：wasm=页面，原生=命令行）。
+pub(crate) fn 当前环境() -> String {
+    态.with(|c| c.borrow().平台.clone()).unwrap_or_else(|| 目标平台().to_string())
+}
+
+/// 宿主.接入 的「能力」覆写里某一项的值（没有给 `None`）。
+pub(crate) fn 能力覆写值(键: &str) -> Option<Val> {
+    态.with(|c| {
+        c.borrow()
+            .能力覆写
+            .iter()
+            .find(|(k, _)| k == 键)
+            .map(|(_, v)| v.clone())
+    })
+}
+
 /// 所有 `Val` 里「能当函数调」的那几种。
 fn 是函数(v: &Val) -> bool {
     matches!(

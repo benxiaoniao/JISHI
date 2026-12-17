@@ -142,6 +142,7 @@ pub extern "C" fn jishi_run(ptr: *const u8, len: usize) -> i32 {
     jishi_ffi::stdlib::host::重置();
     jishi_ffi::stdlib::input::重置();
     jishi_ffi::stdlib::gamekit::重置存档();
+    jishi_ffi::stdlib::platform::重置();
 
     let (json, vm) = sandbox::run_sandboxed_keep(&src, &o, "<playground>");
     set_out(json);

@@ -698,9 +698,9 @@ def test_文档与模块清单齐全():
     assert mods["宿主"] == ["接入", "能力"], mods["宿主"]
     assert mods["资源"] == ["设根", "设分包", "解析", "读文本", "读字节"], mods["资源"]
     assert "当" in mods["系统"], mods["系统"]
-    assert len(s["stdlib"]) == 63, len(s["stdlib"])
-    # M307：`操控` 触摸层 +6 ⇒ 723；M308：`图形` 显示适配 +13 ⇒ 736；M309：资源 +3 / 声音 +2 / 存档 +6 ⇒ 747
-    assert sum(len(v) for v in mods.values()) == 747
+    assert len(s["stdlib"]) == 64, len(s["stdlib"])
+    # M307：+6 ⇒ 723；M308：+13 ⇒ 736；M309：+11 ⇒ 747；M310：平台 +5 + 系统 +3 ⇒ 755
+    assert sum(len(v) for v in mods.values()) == 755
     docs = " ".join(s["module_docs"].get("宿主", []))
     assert "宿主.接入" in docs and "宿主.能力" in docs
     docs2 = " ".join(s["module_docs"].get("资源", []))

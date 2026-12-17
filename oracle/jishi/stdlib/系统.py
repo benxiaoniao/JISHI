@@ -18,29 +18,88 @@ __all__ = [
     "系统名", "系统版本", "机器架构", "处理器",
     "当前目录", "改目录", "环境变量", "设环境变量",
     "执行", "执行详细", "并行执行", "退出码", "打开", "主机名", "参数",
-    "CPU核数", "当",
+    "CPU核数", "当", "平台", "出口", "进口",
 ]
 
 #: M306：`系统.当("错误", 函数)` 登记的钩子（命令行没有帧循环，登记了也不会触发）。
 _错误钩子 = None
+#: M310：生命周期钩子（显示 / 隐藏 / 内存告警）—— 命令行不会触发，只做校验与登记。
+_生命周期: dict = {}
+#: M310：`系统.出口(名, 函数)` 登记的入口（宿主/`系统.进口` 触发）。
+_出口表: dict = {}
 
 
 def _重置() -> None:
     global _错误钩子
     _错误钩子 = None
+    _生命周期.clear()
+    _出口表.clear()
 
 
 def 当(事件, 函数) -> bool:
-    """M306：登记事件钩子 —— 现在只有 `"错误"`（帧循环抛错时调一次，带 {类型, 信息, 完整}）。"""
+    """M306 + M310：登记事件钩子 —— `错误`（帧循环抛错时调一次，收 {类型, 信息, 完整}）/
+    `显示` / `隐藏` / `内存告警`（收 {事件, …}）。函数给 `空` = 取消登记。"""
     if not isinstance(事件, str):
         raise RunTypeError(f"「系统.当」的「事件」要文本，给的是{type_name(事件)}")
-    if 事件 != "错误":
-        raise RunValueError(f"「系统.当」认不出事件「{事件}」，现在只有：错误")
+    if 事件 not in ("错误", "显示", "隐藏", "内存告警"):
+        raise RunValueError(
+            f"「系统.当」认不出事件「{事件}」，现在只有：错误 / 显示 / 隐藏 / 内存告警")
+    if 函数 is None:
+        if 事件 == "错误":
+            global _错误钩子
+            _错误钩子 = None
+        else:
+            _生命周期.pop(事件, None)
+        return True
     if not callable(函数):
-        raise RunTypeError(f"「系统.当」的「函数」要函数，给的是{type_name(函数)}")
-    global _错误钩子
-    _错误钩子 = 函数
+        raise RunTypeError(f"「系统.当」的「函数」要函数或空，给的是{type_name(函数)}")
+    if 事件 == "错误":
+        _错误钩子 = 函数
+    else:
+        _生命周期[事件] = 函数
     return True
+
+
+def 平台() -> str:
+    """M310：当前平台名 —— `"桌面"` / `"网页"` / `"微信小游戏"` / `"抖音小游戏"`。"""
+    from . import 宿主
+    c = 宿主.能力()
+    名 = c.get("平台名")
+    if isinstance(名, str) and 名.strip():
+        return 名
+    env = c.get("平台", "命令行")
+    if env == "页面":
+        return "网页"
+    if env == "小游戏":
+        return "小游戏"
+    return "桌面"
+
+
+def 出口(名, 函数) -> bool:
+    """M310：`系统.出口(名, 函数)` —— 游戏注册可被宿主 / `系统.进口` 触发的入口（`空` 取消）。"""
+    if not isinstance(名, str):
+        raise RunTypeError(f"「系统.出口」的「名」要文本，给的是{type_name(名)}")
+    if 名.strip() == "":
+        raise RunValueError("「系统.出口」的「名」不能是空文本")
+    if 函数 is None:
+        _出口表.pop(名, None)
+        return True
+    if not callable(函数):
+        raise RunTypeError(f"「系统.出口」的「函数」要函数或空，给的是{type_name(函数)}")
+    _出口表[名] = 函数
+    return True
+
+
+def 进口(名, 数据=None):
+    """M310：`系统.进口(名, 数据)` —— 触发同名出口回调（没登记给 `假`）。"""
+    if not isinstance(名, str):
+        raise RunTypeError(f"「系统.进口」的「名」要文本，给的是{type_name(名)}")
+    if 名.strip() == "":
+        raise RunValueError("「系统.进口」的「名」不能是空文本")
+    fn = _出口表.get(名)
+    if fn is None:
+        return False
+    return fn({} if 数据 is None else 数据)
 
 
 def 系统名() -> str:

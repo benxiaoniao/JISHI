@@ -297,6 +297,12 @@ pub fn 跑一帧(vm: &mut crate::VM, 帧号: i64, 间隔毫秒: f64) -> Result<(
     };
     // M309：宿主外部写入（`引擎.通知存档外部写入`）的排队事件，每帧开头派发给 `存档.当("外部写入")`
     crate::stdlib::gamekit::同步外部写入(vm)?;
+    // M310：平台事件 / 生命周期 / 宿主进口 在帧边界派发（不在帧内重入）；
+    // 隐藏期间停帧（`系统.当("隐藏")` 之后不调 `每帧`，`显示` 后续上）
+    crate::stdlib::platform::同步(vm)?;
+    if crate::stdlib::platform::隐藏中() {
+        return Ok(());
+    }
     crate::调用值(
         vm,
         每帧,

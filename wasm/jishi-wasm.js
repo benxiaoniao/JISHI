@@ -145,6 +145,10 @@
     // ---- M309：存档外部写入事件队列 ----
     //: 宿主调 `引擎.通知存档外部写入(名, 值)` 排队；Rust 在每个存档入口 / 每帧拉走
     this._存事件 = [];
+
+    // ---- M310：平台桥事件队列（生命周期 / 平台事件 / 宿主进口 / 异步调用完成）----
+    //: 宿主调 `引擎.生命周期/平台事件/进口` 排队；Rust 在帧边界（frame::跑一帧 开头）派发
+    this._平台事件 = [];
   }
 
   /** 当前平台名（报错文案前缀用；没声明按「页面」）。 */
@@ -232,6 +236,8 @@
     // M309：外部写入事件队列 / 声音后端选择每段重置（`_声` 保留：句柄表跨段仍是同一个号）
     this._存事件 = [];
     this._声选择 = "自动";
+    // M310：平台事件队列每段重置（回调登记由 Rust `platform::重置` 清）
+    this._平台事件 = [];
     return this._call("jishi_run", source);
   };
 
@@ -689,6 +695,36 @@
     return { 已用: 已用, 上限: 上限 };
   };
 
+  /** M310：取宿主平台桥（`opts.host.平台`；没有给 null）。 */
+  Jishi.prototype._平台桥 = function () {
+    return (this._hostBackends && this._hostBackends["平台"]) || null;
+  };
+
+  /** M310：宿主生命周期事件（"显示" / "隐藏" / "内存告警"）。帧边界派发。
+   *  `隐藏` 之后帧循环停（`jishi_frame` 跳过 `每帧`），`显示` 后恢复。 */
+  Jishi.prototype.生命周期 = function (事件, 数据) {
+    this._平台事件.push({ 类: "生命周期", 名: String(事件 == null ? "" : 事件),
+                         数据: 数据 === undefined ? {} : 数据 });
+    return true;
+  };
+  Jishi.prototype.通知显示 = function (数据) { return this.生命周期("显示", 数据); };
+  Jishi.prototype.通知隐藏 = function (数据) { return this.生命周期("隐藏", 数据); };
+  Jishi.prototype.通知内存告警 = function (数据) { return this.生命周期("内存告警", 数据); };
+
+  /** M310：平台事件（宿主的异步回调 / 适配层事件 → 游戏 `平台.绑定(名, 回调)`）。 */
+  Jishi.prototype.平台事件 = function (名, 数据) {
+    this._平台事件.push({ 类: "平台", 名: String(名 == null ? "" : 名),
+                         数据: 数据 === undefined ? {} : 数据 });
+    return true;
+  };
+
+  /** M310：宿主「进口」—— 触发游戏 `系统.出口(名, 函数)` 登记的入口。 */
+  Jishi.prototype.进口 = function (名, 数据) {
+    this._平台事件.push({ 类: "进口", 名: String(名 == null ? "" : 名),
+                         数据: 数据 === undefined ? {} : 数据 });
+    return true;
+  };
+
   /** M309：宿主通知「外部写入」了一条存档（`存档.当("外部写入", 回调)` 会用）。
    *  `值` 是基石值对应的 JS 值（JSON 可序列化）。Rust 在每个存档入口 / 每帧派发。 */
   Jishi.prototype.通知存档外部写入 = function (名, 值) {
@@ -934,6 +970,70 @@
         }
         throw new Error("没有资源后端：「资源.读字节」要 `宿主.接入({\"资源\": {\"读字节\": 函数…}})`"
           + " 或 JishiWasm.load 的 opts.host.资源.读字节");
+      }
+
+      // ---- M310：平台桥 / 生命周期 / 共享画布 ----
+      case "平台事件": return this._平台事件.length ? this._平台事件.shift() : null;
+      case "平台名称": {
+        var 桥0 = this._平台桥();
+        if (桥0 && typeof 桥0.名称 === "function") {
+          try { var 桥名 = 桥0.名称(); if (桥名) return String(桥名); } catch (_) {}
+        }
+        var 平 = this._平台名();
+        if (平 === "小游戏") return "小游戏";
+        if (平 === "页面") return "网页";
+        return "桌面";
+      }
+      case "平台有": {
+        var 桥1 = this._平台桥();
+        if (!桥1) return false;
+        var 能名 = String(a[0]);
+        try {
+          if (typeof 桥1.有 === "function") return !!桥1.有(能名);
+          if (typeof 桥1.能力 === "function") {
+            var 表 = 桥1.能力() || {};
+            return !!表[能名];
+          }
+        } catch (_) { return false; }
+        return false;
+      }
+      case "平台桥能力": {
+        var 桥2 = this._平台桥();
+        if (桥2 && typeof 桥2.能力 === "function") {
+          try { var 能表 = 桥2.能力(); if (能表 && typeof 能表 === "object") return 能表; } catch (_) {}
+        }
+        return {};
+      }
+      case "平台调用": {
+        var 桥3 = this._平台桥();
+        if (!桥3 || typeof 桥3.调用 !== "function") return false;
+        var 调能 = String(a[0]);
+        var 调参 = JSON.parse(a[1] || "{}") || {};
+        var 回 = 桥3.调用(调能, 调参);
+        if (回 && typeof 回.then === "function") {
+          var 自3 = this;
+          回.then(function (结果) {
+            自3._平台事件.push({ 类: "平台", 名: "调用完成",
+                                数据: { 能力: 调能, 成功: true, 结果: 结果 === undefined ? null : 结果 } });
+          }, function (错3) {
+            自3._平台事件.push({ 类: "平台", 名: "调用完成",
+                                数据: { 能力: 调能, 成功: false,
+                                      错误: String((错3 && (错3.message || 错3.errMsg)) || 错3) } });
+          });
+          return true;   // 已发起；结果走 平台.绑定("调用完成", 回调)
+        }
+        return 回 === undefined ? true : 回;
+      }
+      case "平台贴共享": {
+        var 桥4 = this._平台桥();
+        if (!桥4 || typeof 桥4.取共享画布 !== "function") return false;
+        var 共画 = null;
+        try { 共画 = 桥4.取共享画布(); } catch (_) { 共画 = null; }
+        if (!共画 || !this._ctx) return false;
+        var 贴x = Number(a[0]) || 0, 贴y = Number(a[1]) || 0;
+        var 贴宽 = Number(a[2]) || 0, 贴高 = Number(a[3]) || 0;
+        this._画(function (ctx) { ctx.drawImage(共画, 贴x, 贴y, 贴宽, 贴高); });
+        return true;
       }
 
       // ---- M308：显示适配 / 镜头 / 层次 / 贴图 / 帧率 ----
