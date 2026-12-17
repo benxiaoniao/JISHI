@@ -1717,19 +1717,103 @@ const 格式版本: i64 = 1;
 /// M197：「自动存」写进这个槽（固定名）。用户读它就跟读别的槽一样。
 const 自动槽: &str = "自动";
 
-fn 页面检查() -> Result<(), JishiError> {
-    #[cfg(target_arch = "wasm32")]
-    {
+// M309：存档状态（外部写入回调 / 最后一次错误）—— 每跑一段源码重置。
+#[derive(Default)]
+struct 存状态 {
+    外部回调: Option<Val>,
+    错误: String,
+    同步中: bool,
+}
+
+thread_local! {
+    static 存态: RefCell<存状态> = RefCell::new(存状态::default());
+}
+
+/// 每跑一段源码重置（wasm `jishi_run` 调；原生一进程一次）。
+pub fn 重置存档() {
+    存态.with(|c| *c.borrow_mut() = 存状态::default());
+}
+
+/// 无存储平台（命令行 / 没有 localStorage / 没注入存储后端）上的口径：
+/// `读` 给默认值、`存` 给 `假` 并在这里记一条可读的错误文案。
+const 无存储文案: &str = "这个平台没有存档：「存档」要页面 / 窗口 / 小游戏的本地存储（命令行上没有）。";
+
+fn 记错(msg: String) {
+    存态.with(|c| c.borrow_mut().错误 = msg);
+}
+
+fn 清错() {
+    存态.with(|c| c.borrow_mut().错误.clear());
+}
+
+fn 当前错() -> Option<String> {
+    存态.with(|c| {
+        let e = c.borrow().错误.clone();
+        if e.is_empty() { None } else { Some(e) }
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn 有存储() -> bool {
+    match super::browser::host_call("存档有存储", &[]) {
+        Ok(Val::Bool(b)) => b,
+        _ => false,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn 有存储() -> bool {
+    false
+}
+
+/// M309：把 JS 侧排队的外部写入事件派发给 `存档.当("外部写入", 回调)`。
+/// 每帧开头（`frame::跑一帧`）与每个存档入口都调一次；没有登记回调就顺手丢掉。
+pub fn 同步外部写入(vm: &mut dyn BuiltinHost) -> Result<(), JishiError> {
+    let 重入 = 存态.with(|c| {
+        let mut st = c.borrow_mut();
+        if st.同步中 {
+            true
+        } else {
+            st.同步中 = true;
+            false
+        }
+    });
+    if 重入 {
+        return Ok(());
+    }
+    let 结果 = (|| -> Result<(), JishiError> {
+        loop {
+            #[cfg(target_arch = "wasm32")]
+            let 事件 = super::browser::host_call("存档事件", &[])?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let 事件 = Val::None_;
+            let Val::Dict(d) = 事件 else {
+                break;
+            };
+            let 名 = crate::dict_get(&d.borrow(), &Val::Str("名".into()))
+                .map(|v| crate::display(&v))
+                .unwrap_or_default();
+            let 值 = crate::dict_get(&d.borrow(), &Val::Str("值".into())).unwrap_or(Val::None_);
+            let 回调 = 存态.with(|c| c.borrow().外部回调.clone());
+            if let Some(cb) = 回调 {
+                let 参 = crate::dict_new(vec![
+                    (Val::Str("名".into()), Val::Str(名.as_str().into())),
+                    (Val::Str("值".into()), 值),
+                ]);
+                vm.call_value(cb, vec![参])?;
+            }
+        }
         Ok(())
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        Err(err_with_hint(
-            "运行期错误",
-            "这个平台没有存档：「存档」要页面的 localStorage（命令行和 Node 上没有）。",
-            "在页面 / 窗口里跑，或者自己用「文件」模块存成 JSON".into(),
-        ))
-    }
+    })();
+    存态.with(|c| c.borrow_mut().同步中 = false);
+    结果
+}
+
+fn 是函数(v: &Val) -> bool {
+    matches!(
+        v,
+        Val::Func(_) | Val::WalkFn(_) | Val::Builtin(_) | Val::UserMethod { .. } | Val::BoundMethod(_)
+    )
 }
 
 /// 调 `浏览器` 的那三个存储操作（走同一条通道）。
@@ -1775,12 +1859,38 @@ fn 写索引(名们: &[String]) -> Result<(), JishiError> {
     Ok(())
 }
 
+/// 把内部包 `{"版本":1,"值":…}` 拆成 `值` 的 Jv（版本不对 / 坏包给 `None`）。
+fn 解包值(包文: &str) -> Option<crate::jsonw::Jv> {
+    let Ok(crate::json::Json::Obj(o)) = crate::json::parse(包文) else {
+        return None;
+    };
+    match o.get("版本") {
+        Some(crate::json::Json::Int(v)) if *v == 格式版本 as i128 => {}
+        _ => return None,
+    }
+    let 值j = o.get("值")?;
+    let 值v = super::browser::值_of(值j);
+    crate::sandbox::val_to_jv(&值v).ok()
+}
+
+/// 写一个槽（包文本已备好）：成功 `Ok(())`，失败 `Err(文案)`。
+fn 写槽(名: &str, 包文: &str) -> Result<(), String> {
+    if let Err(e) = 存本地(&format!("{前缀}{名}"), 包文) {
+        return Err(format!("写存档「{名}」失败：{}", e.message));
+    }
+    let mut 名们 = 索引().map_err(|e| format!("写存档「{名}」的索引失败：{}", e.message))?;
+    if !名们.iter().any(|n| n == 名) {
+        名们.push(名.to_string());
+        写索引(&名们).map_err(|e| format!("写存档「{名}」的索引失败：{}", e.message))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn save_module() -> HashMap<String, Val> {
     table! { "存档";
-        // 存(名, 值)
+        // 存(名, 值) → 真 / 假（写失败不抛错；原因看 存档.错误()）
         "存" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("存", args, 2)?;
-            页面检查()?;
             let 名 = 文本(&args[0], "存", "名")?;
             let jv = crate::sandbox::val_to_jv(&args[1]).map_err(|t| {
                 err_with_hint(
@@ -1789,26 +1899,33 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
                     "存档只收 数字 / 文本 / 布尔 / 空 / 列表 / 字典".into(),
                 )
             })?;
+            同步外部写入(vm)?;
             if let Some(r) = super::host::调后端(vm, "存档", "存", args.to_vec()) { return r; }
+            if !有存储() {
+                记错(无存储文案.to_string());
+                return Ok(Val::Bool(false));
+            }
             let 文 = crate::jsonw::dump_compact(&jv);
             let 包 = format!("{{\"版本\":{},\"值\":{}}}", 格式版本, 文);
-            存本地(&format!("{前缀}{名}"), &包)?;
-            // 维护索引（同一个名字只记一次）
-            let mut 名们 = 索引()?;
-            if !名们.iter().any(|n| *n == 名) {
-                名们.push(名.clone());
-                写索引(&名们)?;
+            match 写槽(&名, &包) {
+                Ok(()) => { 清错(); Ok(Val::Bool(true)) }
+                Err(msg) => { 记错(msg); Ok(Val::Bool(false)) }
             }
-            Ok(Val::Bool(true))
         },
-        // 读(名, 默认?)
+        // 读(名, 默认?) —— 没存过 / 坏了 / 版本不对 / 无存储平台都返回默认值（**永不抛错**）
         "读" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("读", args, 1, 2)?;
-            页面检查()?;
             let 名 = 文本(&args[0], "读", "名")?;
             let 默认 = args.get(1).cloned().unwrap_or(Val::None_);
+            同步外部写入(vm)?;
             if let Some(r) = super::host::调后端(vm, "存档", "读", args.to_vec()) { return r; }
-            let Some(文) = 读本地(&format!("{前缀}{名}"))? else {
+            if !有存储() {
+                return Ok(默认);
+            }
+            let Some(文) = (match 读本地(&format!("{前缀}{名}")) {
+                Ok(x) => x,
+                Err(_) => None,
+            }) else {
                 return Ok(默认);
             };
             // 🔴 **存档坏了不该让游戏起不来**：解析不出 / 版本不对 ⇒ 返回默认，**不抛错**。
@@ -1824,47 +1941,75 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
                 None => Ok(默认),
             }
         },
-        // 删(名)
+        // 删(名) → 真 / 假
         "删" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need("删", args, 1)?;
-            页面检查()?;
             let 名 = 文本(&args[0], "删", "名")?;
+            同步外部写入(vm)?;
             if let Some(r) = super::host::调后端(vm, "存档", "删", args.to_vec()) { return r; }
-            super::browser::host_call("删本地", &[Val::Str(format!("{前缀}{名}").into())])?;
-            let 名们: Vec<String> = 索引()?.into_iter().filter(|n| *n != 名).collect();
-            写索引(&名们)?;
+            if !有存储() {
+                记错(无存储文案.to_string());
+                return Ok(Val::Bool(false));
+            }
+            if let Err(e) = super::browser::host_call("删本地", &[Val::Str(format!("{前缀}{名}").into())]) {
+                记错(format!("删存档「{名}」失败：{}", e.message));
+                return Ok(Val::Bool(false));
+            }
+            let 名们: Vec<String> = 索引().unwrap_or_default().into_iter().filter(|n| *n != 名).collect();
+            if let Err(e) = 写索引(&名们) {
+                记错(format!("删存档「{名}」的索引失败：{}", e.message));
+                return Ok(Val::Bool(false));
+            }
+            清错();
             Ok(Val::Bool(true))
         },
-        // 清()
+        // 清() → 清了几条（无存储给 0）
         "清" => |_args: &[Val], vm: &mut dyn BuiltinHost| -> R {
-            页面检查()?;
+            同步外部写入(vm)?;
             if let Some(r) = super::host::调后端(vm, "存档", "清", Vec::new()) { return r; }
-            let 名们 = 索引()?;
+            if !有存储() {
+                记错(无存储文案.to_string());
+                return Ok(Val::Int(crate::jint::JInt::new(0)));
+            }
+            let 名们 = match 索引() { Ok(x) => x, Err(_) => Vec::new() };
+            let mut 删了 = 0usize;
             for 名 in &名们 {
-                super::browser::host_call(
+                match super::browser::host_call(
                     "删本地",
                     &[Val::Str(format!("{前缀}{名}").into())],
-                )?;
+                ) {
+                    Ok(_) => 删了 += 1,
+                    Err(e) => {
+                        记错(format!("清存档时删「{名}」失败：{}", e.message));
+                        return Ok(Val::Int(crate::jint::JInt::new(删了 as i128)));
+                    }
+                }
             }
-            super::browser::host_call("删本地", &[Val::Str(索引键.into())])?;
-            Ok(Val::Int(crate::jint::JInt::new(名们.len() as i128)))
+            if let Err(e) = super::browser::host_call("删本地", &[Val::Str(索引键.into())]) {
+                记错(format!("清存档时删索引失败：{}", e.message));
+                return Ok(Val::Int(crate::jint::JInt::new(删了 as i128)));
+            }
+            清错();
+            Ok(Val::Int(crate::jint::JInt::new(删了 as i128)))
         },
 
         // ---- M197：槽们 / 自动存 -------------------------------------------
         "槽们" => |_args: &[Val], vm: &mut dyn BuiltinHost| -> R {
-            页面检查()?;
+            同步外部写入(vm)?;
             if let Some(r) = super::host::调后端(vm, "存档", "槽们", Vec::new()) { return r; }
-            let mut 名们 = 索引()?;
+            if !有存储() {
+                return Ok(crate::list_new(Vec::new()));
+            }
+            let mut 名们 = 索引().unwrap_or_default();
             名们.sort();
             Ok(crate::list_new(
                 名们.into_iter().map(|n| Val::Str(n.as_str().into())).collect(),
             ))
         },
         // 自动存(值, 间隔毫秒?) —— 只把「要存什么」交给宿主，落盘由宿主的定时器做
-        // （每帧写 localStorage 是同步 IO，会把主线程卡住）
+        // （每帧写 localStorage 是同步 IO，会把主线程卡住）；无存储 / 交不出去给 假。
         "自动存" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("自动存", args, 1, 2)?;
-            页面检查()?;
             let 毫 = match args.get(1) {
                 None | Some(Val::None_) => 30000.0,
                 Some(v) => 数(v, "自动存", "间隔毫秒")?,
@@ -1875,8 +2020,6 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
                     format!("「自动存」的间隔至少 16 毫秒（一帧），现在是 {毫}"),
                 ));
             }
-            // 与 `存` 用同一套序列化 + 同一个包格式（版本 + 值）——
-            // 这样 `读("自动")` 读得出来
             let jv = crate::sandbox::val_to_jv(&args[0]).map_err(|t| {
                 err_with_hint(
                     "类型错误",
@@ -1886,8 +2029,13 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
             })?;
             let 文 = crate::jsonw::dump_compact(&jv);
             let 包 = format!("{{\"版本\":{},\"值\":{}}}", 格式版本, 文);
+            同步外部写入(vm)?;
             if let Some(r) = super::host::调后端(vm, "存档", "自动存", args.to_vec()) { return r; }
-            super::browser::host_call(
+            if !有存储() {
+                记错(无存储文案.to_string());
+                return Ok(Val::Bool(false));
+            }
+            match super::browser::host_call(
                 "自动存",
                 &[
                     Val::Str(包.into()),
@@ -1895,7 +2043,195 @@ pub(crate) fn save_module() -> HashMap<String, Val> {
                     Val::Str(format!("{前缀}{}", 自动槽).into()),
                     Val::Str(索引键.into()),
                 ],
-            )
+            ) {
+                Ok(_) => { 清错(); Ok(Val::Bool(true)) }
+                Err(e) => { 记错(format!("自动存排不进去：{}", e.message)); Ok(Val::Bool(false)) }
+            }
+        },
+
+        // ---- M309：配额 / 导出导入 / 外部写入回调 / 错误 / 设后端 ---------
+
+        // 配额() → {已用: 字节, 上限: 字节}（未知/无存储给 0，不猜）
+        "配额" => |_args: &[Val], vm: &mut dyn BuiltinHost| -> R {
+            同步外部写入(vm)?;
+            if let Some(r) = super::host::调后端(vm, "存档", "配额", Vec::new()) { return r; }
+            let 零 = || {
+                crate::dict_new(vec![
+                    (Val::Str("已用".into()), Val::Int(crate::jint::JInt::new(0))),
+                    (Val::Str("上限".into()), Val::Int(crate::jint::JInt::new(0))),
+                ])
+            };
+            if !有存储() {
+                return Ok(零());
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                match super::browser::host_call("存档配额", &[]) {
+                    Ok(Val::Dict(d)) => {
+                        let 取整 = |k: &str| -> i128 {
+                            match crate::dict_get(&d.borrow(), &Val::Str(k.into())) {
+                                Some(Val::Int(i)) => i.get(),
+                                Some(Val::Float(f)) => f as i128,
+                                _ => 0,
+                            }
+                        };
+                        let (已用, 上限) = (取整("已用"), 取整("上限"));
+                        Ok(crate::dict_new(vec![
+                            (Val::Str("已用".into()), Val::Int(crate::jint::JInt::new(已用))),
+                            (Val::Str("上限".into()), Val::Int(crate::jint::JInt::new(上限))),
+                        ]))
+                    }
+                    _ => Ok(零()),
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                Ok(零())
+            }
+        },
+        // 导出(名) → 可搬的文本（没存过 / 坏了 / 无存储平台给 空）
+        "导出" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
+            need("导出", args, 1)?;
+            let 名 = 文本(&args[0], "导出", "名")?;
+            同步外部写入(vm)?;
+            if let Some(r) = super::host::调后端(vm, "存档", "导出", args.to_vec()) { return r; }
+            if !有存储() {
+                return Ok(Val::None_);
+            }
+            let Some(包文) = 读本地(&format!("{前缀}{名}")).ok().flatten() else {
+                return Ok(Val::None_);
+            };
+            let Some(值jv) = 解包值(&包文) else {
+                return Ok(Val::None_);
+            };
+            let 出 = format!(
+                "{{\"导出\":\"基石存档\",\"版\":1,\"名\":{},\"值\":{}}}",
+                crate::jsonw::esc(&名),
+                crate::jsonw::dump_compact(&值jv)
+            );
+            Ok(Val::Str(出.as_str().into()))
+        },
+        // 导入(名, 文本) → 真 / 假（文本不合格报 值错误；写不进去给 假 + 错误()）
+        "导入" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
+            need("导入", args, 2)?;
+            let 名参数 = 文本(&args[0], "导入", "名")?;
+            let 文本参 = 文本(&args[1], "导入", "文本")?;
+            // 格式校验在任何宿主上先做（错的文本不能因为没存储就静默）
+            if 文本参.trim_start().starts_with("null") || !文本参.contains('{') {
+                return Err(err(
+                    "值错误",
+                    "「存档.导入」的文本不是基石存档导出格式（要 {\"导出\": \"基石存档\", \"版\": 1, \"名\": …, \"值\": …}）",
+                ));
+            }
+            let Ok(crate::json::Json::Obj(o)) = crate::json::parse(&文本参) else {
+                return Err(err(
+                    "值错误",
+                    "「存档.导入」的文本不是合法 JSON（要 {\"导出\": \"基石存档\", \"版\": 1, \"名\": …, \"值\": …}）",
+                ));
+            };
+            match o.get("导出") {
+                Some(crate::json::Json::Str(s)) if s == "基石存档" => {}
+                _ => {
+                    return Err(err(
+                        "值错误",
+                        "「存档.导入」的文本不是基石存档导出格式（缺「导出」: \"基石存档\"）",
+                    ))
+                }
+            }
+            match o.get("版") {
+                Some(crate::json::Json::Int(v)) if *v == 1 => {}
+                Some(crate::json::Json::Int(v)) => {
+                    return Err(err(
+                        "值错误",
+                        format!("「存档.导入」的导出格式版本「{v}」不认识（只认版本 1）"),
+                    ))
+                }
+                _ => {
+                    return Err(err(
+                        "值错误",
+                        "「存档.导入」的文本缺「版」或不是整数（只认版本 1）",
+                    ))
+                }
+            }
+            let 内嵌名 = match o.get("名") {
+                Some(crate::json::Json::Str(s)) if !s.trim().is_empty() => s.clone(),
+                _ => {
+                    return Err(err(
+                        "值错误",
+                        "「存档.导入」的文本缺「名」或「名」不是非空文本",
+                    ))
+                }
+            };
+            let Some(值j) = o.get("值") else {
+                return Err(err("值错误", "「存档.导入」的文本缺「值」"));
+            };
+            let 值v = super::browser::值_of(值j);
+            let jv = crate::sandbox::val_to_jv(&值v).map_err(|t| {
+                err_with_hint(
+                    "类型错误",
+                    format!("导入不了：值里有「{t}」这类东西，转不成 JSON"),
+                    "存档只收 数字 / 文本 / 布尔 / 空 / 列表 / 字典".into(),
+                )
+            })?;
+            let 目标名 = if 名参数.trim().is_empty() { 内嵌名 } else { 名参数 };
+            let 包 = format!("{{\"版本\":{},\"值\":{}}}", 格式版本, crate::jsonw::dump_compact(&jv));
+            同步外部写入(vm)?;
+            if let Some(r) = super::host::调后端(
+                vm,
+                "存档",
+                "导入",
+                vec![Val::Str(目标名.as_str().into()), args[1].clone()],
+            ) { return r; }
+            if !有存储() {
+                记错(无存储文案.to_string());
+                return Ok(Val::Bool(false));
+            }
+            match 写槽(&目标名, &包) {
+                Ok(()) => { 清错(); Ok(Val::Bool(true)) }
+                Err(msg) => { 记错(msg); Ok(Val::Bool(false)) }
+            }
+        },
+        // 当("外部写入", 回调?) —— 宿主外部写入存档时的回调，收 {"名", "值"}
+        "当" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("当", args, 2)?;
+            let 事件 = 文本(&args[0], "当", "事件")?;
+            if 事件 != "外部写入" {
+                return Err(err(
+                    "值错误",
+                    format!("「存档.当」只认事件「外部写入」，给的是「{事件}」"),
+                ));
+            }
+            match &args[1] {
+                Val::None_ => {
+                    存态.with(|c| c.borrow_mut().外部回调 = None);
+                }
+                v if 是函数(v) => {
+                    let f = v.clone();
+                    存态.with(|c| c.borrow_mut().外部回调 = Some(f));
+                }
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「存档.当」的「回调」要函数或空，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            }
+            Ok(Val::Bool(true))
+        },
+        // 错误() → 最近一次写失败的原因（没有给 空）
+        "错误" => |_args: &[Val], vm: &mut dyn BuiltinHost| -> R {
+            let _ = 同步外部写入(vm);
+            match 当前错() {
+                None => Ok(Val::None_),
+                Some(s) => Ok(Val::Str(s.as_str().into())),
+            }
+        },
+        // 设后端(后端) —— "默认" / "网页" / "宿主" / 后端函数表；校验通过才改
+        "设后端" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            super::host::存档设后端(args)
         },
     }
 }

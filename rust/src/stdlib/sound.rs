@@ -118,7 +118,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
             need("载入", args, 1)?;
             要声音()?;
             let 路径 = match &args[0] {
-                Val::Str(s) => s.to_string(),
+                // M309：统一资源解析（分包前缀 → 资源根）
+                Val::Str(s) => super::host::解析资源路径(s, "声音.载入")?,
                 other => {
                     return Err(err(
                         "类型错误",
@@ -126,7 +127,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ))
                 }
             };
-            if let Some(r) = super::host::调后端(vm, "声音", "载入", args.to_vec()) { return r; }
+            if let Some(r) = super::host::调后端(vm, "声音", "载入", vec![Val::Str(路径.as_str().into())]) { return r; }
             // shim 回一个整数句柄（**立刻可用**：真正的解码是异步的，
             // 没解完之前 `播放` 返回假，见 `无声音` 上面那段）
             host_call("声音载入", &[Val::Str(路径.into())])
@@ -258,6 +259,17 @@ pub(crate) fn module() -> HashMap<String, Val> {
             要声音()?;
             if let Some(r) = super::host::调后端(vm, "声音", "通道们", Vec::new()) { return r; }
             host_call("声音通道们", &[])
+        },
+        // ---- M309：声音后端选择 / 单条错误 ----
+        "设后端" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            super::host::声音设后端(args)
+        },
+        "错误" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
+            need("错误", args, 1)?;
+            要声音()?;
+            let 号 = 句柄(&args[0], "错误")?;
+            if let Some(r) = super::host::调后端(vm, "声音", "错误", args.to_vec()) { return r; }
+            host_call("声音错误", &[Val::Float(号)])
         },
         "静音" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             need_range("静音", args, 0, 1)?;

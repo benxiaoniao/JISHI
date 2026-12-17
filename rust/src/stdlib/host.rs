@@ -80,6 +80,321 @@ thread_local! {
 /// `宿主.接入` 的声明不该漏到下一段 —— 否则第二段莫名其妙 `环境() == "小游戏"`。
 pub fn 重置() {
     态.with(|c| *c.borrow_mut() = 状态::default());
+    资态.with(|c| *c.borrow_mut() = 资源态::default());
+}
+
+// ---------------------------------------------------------------------------
+// M309：资源路径解析（资源根 / 分包前缀）
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Default)]
+struct 资源态 {
+    /// 资源根（前缀，规范成不带结尾斜杠；空 = 不设）
+    根: String,
+    /// 分包映射：名 → 前缀（按名的长度降序匹配，最长优先）
+    分包: Vec<(String, String)>,
+}
+
+thread_local! {
+    static 资态: RefCell<资源态> = RefCell::new(资源态::default());
+}
+
+/// 规范一个资源路径：反斜杠 → 正斜杠、去掉 `.` 段、折叠空段；
+/// 含 `..` 一律报错（**不允许跳出根** —— 跨端（命令行 / 包内）口径一致）。
+fn 规范资源路径(原: &str, 谁: &str, 键: &str) -> Result<String, JishiError> {
+    if 原.is_empty() {
+        return Err(err("值错误", format!("「{谁}」的「{键}」不能是空文本")));
+    }
+    let s = 原.replace('\\', "/");
+    let 绝对 = s.starts_with('/')
+        || (s.len() >= 2
+            && s.as_bytes()[1] == b':'
+            && s.as_bytes()[0].is_ascii_alphabetic());
+    let mut 段: Vec<&str> = Vec::new();
+    for p in s.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                let 只能弹盘符 = 段.len() == 1
+                    && s.as_bytes().get(1) == Some(&b':');
+                if 段.is_empty() || 只能弹盘符 {
+                    return Err(err(
+                        "值错误",
+                        format!("「{谁}」的「{键}」不能含跳出根目录的「..」：{原}"),
+                    ));
+                }
+                段.pop();
+            }
+            x => 段.push(x),
+        }
+    }
+    if 段.is_empty() {
+        return Err(err(
+            "值错误",
+            format!("「{谁}」的「{键}」里没有文件名：{原}"),
+        ));
+    }
+    if 绝对 {
+        if s.starts_with('/') {
+            Ok(format!("/{}", 段.join("/")))
+        } else {
+            Ok(段.join("/"))
+        }
+    } else {
+        Ok(段.join("/"))
+    }
+}
+
+/// 规范前缀（设根 / 设分包）：空文本 = 不设；绝对路径保留；否则同路径规范化。
+fn 规范前缀串(原: &str, 谁: &str, 键: &str) -> Result<String, JishiError> {
+    let t = 原.trim();
+    if t.is_empty() {
+        return Ok(String::new());
+    }
+    let n = 规范资源路径(t, 谁, 键)?;
+    Ok(n.trim_end_matches('/').to_string())
+}
+
+fn 拼前缀(前: &str, 后: &str) -> String {
+    if 前.is_empty() {
+        后.to_string()
+    } else if 前.ends_with('/') {
+        format!("{前}{后}")
+    } else {
+        format!("{前}/{后}")
+    }
+}
+
+/// 把资源路径解析成**最终路径**（分包前缀 → 资源根；相对路径才加前缀，绝对路径原样规范化）。
+pub(crate) fn 解析资源路径(路径: &str, 谁: &str) -> Result<String, JishiError> {
+    let 规 = 规范资源路径(路径, 谁, "路径")?;
+    let 绝对 = 规.starts_with('/')
+        || (规.len() >= 2
+            && 规.as_bytes()[1] == b':'
+            && 规.as_bytes()[0].is_ascii_alphabetic());
+    if 绝对 {
+        return Ok(规);
+    }
+    let (根, 分包) = 资态.with(|c| {
+        let s = c.borrow();
+        (s.根.clone(), s.分包.clone())
+    });
+    let mut 出 = 规;
+    // 最长名优先
+    let mut 候选: Vec<(usize, &str, &str)> = 分包
+        .iter()
+        .filter(|(名, _)| {
+            出 == *名
+                || (出.len() > 名.len()
+                    && 出.starts_with(名.as_str())
+                    && 出.as_bytes().get(名.len()) == Some(&b'/'))
+        })
+        .map(|(名, 前)| (名.len(), 名.as_str(), 前.as_str()))
+        .collect();
+    候选.sort_by(|a, b| b.0.cmp(&a.0));
+    if let Some((_, _, 前)) = 候选.first() {
+        if !前.is_empty() {
+            出 = 拼前缀(前, &出);
+        }
+    }
+    if !根.is_empty() {
+        出 = 拼前缀(&根, &出);
+    }
+    Ok(出)
+}
+
+/// 把某个类的后端值（字典函数表 / "宿主" / 真 / 假 / 文本）校验并设置。
+/// `谁` 是报错里的函数名（`宿主.接入` / `存档.设后端` / `声音.设后端`）；
+/// `认名` 是文本后端白名单（`宿主.接入` 只有 "宿主"）。
+fn 设后端值(
+    类: &str,
+    v: &Val,
+    谁: &str,
+    认名: &[(&str, 后端)],
+) -> Result<后端, JishiError> {
+    let b = match v {
+        Val::Dict(bd) => {
+            for (mk, mv) in bd.borrow().to_items() {
+                if !是函数(&mv) {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「{谁}」的「{类}.{}」要函数，给的是{}",
+                            as_text(&mk),
+                            crate::type_label(&mv)
+                        ),
+                    ));
+                }
+            }
+            后端::基石(v.clone())
+        }
+        Val::Bool(true) => 后端::宿主对象,
+        Val::Bool(false) | Val::None_ => 后端::无,
+        Val::Str(s) => {
+            let 名 = s.to_string();
+            match 认名.iter().find(|(n, _)| *n == 名.as_str()) {
+                Some((_, b)) => b.clone(),
+                None => {
+                    let 列 = 认名
+                        .iter()
+                        .map(|(n, _)| n.to_string())
+                        .collect::<Vec<_>>()
+                        .join(" / ");
+                    return Err(err(
+                        "值错误",
+                        format!(
+                            "「{谁}」的「{类}」认不出后端名「{名}」（只有：{列}，或者给后端函数表）"
+                        ),
+                    ));
+                }
+            }
+        }
+        other => {
+            return Err(err(
+                "类型错误",
+                format!(
+                    "「{谁}」的「{类}」要后端函数表（字典），或者 \"宿主\" / 真 / 假，给的是{}",
+                    crate::type_label(other)
+                ),
+            ));
+        }
+    };
+    Ok(b)
+}
+
+/// 通知 JS 侧某个类走 / 不走宿主对象（wasm）；非 wasm 是空操作。
+fn 设宿主启用(类: &str, 开: bool) -> Result<(), JishiError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::browser::host_call(
+            "设后端启用",
+            &[Val::Str(类.into()), Val::Bool(开)],
+        )?;
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (类, 开);
+        Ok(())
+    }
+}
+
+/// 直接设某一类的后端（`存档.设后端` / `声音.设后端` 用）——
+/// 校验通过才改状态；wasm 上顺带把「是否启用 JS 宿主对象」告诉胶水。
+pub(crate) fn 直接设后端(
+    类: &str,
+    v: &Val,
+    谁: &str,
+    认名: &[(&str, 后端)],
+) -> Result<(), JishiError> {
+    let b = 设后端值(类, v, 谁, 认名)?;
+    let 宿主对象 = matches!(b, 后端::宿主对象);
+    设宿主启用(类, 宿主对象)?;
+    态.with(|c| 设类(&mut c.borrow_mut(), 类, b));
+    Ok(())
+}
+
+/// `声音.设后端(后端)`：`"自动"` / `"网页"` / `"元素"` / `"宿主"` / 前端函数表。
+pub(crate) fn 声音设后端(args: &[Val]) -> R {
+    need("设后端", args, 1)?;
+    let 值 = &args[0];
+    // `开`：None = 不动 JS「是否启用宿主对象」；Some(true/false) = 显式开/关
+    let (后, 明文, 开) = match 值 {
+        Val::Dict(_) => {
+            let b = 设后端值("声音", 值, "声音.设后端", &[])?;
+            (b, Some("自动".to_string()), Some(false))
+        }
+        Val::Str(s) => {
+            let 名 = s.to_string();
+            match 名.as_str() {
+                // `自动` / `网页` / `元素` 是引擎内置后端：清掉「基石函数表」后端，
+                // **不动** JS 宿主对象启用位（宿主对象给了 `建上下文` / `建元素` 工厂还要用）
+                "自动" | "网页" | "元素" => (后端::无, Some(名.clone()), None),
+                "宿主" => (后端::宿主对象, None, Some(true)),
+                _ => {
+                    return Err(err(
+                        "值错误",
+                        format!(
+                            "「声音.设后端」认不出后端名「{名}」（只有：\"自动\" / \"网页\" / \"元素\" / \"宿主\"，或者给后端函数表）"
+                        ),
+                    ))
+                }
+            }
+        }
+        other => {
+            return Err(err(
+                "类型错误",
+                format!(
+                    "「声音.设后端」要后端名（\"自动\" / \"网页\" / \"元素\" / \"宿主\"）或后端函数表（字典），给的是{}",
+                    crate::type_label(other)
+                ),
+            ))
+        }
+    };
+    if let Some(启) = 开 {
+        设宿主启用("声音", 启)?;
+    }
+    if let Some(名) = 明文 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            super::browser::host_call("声音设后端", &[Val::Str(名.into())])?;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = 名;
+        }
+    }
+    态.with(|c| 设类(&mut c.borrow_mut(), "声音", 后));
+    Ok(Val::Bool(true))
+}
+
+/// `存档.设后端(后端)`：`"默认"` / `"网页"` / `"宿主"` / 后端函数表。
+pub(crate) fn 存档设后端(args: &[Val]) -> R {
+    need("设后端", args, 1)?;
+    let 值 = &args[0];
+    let (后, 宿主开) = match 值 {
+        Val::Dict(_) => {
+            let b = 设后端值("存档", 值, "存档.设后端", &[])?;
+            (b, false)
+        }
+        Val::Str(s) => {
+            let 名 = s.to_string();
+            match 名.as_str() {
+                "默认" | "网页" => (后端::无, false),
+                "宿主" => (后端::宿主对象, true),
+                _ => {
+                    return Err(err(
+                        "值错误",
+                        format!(
+                            "「存档.设后端」认不出后端名「{名}」（只有：\"默认\" / \"网页\" / \"宿主\"，或者给后端函数表）"
+                        ),
+                    ))
+                }
+            }
+        }
+        other => {
+            return Err(err(
+                "类型错误",
+                format!(
+                    "「存档.设后端」要后端名（\"默认\" / \"网页\" / \"宿主\"）或后端函数表（字典），给的是{}",
+                    crate::type_label(other)
+                ),
+            ))
+        }
+    };
+    设宿主启用("存档", 宿主开)?;
+    态.with(|c| 设类(&mut c.borrow_mut(), "存档", 后));
+    Ok(Val::Bool(true))
+}
+
+/// 当前某一类是不是「基石函数表」后端（`存档`/`声音` 判断要不要先走调后端）。
+pub(crate) fn 是基石后端(类: &str) -> bool {
+    态.with(|c| matches!(取类(&c.borrow(), 类), 后端::基石(_)))
+}
+
+/// 当前某一类是不是「JS 宿主对象」后端。
+pub(crate) fn 是宿主对象(类: &str) -> bool {
+    态.with(|c| matches!(取类(&c.borrow(), 类), 后端::宿主对象))
 }
 
 /// 脚本有没有用 `宿主.接入` 声明过平台。
@@ -443,12 +758,56 @@ pub(crate) fn host_module() -> HashMap<String, Val> {
 // 模块：资源（读文本 / 读字节）
 // ---------------------------------------------------------------------------
 
+/// 文件存在且**每一级路径大小写都与磁盘一致**（Windows 文件系统默认不区分大小写，
+/// 但小游戏包 / Unix 区分 —— 这里把口径统一成「按原样、区分大小写」）。
+fn 存在且大小写一致(路径: &str) -> bool {
+    let p = Path::new(路径);
+    if !p.is_file() {
+        return false;
+    }
+    fn 查(p: &Path) -> bool {
+        if !p.exists() {
+            return false;
+        }
+        let Some(name) = p.file_name() else {
+            return true;
+        };
+        let 显示 = name.to_string_lossy();
+        let parent = p.parent().unwrap_or_else(|| Path::new(""));
+        let 查目录 = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        let Ok(rd) = std::fs::read_dir(查目录) else {
+            return false;
+        };
+        let mut 有 = false;
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy() == 显示 {
+                有 = true;
+                break;
+            }
+        }
+        if !有 {
+            return false;
+        }
+        if parent.as_os_str().is_empty() || parent.file_name().is_none() {
+            return true;
+        }
+        查(parent)
+    }
+    查(p)
+}
+
 /// 读一个文本资源。优先级：基石后端（`宿主.接入` 的 `资源.读文本`）→
 /// wasm 宿主 `资源读文本`（`opts.host.资源.读文本`）→ 原生文件系统。
 fn 资源读文本(args: &[Val], vm: &mut dyn BuiltinHost) -> R {
     need("读文本", args, 1)?;
     let 路径 = 要文本(&args[0], "资源.读文本", "路径")?;
-    if let Some(r) = 调后端(vm, "资源", "读文本", vec![args[0].clone()]) {
+    // M309：统一解析（分包前缀 → 资源根），后端收到的是解析后的路径
+    let 路径 = 解析资源路径(&路径, "资源.读文本")?;
+    if let Some(r) = 调后端(vm, "资源", "读文本", vec![Val::Str(路径.as_str().into())]) {
         return r;
     }
     #[cfg(target_arch = "wasm32")]
@@ -457,7 +816,7 @@ fn 资源读文本(args: &[Val], vm: &mut dyn BuiltinHost) -> R {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if !Path::new(&路径).is_file() {
+        if !存在且大小写一致(&路径) {
             return Err(err(
                 "文件错误",
                 format!("找不到文件「{路径}」，没法读取"),
@@ -480,7 +839,8 @@ fn 资源读文本(args: &[Val], vm: &mut dyn BuiltinHost) -> R {
 fn 资源读字节(args: &[Val], vm: &mut dyn BuiltinHost) -> R {
     need("读字节", args, 1)?;
     let 路径 = 要文本(&args[0], "资源.读字节", "路径")?;
-    if let Some(r) = 调后端(vm, "资源", "读字节", vec![args[0].clone()]) {
+    let 路径 = 解析资源路径(&路径, "资源.读字节")?;
+    if let Some(r) = 调后端(vm, "资源", "读字节", vec![Val::Str(路径.as_str().into())]) {
         return r;
     }
     #[cfg(target_arch = "wasm32")]
@@ -503,7 +863,7 @@ fn 资源读字节(args: &[Val], vm: &mut dyn BuiltinHost) -> R {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if !Path::new(&路径).is_file() {
+        if !存在且大小写一致(&路径) {
             return Err(err(
                 "文件错误",
                 format!("找不到文件「{路径}」，没法读取"),
@@ -522,6 +882,55 @@ pub(crate) fn resource_module() -> HashMap<String, Val> {
         },
         "读字节" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
             资源读字节(args, vm)
+        },
+        "设根" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("设根", args, 1)?;
+            let 前 = 要文本(&args[0], "资源.设根", "前缀")?;
+            let 规 = 规范前缀串(&前, "资源.设根", "前缀")?;
+            资态.with(|c| c.borrow_mut().根 = 规);
+            Ok(Val::Bool(true))
+        },
+        "设分包" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("设分包", args, 2)?;
+            let 名 = 要文本(&args[0], "资源.设分包", "名")?;
+            let 名 = 名.trim().to_string();
+            if 名.is_empty() {
+                return Err(err("值错误", "「资源.设分包」的分包名不能是空文本"));
+            }
+            if 名.contains('/') || 名.contains('\\') {
+                return Err(err(
+                    "值错误",
+                    format!("「资源.设分包」的分包名不能带路径分隔符：{名}"),
+                ));
+            }
+            // 前缀可以是 `空`（删除这个分包）或文本（空前缀 = 加一个空前缀 = 删除）
+            let 前 = match &args[1] {
+                Val::None_ => String::new(),
+                Val::Str(s) => s.to_string(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「资源.设分包」的「前缀」要文本或空，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            let 规 = 规范前缀串(&前, "资源.设分包", "前缀")?;
+            资态.with(|c| {
+                let mut s = c.borrow_mut();
+                s.分包.retain(|(n, _)| *n != 名);
+                if !前.trim().is_empty() {
+                    s.分包.push((名.clone(), 规));
+                }
+            });
+            Ok(Val::Bool(true))
+        },
+        "解析" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("解析", args, 1)?;
+            let 路 = 要文本(&args[0], "资源.解析", "路径")?;
+            Ok(Val::Str(解析资源路径(&路, "资源.解析")?.into()))
         },
     }
 }

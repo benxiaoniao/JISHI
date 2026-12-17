@@ -295,6 +295,8 @@ pub fn 跑一帧(vm: &mut crate::VM, 帧号: i64, 间隔毫秒: f64) -> Result<(
     let Some((_, 每帧)) = 取() else {
         return Err(crate::err("运行期错误", "没有在跑的帧循环"));
     };
+    // M309：宿主外部写入（`引擎.通知存档外部写入`）的排队事件，每帧开头派发给 `存档.当("外部写入")`
+    crate::stdlib::gamekit::同步外部写入(vm)?;
     crate::调用值(
         vm,
         每帧,

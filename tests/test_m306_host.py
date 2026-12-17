@@ -696,11 +696,11 @@ def test_文档与模块清单齐全():
     s = build_lang_spec()
     mods = {m["module"]: [f["name"] for f in m["functions"]] for m in s["stdlib"]}
     assert mods["宿主"] == ["接入", "能力"], mods["宿主"]
-    assert mods["资源"] == ["读文本", "读字节"], mods["资源"]
+    assert mods["资源"] == ["设根", "设分包", "解析", "读文本", "读字节"], mods["资源"]
     assert "当" in mods["系统"], mods["系统"]
     assert len(s["stdlib"]) == 63, len(s["stdlib"])
-    # M307：`操控` 触摸层 +6 ⇒ 723；M308：`图形` 显示适配 +13（视图/设镜头/镜头/镜头跟随/层次/世界到屏幕/屏幕到世界/贴图/裁剪/居中/右缘/分栏/设帧率）⇒ 736
-    assert sum(len(v) for v in mods.values()) == 736
+    # M307：`操控` 触摸层 +6 ⇒ 723；M308：`图形` 显示适配 +13 ⇒ 736；M309：资源 +3 / 声音 +2 / 存档 +6 ⇒ 747
+    assert sum(len(v) for v in mods.values()) == 747
     docs = " ".join(s["module_docs"].get("宿主", []))
     assert "宿主.接入" in docs and "宿主.能力" in docs
     docs2 = " ".join(s["module_docs"].get("资源", []))

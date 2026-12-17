@@ -117,6 +117,8 @@
     // ---- M187：声音 ----
     //: `undefined` = 还没建过；`null` = 这个环境没有 AudioContext。
     this._声 = undefined;
+    //: M309：声音后端选择（`声音.设后端`）：自动 / 网页 / 元素 / 宿主
+    this._声选择 = "自动";
 
     // ---- M306：宿主契约 ----
     //: JS 宿主对象（`JishiWasm.load(…, {host: {图形, 声音, 存档, 资源}})`）：
@@ -139,6 +141,10 @@
     this._文本 = null;
     //: 鼠标左键按着时发的是「指针 0」的触摸事件（与手机触摸同一套抽象）
     this._鼠标指下 = false;
+
+    // ---- M309：存档外部写入事件队列 ----
+    //: 宿主调 `引擎.通知存档外部写入(名, 值)` 排队；Rust 在每个存档入口 / 每帧拉走
+    this._存事件 = [];
   }
 
   /** 当前平台名（报错文案前缀用；没声明按「页面」）。 */
@@ -223,6 +229,9 @@
     this._层次 = "世界";
     this._视图 = { 缩放: 1, 缩放y: 1, 左: 0, 上: 0 };
     this._适配 = "原始";
+    // M309：外部写入事件队列 / 声音后端选择每段重置（`_声` 保留：句柄表跨段仍是同一个号）
+    this._存事件 = [];
+    this._声选择 = "自动";
     return this._call("jishi_run", source);
   };
 
@@ -612,6 +621,18 @@
     return 们 ? Array.prototype.slice.call(们) : [];
   };
 
+  /** M309：找存档存储（不抛错）—— 宿主对象后端 `取存储()` 优先，其次 `opts.store` / localStorage。 */
+  Jishi.prototype._找存储 = function () {
+    if (this._启用["存档"] && this._hostBackends && this._hostBackends["存档"]
+        && typeof this._hostBackends["存档"].取存储 === "function") {
+      try {
+        var 存 = this._hostBackends["存档"].取存储();
+        if (存) return 存;
+      } catch (_) { return null; }
+    }
+    return this._store || null;
+  };
+
   Jishi.prototype._needStore = function () {
     var 后 = this._宿主后端("存档");
     if (后 && typeof 后.取存储 === "function") {
@@ -621,6 +642,58 @@
     }
     if (!this._store) throw new Error("这个环境没有 localStorage");
     return this._store;
+  };
+
+  /** M309：`存档.配额()` —— `{已用, 上限}` 字节数。已用按本模块的槽（前缀 + 索引）算；
+   *  上限 = 宿主后端 `配额()` 给的上限，或存储对象自己的 `上限`，都不知道给 0（不猜）。 */
+  Jishi.prototype._存档配额 = function () {
+    var 存 = this._找存储();
+    if (!存) return { 已用: 0, 上限: 0 };
+    var 字节 = function (s) {
+      var t = String(s == null ? "" : s);
+      if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(t).length;
+      if (typeof Buffer !== "undefined" && Buffer.byteLength) return Buffer.byteLength(t, "utf8");
+      var n = 0;
+      for (var i = 0; i < t.length; i++) {
+        var c = t.charCodeAt(i);
+        n += c < 0x80 ? 1 : (c < 0x800 ? 2 : 3);
+      }
+      return n;
+    };
+    var 已用 = 0;
+    try {
+      var 索引键 = "基石存档/索引";
+      var 原 = 存.getItem(索引键);
+      if (原 != null) 已用 += 字节(索引键) + 字节(原);
+      var 名们 = [];
+      try { 名们 = JSON.parse(原 || "[]"); } catch (_) { 名们 = []; }
+      if (Array.isArray(名们)) {
+        for (var i = 0; i < 名们.length; i++) {
+          var k = "基石存档/" + String(名们[i]);
+          var v = 存.getItem(k);
+          已用 += 字节(k) + (v == null ? 0 : 字节(v));
+        }
+      }
+    } catch (_) { /* 读存储抛错按 0 处理 */ }
+    var 上限 = 0;
+    var 后 = this._启用["存档"] ? (this._hostBackends && this._hostBackends["存档"]) : null;
+    if (后 && typeof 后.配额 === "function") {
+      try {
+        var q = 后.配额();
+        if (q && Number(q.上限) > 0) 上限 = Math.floor(Number(q.上限));
+        if (q && q.已用 != null && Number(q.已用) > 0) 已用 = Math.floor(Number(q.已用));
+      } catch (_) {}
+    } else if (typeof 存.上限 === "number") {
+      上限 = Math.max(0, Math.floor(存.上限));
+    }
+    return { 已用: 已用, 上限: 上限 };
+  };
+
+  /** M309：宿主通知「外部写入」了一条存档（`存档.当("外部写入", 回调)` 会用）。
+   *  `值` 是基石值对应的 JS 值（JSON 可序列化）。Rust 在每个存档入口 / 每帧派发。 */
+  Jishi.prototype.通知存档外部写入 = function (名, 值) {
+    this._存事件.push({ 名: String(名 == null ? "" : 名), 值: 值 === undefined ? null : 值 });
+    return true;
   };
 
   /**
@@ -719,6 +792,26 @@
       case "删本地": this._needStore().removeItem(String(a[0])); return null;
       // M197：自动存（只更新「要存什么」，落盘由定时器做）
       case "自动存": return this._自动存(a);
+      // ---- M309：存档“有没有存储” / 配额 / 外部写入事件队列 ----
+      case "存档有存储": return !!this._找存储();
+      case "存档配额": return this._存档配额();
+      case "存档事件": return this._存事件.length ? this._存事件.shift() : null;
+      // ---- M309：声音后端选择（Rust 已经校验过名字）----
+      case "声音设后端": {
+        this._声选择 = String(a[0] || "自动");
+        this._声 = undefined;      // 换后端 = 重新建音频状态（旧句柄不跨后端用）
+        return true;
+      }
+      // ---- M309：单独设某一类「是否走 JS 宿主对象」----
+      case "设后端启用": {
+        var 类名 = String(a[0]);
+        var 开 = !!a[1];
+        if (开 && (!this._hostBackends || !this._hostBackends[类名])) {
+          throw new Error("宿主没提供「" + 类名 + "」后端对象（JishiWasm.load 的 opts.host 里没有）");
+        }
+        this._启用[类名] = 开;
+        return null;
+      }
       case "请求": this._request(String(a[0]), String(a[1]), a[2], a[3], a[4]); return null;
 
       // ---- M186：图形（同一条通道，多几个 case —— 通道形状没变）----
@@ -943,7 +1036,7 @@
       case "声音在放": return this._音在放(a);
       case "声音音量": return this._音音量(a);
       case "声音主音量": return this._音主音量(a);
-      case "声音读主音量": return this._音().主.gain.value;
+      case "声音读主音量": return this._音读主音量();
       // M197
       case "声音循环": return this._音循环(a);
       case "声音淡入": return this._音淡入(a);
@@ -953,6 +1046,7 @@
       case "声音通道音量": return this._音通道音量(a);
       case "声音播到": return this._音播到(a);
       case "声音通道们": return Object.keys(this._音().通道 || {});
+      case "声音错误": return this._音错误(a);
       case "转场帧": return this._g转场帧(a);
 
       default: throw new Error("宿主里没有「" + op + "」这个操作");
@@ -2085,37 +2179,129 @@
   //
   // 句柄是数字（与 `图形.读图` 同形），表格在这里，wasm 那边只存数字。
   // -------------------------------------------------------------------------
+  Jishi.prototype._换格式 = function (路径) {
+    var m = /^(.*)\.([A-Za-z0-9]+)$/.exec(String(路径));
+    if (!m) return null;
+    var 小 = m[2].toLowerCase();
+    if (小 === "wav") return m[1] + ".mp3";
+    if (小 === "mp3") return m[1] + ".wav";
+    return null;
+  };
+
+  /** 给元素 / 节点挂事件：宿主可能是 `onEnded(函)` 方法（微信 InnerAudioContext），
+   *  也可能是 `.onended` 属性 / `addEventListener`（浏览器 Audio）。 */
+  Jishi.prototype._挂元素事件 = function (el, 名, 函) {
+    if (!el) return;
+    var 首大 = 名.charAt(0).toUpperCase() + 名.slice(1);
+    if (typeof el["on" + 首大] === "function") {
+      try { el["on" + 首大](函); return; } catch (_) {}
+    }
+    try { el["on" + 名] = 函; } catch (_) {}
+    if (typeof el.addEventListener === "function") {
+      try { el.addEventListener(名, 函); } catch (_) {}
+    }
+  };
+
+  Jishi.prototype._建元素 = function () {
+    var 后 = this._启用["声音"] && this._hostBackends ? this._hostBackends["声音"] : null;
+    if (后 && typeof 后.建元素 === "function") {
+      var el = 后.建元素();
+      if (!el) throw new Error("声音后端「建元素」没返回音频元素");
+      return el;
+    }
+    if (root.Audio) return new root.Audio();
+    throw new Error("这个环境没有可用的音频元素（没有 Audio，宿主也没提供 opts.host.声音.建元素）");
+  };
+
+  Jishi.prototype._有元素工厂 = function () {
+    var 后 = this._启用["声音"] && this._hostBackends ? this._hostBackends["声音"] : null;
+    return !!(后 && typeof 后.建元素 === "function") || !!root.Audio;
+  };
+
+  /** 建（或取）音频状态。M309：
+   *  - `网页` = WebAudio（`createGain` / `createBufferSource` / `decodeAudioData`）；
+   *  - `元素` = innerAudio 式（`src` / `volume` / `loop` / `play()`）—— 没有 WebAudio
+   *    或上下文只有 `createGain` 子集时自动回落；三轨通道用「乘法算有效音量」实现；
+   *  - `自动`（默认）= 有完整 WebAudio 就用网页，否则能拿元素就用元素，都没有明确报错。 */
   Jishi.prototype._音 = function () {
     if (this._声 === null) throw new Error("这个环境没有声音（没有 AudioContext）");
-    if (this._声 !== undefined) return this._声;
+    var 选 = this._声选择 || "自动";
+    if (this._声 !== undefined) {
+      var 想要 = (选 === "元素") ? "元素" : (选 === "网页" ? "网页" : null);
+      if (想要 === null || 想要 === this._声.模式) return this._声;
+      this._声 = undefined;
+    }
     var 后 = this._宿主后端("声音");
+    var 模式 = null;
     var ctx = null;
-    if (后 && typeof 后.建上下文 === "function") {
-      ctx = 后.建上下文();
-      if (!ctx) throw new Error("声音后端「建上下文」没返回音频上下文");
+    var 网页源 = null;
+    if (选 === "元素") {
+      模式 = "元素";
     } else {
-      var 造 = root.AudioContext || root.webkitAudioContext;
-      if (!造) {
-        // 没有 Web Audio：明确报错，**不假装能放**
-        this._声 = null;
-        throw new Error("这个环境没有声音（没有 AudioContext）");
+      // 网页候选：宿主对象 `建上下文()` 或全局 AudioContext
+      var 造 = null;
+      try {
+        if (后 && typeof 后.建上下文 === "function") {
+          ctx = 后.建上下文();
+          if (!ctx) throw new Error("声音后端「建上下文」没返回音频上下文");
+        } else {
+          造 = root.AudioContext || root.webkitAudioContext;
+          if (造) ctx = new 造();
+        }
+      } catch (e) {
+        if (选 === "网页") throw e;
+        ctx = null;
       }
-      ctx = new 造();
+      // 只用这三样：createGain（母线/通道/每声）/ createBufferSource / decodeAudioData
+      // （createBuffer 从来没用过 —— 早期判据的假上下文也没有它，别拿它当门槛）
+      var 完整 = !!(ctx && typeof ctx.createGain === "function"
+        && typeof ctx.createBufferSource === "function"
+        && typeof ctx.decodeAudioData === "function");
+      if (选 === "网页") {
+        if (!ctx) {
+          this._声 = null;
+          throw new Error("这个环境没有声音（没有 AudioContext）");
+        }
+        if (!完整) {
+          throw new Error("声音的 WebAudio 后端不完整（要有 createGain / createBufferSource / decodeAudioData）");
+        }
+        模式 = "网页";
+      } else {
+        if (完整) {
+          模式 = "网页";
+        } else if (this._有元素工厂()) {
+          模式 = "元素";
+          ctx = null;
+        } else if (ctx) {
+          throw new Error("声音的 WebAudio 后端不完整（要有 createGain / createBufferSource / decodeAudioData）");
+        } else {
+          this._声 = null;
+          throw new Error("这个环境没有声音（没有 AudioContext）");
+        }
+      }
     }
-    var 主 = ctx.createGain();
-    主.gain.value = 1;
-    主.connect(ctx.destination);
-    // M208：通道（各自一个 GainNode，串在「主音量」前面）
-    this._声 = { 上下文: ctx, 主: 主, 表: {}, 序: 1, 通道: {} };
-    var 解 = function () {
-      if (ctx.state === "suspended" && ctx.resume) ctx.resume();
-    };
-    if (root.addEventListener) {
-      root.addEventListener("pointerdown", 解);
-      root.addEventListener("mousedown", 解);
-      root.addEventListener("keydown", 解);
+    var s;
+    if (模式 === "网页") {
+      var 主 = ctx.createGain();
+      主.gain.value = 1;
+      主.connect(ctx.destination);
+      s = { 模式: "网页", 上下文: ctx, 主: 主, 表: {}, 序: 1, 通道: {},
+            主音量: 1, 静音: false, 静音前: 1 };
+      var 解 = function () {
+        // M306：`state` 缺失（微信 / 抖音的 AudioContext 没有这个属性）视为可播 / 可解锁
+        if (ctx.state === "suspended" && ctx.resume) ctx.resume();
+      };
+      if (root.addEventListener) {
+        root.addEventListener("pointerdown", 解);
+        root.addEventListener("mousedown", 解);
+        root.addEventListener("keydown", 解);
+      }
+    } else {
+      s = { 模式: "元素", 上下文: null, 主: null, 表: {}, 序: 1, 通道: {},
+            主音量: 1, 静音: false, 静音前: 1 };
     }
-    return this._声;
+    this._声 = s;
+    return s;
   };
 
   /// 取一项（句柄不存在 ⇒ 报错，别静默当没放）。
@@ -2128,131 +2314,282 @@
     return 项;
   };
 
+  Jishi.prototype._音元素有效量 = function (s, 项) {
+    var 基 = 项.本次音量 == null ? (项.音量 == null ? 1 : 项.音量) : 项.本次音量;
+    var 道 = (项.通道 && s.通道[项.通道]) ? s.通道[项.通道] : null;
+    var 量 = 基 * (道 ? 道.音量 : 1) * (s.静音 ? 0 : s.主音量);
+    if (!(量 >= 0)) 量 = 0;
+    if (量 > 1) 量 = 1;
+    return 量;
+  };
+
+  Jishi.prototype._音元素应用 = function (s, 项) {
+    if (!项.元素) return;
+    try { 项.元素.volume = this._音元素有效量(s, 项); } catch (_) {}
+  };
+
+  Jishi.prototype._音元素应用全部 = function (s) {
+    var 键 = Object.keys(s.表 || {});
+    for (var i = 0; i < 键.length; i++) this._音元素应用(s, s.表[键[i]]);
+  };
+
+  Jishi.prototype._音清定时 = function (项) {
+    if (项.淡定时) {
+      try { clearInterval(项.淡定时); } catch (_) {}
+      项.淡定时 = null;
+    }
+  };
+
+  /** 元素后端装/回退：先试原路径，失败换扩展名（.wav ↔ .mp3）再试一次；都不行留错误文案。 */
+  Jishi.prototype._音元素装 = function (项, 位) {
+    var 自 = this;
+    if (!项.元素) {
+      项.元素 = this._建元素();
+      this._挂元素事件(项.元素, "error", function (e) {
+        var 原 = (e && (e.errMsg || e.message)) || "音频元素报错";
+        项.尝试错.push(String(原));
+        if (项.候选位 + 1 < 项.候选.length) {
+          项.候选位 += 1;
+          项.错 = null;
+          try { 项.元素.src = 项.候选[项.候选位]; }
+          catch (错2) { 项.错 = "音频加载/解码失败：" + 项.尝试错.join("；"); 项.缓冲 = null; 项.在放 = false; }
+        } else {
+          项.错 = "音频加载/解码失败：" + 项.尝试错.join("；");
+          项.缓冲 = null;
+          项.在放 = false;
+        }
+      });
+      this._挂元素事件(项.元素, "ended", function () { 项.在放 = false; });
+    }
+    项.候选位 = 位;
+    项.错 = null;
+    项.缓冲 = true;
+    try { 项.元素.src = 项.候选[位]; }
+    catch (e) {
+      项.尝试错.push(String((e && e.message) || e));
+      if (位 + 1 < 项.候选.length) this._音元素装(项, 位 + 1);
+      else { 项.错 = "音频加载/解码失败：" + 项.尝试错.join("；"); 项.缓冲 = null; }
+    }
+  };
+
+  /** 网页后端装：先把 path 读成 ArrayBuffer，再 decodeAudioData；失败换扩展名再试。 */
+  Jishi.prototype._音网页装 = function (项, 位, s) {
+    var 自 = this;
+    var 路 = 项.候选[位];
+    Promise.resolve()
+      .then(function () { return 自._取资源(路, false); })
+      .then(function (ab) {
+        return new Promise(function (行, 不行) {
+          try { s.上下文.decodeAudioData(ab, 行, 不行); }
+          catch (e) { 不行(e); }
+        });
+      })
+      .then(function (buf) {
+        项.缓冲 = buf;
+        项.错 = null;
+        项.路径 = 路;
+      })
+      .catch(function (e) {
+        var 原 = (e && (e.message || e.errMsg)) || String(e);
+        项.尝试错.push("「" + 路 + "」" + String(原));
+        if (位 + 1 < 项.候选.length) {
+          自._音网页装(项, 位 + 1, s);
+        } else {
+          项.错 = "音频加载/解码失败：" + 项.尝试错.join("；");
+          项.缓冲 = null;
+        }
+      });
+  };
+
   Jishi.prototype._音载入 = function (a) {
     var s = this._音();
     var 路径 = String(a[0]);
     var 号 = s.序++;
-    var 项 = { 缓冲: null, 源: null, 增益: null, 在放: false, 音量: 1, 错: null };
+    var 项 = { 缓冲: null, 源: null, 增: null, 在放: false, 音量: 1, 本次音量: null,
+               循环: false, 通道: null, 错: null, 路径: 路径, 候选: [路径], 尝试错: [] };
+    var 另 = this._换格式(路径);
+    if (另) 项.候选.push(另);
     s.表[String(号)] = 项;
-    var 自 = this;
-    // 解码是**异步**的：没解完之前 `播放` 返回假（不是报错）
-    this._取资源(路径, false)
-      .then(function (ab) {
-        return new Promise(function (行, 不行) {
-          // 老浏览器只认回调形式；新的两个都收
-          s.上下文.decodeAudioData(ab, 行, 不行);
-        });
-      })
-      .then(function (buf) { 项.缓冲 = buf; })
-      .catch(function (e) { 项.错 = String((e && e.message) || e); });
+    if (s.模式 === "元素") {
+      this._音元素装(项, 0);
+    } else {
+      this._音网页装(项, 0, s);
+    }
     return 号;
   };
 
-  /**
-   * M197：把**正在放的**那条改成循环 / 不循环。
-   *
-   * 📌 与 `播放(句柄, {"循环": 真})` 分工：那个管「这一遍」；这个管「已经在放的」。
-   * 没在放时只记下来，下次播放沿用。
-   */
   Jishi.prototype._音循环 = function (a) {
+    var s = this._音();
     var 项 = this._音项(a[0]);
     var 开 = !!a[1];
     项.循环 = 开;
-    if (项.源) 项.源.loop = 开;
+    if (s.模式 === "网页") {
+      if (项.源) 项.源.loop = 开;
+    } else if (项.元素) {
+      try { 项.元素.loop = 开; } catch (_) {}
+    }
     return null;
   };
 
-  /**
-   * M197：淡入 —— `毫秒` 内从 0 升到该声音的音量。
-   *
-   * 🔴 必须先 `cancelScheduledValues`：WebAudio 的自动化是**排队**的，
-   * 不取消的话「淡出到一半又淡入」会把两段斜坡叠起来，音量会跳。
-   */
   Jishi.prototype._音淡入 = function (a) {
-    var 项 = this._音项(a[0]);
-    if (!项.增) return false;
     var s = this._音();
-    var 现 = s.上下文.currentTime;
-    var 毫 = Math.max(1, Number(a[1]) || 1000) / 1000;
-    var 目标 = 项.音量 == null ? 1 : 项.音量;
-    项.增.gain.cancelScheduledValues(现);
-    项.增.gain.setValueAtTime(0, 现);
-    项.增.gain.linearRampToValueAtTime(目标, 现 + 毫);
-    return true;
-  };
-
-  /** M197：淡出 —— `毫秒` 内降到 0，到 0 后自动停（不然它会「静音着继续放」）。 */
-  Jishi.prototype._音淡出 = function (a) {
     var 项 = this._音项(a[0]);
-    if (!项.增) return false;
-    var s = this._音();
-    var 现 = s.上下文.currentTime;
-    var 毫 = Math.max(1, Number(a[1]) || 1000) / 1000;
-    var 源 = 项.源;
-    项.增.gain.cancelScheduledValues(现);
-    项.增.gain.setValueAtTime(项.增.gain.value, 现);
-    项.增.gain.linearRampToValueAtTime(0, 现 + 毫);
-    if (源) {
-      源.stop(现 + 毫 + 0.01);
+    var 毫 = Math.max(1, Number(a[1]) || 1000);
+    if (s.模式 === "网页") {
+      if (!项.增) return false;
+      var 现 = s.上下文.currentTime;
+      项.增.gain.cancelScheduledValues(现);
+      项.增.gain.setValueAtTime(0, 现);
+      项.增.gain.linearRampToValueAtTime(项.音量 == null ? 1 : 项.音量, 现 + 毫 / 1000);
+      return true;
     }
+    if (!项.元素) return false;
+    this._音清定时(项);
+    var 目标 = this._音元素有效量(s, 项);
+    var 步数 = Math.max(1, Math.round(毫 / 30));
+    var 走 = 0;
+    try { 项.元素.volume = 0; } catch (_) {}
+    项.淡定时 = setInterval(function () {
+      走 += 1;
+      var 量 = 目标 * (走 / 步数);
+      try { 项.元素.volume = 量 > 1 ? 1 : 量; } catch (_) {}
+      if (走 >= 步数) 自清定时();
+    }, 30);
+    var 自清定时 = function () { try { clearInterval(项.淡定时); } catch (_) {} 项.淡定时 = null; };
+    if (项.淡定时 && 项.淡定时.unref) 项.淡定时.unref();
     return true;
   };
 
-  /**
-   * M197：全部静音 / 取消。
-   *
-   * 📌 记一份「静音前的音量」—— 取消时恢复它，而不是写死 1
-   * （用户可能把总音量调到 0.3，静音再取消不该变成 1）。
-   * 📌 静音期间 `在放` 照样给真：声音在走，只是听不见。
-   */
+  Jishi.prototype._音淡出 = function (a) {
+    var s = this._音();
+    var 项 = this._音项(a[0]);
+    var 毫 = Math.max(1, Number(a[1]) || 1000);
+    if (s.模式 === "网页") {
+      if (!项.增) return false;
+      var 现 = s.上下文.currentTime;
+      var 源 = 项.源;
+      项.增.gain.cancelScheduledValues(现);
+      项.增.gain.setValueAtTime(项.增.gain.value, 现);
+      项.增.gain.linearRampToValueAtTime(0, 现 + 毫 / 1000);
+      if (源) 源.stop(现 + 毫 / 1000 + 0.01);
+      return true;
+    }
+    if (!项.元素) return false;
+    this._音清定时(项);
+    var 起 = this._音元素有效量(s, 项);
+    var 步数 = Math.max(1, Math.round(毫 / 30));
+    var 走 = 0;
+    项.淡定时 = setInterval(function () {
+      走 += 1;
+      var 量 = 起 * (1 - 走 / 步数);
+      try { 项.元素.volume = 量 < 0 ? 0 : 量; } catch (_) {}
+      if (走 >= 步数) {
+        try { clearInterval(项.淡定时); } catch (_) {}
+        项.淡定时 = null;
+        try { 项.元素.pause(); } catch (_) {}
+        项.在放 = false;
+      }
+    }, 30);
+    if (项.淡定时 && 项.淡定时.unref) 项.淡定时.unref();
+    return true;
+  };
+
   Jishi.prototype._音静音 = function (a) {
     var s = this._音();
     var 开 = !!a[0];
-    if (开) {
-      if (this._静音前 == null) this._静音前 = s.主.gain.value;
-      s.主.gain.value = 0;
-    } else if (this._静音前 != null) {
-      s.主.gain.value = this._静音前;
-      this._静音前 = null;
+    if (s.模式 === "网页") {
+      if (开) {
+        if (s.静音前 == null) s.静音前 = s.主.gain.value;
+        s.主.gain.value = 0;
+      } else if (s.静音前 != null) {
+        s.主.gain.value = s.静音前;
+        s.静音前 = null;
+      }
+    } else {
+      if (开) {
+        if (!s.静音) s.静音前 = s.主音量;
+        s.静音 = true;
+      } else {
+        s.静音 = false;
+        if (s.静音前 != null) s.主音量 = s.静音前;
+      }
+      this._音元素应用全部(s);
     }
     return null;
   };
 
-  Jishi.prototype._音播放 = function (a) {
-    var 项 = this._音项(a[0]);
-    var s = this._音();
-    // ① 还没解锁 ② 还没解码完 ③ 文件读失败了 —— 三种都**返回假**
-    // M306：`state` 缺失（微信 / 抖音的 AudioContext 没有这个属性）视为可播 ——
-    // 原来 `undefined !== "running"` 恒真 ⇒ 永远静默还不报错（兼容报告 B-3）
+  Jishi.prototype._音可播 = function (s) {
     var 态 = s.上下文.state;
-    if (态 !== undefined && 态 !== null && 态 !== "running") return false;
-    if (!项.缓冲) return false;
+    // 缺 state（微信 / 抖音）视为可播
+    return 态 === undefined || 态 === null || 态 === "running";
+  };
+
+  Jishi.prototype._音播放 = function (a) {
+    var s = this._音();
+    var 项 = this._音项(a[0]);
     var 选 = {};
     try { 选 = JSON.parse(a[1] || "{}") || {}; } catch (_) { 选 = {}; }
-    // 同一句柄再放一次 ⇒ 先停掉旧的（不然会有两条声音叠着）
-    if (项.源) { try { 项.源.stop(); } catch (_) {} 项.源 = null; }
-    var 源 = s.上下文.createBufferSource();
-    源.buffer = 项.缓冲;
-    源.loop = !!选["循环"];
-    if (选["速度"] != null) 源.playbackRate.value = Number(选["速度"]) || 1;
-    var 增 = s.上下文.createGain();
-    var 量 = 选["音量"] != null ? Number(选["音量"]) : 项.音量;
-    增.gain.value = 量 == null || isNaN(量) ? 1 : 量;
-    源.connect(增);
-    增.connect(s.主);
-    项.源 = 源; 项.增 = 增; 项.在放 = true;
-    源.onended = function () {
-      if (项.源 === 源) { 项.在放 = false; 项.源 = null; }
-    };
-    源.start(0);
+    if (s.模式 === "网页") {
+      // ① 还没解锁 ② 还没解码完 ③ 文件读失败了 —— 三种都**返回假**
+      if (!this._音可播(s)) return false;
+      if (!项.缓冲) return false;
+      if (项.源) { try { 项.源.stop(); } catch (_) {} 项.源 = null; }
+      var 源 = s.上下文.createBufferSource();
+      源.buffer = 项.缓冲;
+      源.loop = !!选["循环"];
+      if (选["速度"] != null) 源.playbackRate.value = Number(选["速度"]) || 1;
+      var 增 = s.上下文.createGain();
+      var 量 = 选["音量"] != null ? Number(选["音量"]) : 项.音量;
+      增.gain.value = 量 == null || isNaN(量) ? 1 : 量;
+      源.connect(增);
+      增.connect(s.主);
+      项.源 = 源; 项.增 = 增; 项.在放 = true;
+      源.onended = function () {
+        if (项.源 === 源) { 项.在放 = false; 项.源 = null; }
+      };
+      源.start(0);
+      return true;
+    }
+    if (!项.元素) return false;
+    if (项.错 && !项.缓冲) return false;
+    if (项.元素.pause) { try { 项.元素.pause(); } catch (_) {} }
+    项.元素.loop = !!选["循环"];
+    项.循环 = !!选["循环"];
+    if (选["速度"] != null) {
+      try { 项.元素.playbackRate = Number(选["速度"]) || 1; } catch (_) {}
+    }
+    项.本次音量 = 选["音量"] != null ? Number(选["音量"]) : null;
+    项.通道 = null;
+    this._音元素应用(s, 项);
+    try {
+      var 回 = 项.元素.play();
+      if (回 && typeof 回.catch === "function") {
+        var 自 = this;
+        回.catch(function (e) {
+          项.错 = "播放失败：" + String((e && e.message) || e);
+          项.在放 = false;
+        });
+      }
+    } catch (e) {
+      项.错 = "播放失败：" + String((e && e.message) || e);
+      项.在放 = false;
+      return false;
+    }
+    项.在放 = true;
     return true;
   };
 
   Jishi.prototype._音停止 = function (a) {
+    var s = this._音();
     var 项 = this._音项(a[0]);
-    if (项.源) {
-      try { 项.源.stop(); } catch (_) {}
-      项.源 = null;
+    this._音清定时(项);
+    if (s.模式 === "网页") {
+      if (项.源) { try { 项.源.stop(); } catch (_) {} 项.源 = null; }
+    } else if (项.元素) {
+      try {
+        if (typeof 项.元素.stop === "function") 项.元素.stop();
+        else if (项.元素.pause) 项.元素.pause();
+      } catch (_) {}
     }
     项.在放 = false;
     return null;
@@ -2263,11 +2600,16 @@
   };
 
   Jishi.prototype._音音量 = function (a) {
+    var s = this._音();
     var 项 = this._音项(a[0]);
     var 量 = Number(a[1]);
     if (isNaN(量)) throw new Error("「声音.设音量」的音量要数字");
     项.音量 = 量;
-    if (项.增) 项.增.gain.value = 量;    // 正在放的也跟着变
+    if (s.模式 === "网页") {
+      if (项.增) 项.增.gain.value = 量;
+    } else {
+      this._音元素应用(s, 项);
+    }
     return 量;
   };
 
@@ -2275,18 +2617,21 @@
     var s = this._音();
     var 量 = Number(a[0]);
     if (isNaN(量)) throw new Error("「声音.主音量」的音量要数字");
-    s.主.gain.value = 量;
+    if (s.模式 === "网页") {
+      s.主.gain.value = 量;
+    } else {
+      s.主音量 = 量;
+      if (s.静音) s.静音前 = 量;
+      this._音元素应用全部(s);
+    }
     return 量;
   };
 
-  /**
-   * 建一个声音通道（M208）：`建通道("音效", 0.8)`。
-   *
-   * 用途就一个：**分类调音量**（音效 0.8 / 音乐 0.4），而不是逐个声音去设。
-   * 通道是 `GainNode`，串在「主音量」前面 —— 主音量照样一声全关。
-   *
-   * 重复建同名通道 = **改它的音量**（幂等；游戏重开时不用先删）。
-   */
+  Jishi.prototype._音读主音量 = function () {
+    var s = this._音();
+    return s.模式 === "网页" ? s.主.gain.value : s.主音量;
+  };
+
   Jishi.prototype._音建通道 = function (a) {
     var s = this._音();
     var 名 = String(a[0]);
@@ -2295,13 +2640,18 @@
     if (isNaN(量)) throw new Error("「声音.建通道」的音量要数字");
     var 旧 = s.通道[名];
     if (旧) {
-      旧.gain.value = 量;
+      if (s.模式 === "网页") 旧.gain.value = 量;
+      else { 旧.音量 = 量; this._音元素应用全部(s); }
       return 名;
     }
-    var 增 = s.上下文.createGain();
-    增.gain.value = 量;
-    增.connect(s.主);
-    s.通道[名] = 增;
+    if (s.模式 === "网页") {
+      var 增 = s.上下文.createGain();
+      增.gain.value = 量;
+      增.connect(s.主);
+      s.通道[名] = 增;
+    } else {
+      s.通道[名] = { 音量: 量 };
+    }
     return 名;
   };
 
@@ -2314,40 +2664,72 @@
     }
     var 量 = Number(a[1]);
     if (isNaN(量)) throw new Error("「声音.通道音量」的音量要数字");
-    增.gain.value = 量;
+    if (s.模式 === "网页") 增.gain.value = 量;
+    else { 增.音量 = 量; this._音元素应用全部(s); }
     return 量;
   };
 
-  /** 播到某个通道（与 `_音播放` 同一套，只是出口接在通道上）。 */
   Jishi.prototype._音播到 = function (a) {
     var s = this._音();
     var 名 = String(a[0]);
-    var 增 = s.通道[名];
-    if (!增) {
+    var 道 = s.通道[名];
+    if (!道) {
       throw new Error("没有「" + 名 + "」这个声音通道（先 `声音.建通道(\"" + 名 + "\")`）");
     }
     var 项 = this._音项(a[1]);
-    var 态2 = s.上下文.state;
-    if (态2 !== undefined && 态2 !== null && 态2 !== "running") return false;
-    if (!项.缓冲) return false;
     var 选 = {};
     try { 选 = JSON.parse(a[2] || "{}") || {}; } catch (_) { 选 = {}; }
-    if (项.源) { try { 项.源.stop(); } catch (_) {} 项.源 = null; }
-    var 源 = s.上下文.createBufferSource();
-    源.buffer = 项.缓冲;
-    源.loop = !!选["循环"];
-    if (选["速度"] != null) 源.playbackRate.value = Number(选["速度"]) || 1;
-    var 自增 = s.上下文.createGain();
-    var 量 = 选["音量"] != null ? Number(选["音量"]) : 项.音量;
-    自增.gain.value = 量 == null || isNaN(量) ? 1 : 量;
-    源.connect(自增);
-    自增.connect(增);          // ← 与 _音播放 唯一的不同：出口是通道
-    项.源 = 源; 项.增 = 自增; 项.在放 = true;
-    源.onended = function () {
-      if (项.源 === 源) { 项.在放 = false; 项.源 = null; }
-    };
-    源.start(0);
+    if (s.模式 === "网页") {
+      if (!this._音可播(s)) return false;
+      if (!项.缓冲) return false;
+      if (项.源) { try { 项.源.stop(); } catch (_) {} 项.源 = null; }
+      var 源 = s.上下文.createBufferSource();
+      源.buffer = 项.缓冲;
+      源.loop = !!选["循环"];
+      if (选["速度"] != null) 源.playbackRate.value = Number(选["速度"]) || 1;
+      var 自增 = s.上下文.createGain();
+      var 量 = 选["音量"] != null ? Number(选["音量"]) : 项.音量;
+      自增.gain.value = 量 == null || isNaN(量) ? 1 : 量;
+      源.connect(自增);
+      自增.connect(道);
+      项.源 = 源; 项.增 = 自增; 项.在放 = true;
+      源.onended = function () {
+        if (项.源 === 源) { 项.在放 = false; 项.源 = null; }
+      };
+      源.start(0);
+      return true;
+    }
+    if (!项.元素) return false;
+    if (项.错 && !项.缓冲) return false;
+    项.通道 = 名;
+    if (项.元素.pause) { try { 项.元素.pause(); } catch (_) {} }
+    项.元素.loop = !!选["循环"];
+    项.循环 = !!选["循环"];
+    if (选["速度"] != null) {
+      try { 项.元素.playbackRate = Number(选["速度"]) || 1; } catch (_) {}
+    }
+    项.本次音量 = 选["音量"] != null ? Number(选["音量"]) : null;
+    this._音元素应用(s, 项);
+    try {
+      var 回 = 项.元素.play();
+      if (回 && typeof 回.catch === "function") {
+        回.catch(function (e) {
+          项.错 = "播放失败：" + String((e && e.message) || e);
+          项.在放 = false;
+        });
+      }
+    } catch (e) {
+      项.错 = "播放失败：" + String((e && e.message) || e);
+      项.在放 = false;
+      return false;
+    }
+    项.在放 = true;
     return true;
+  };
+
+  Jishi.prototype._音错误 = function (a) {
+    var 项 = this._音项(a[0]);
+    return 项.错 ? String(项.错) : null;
   };
 
   /**

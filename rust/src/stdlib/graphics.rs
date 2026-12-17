@@ -1137,7 +1137,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
             // M306：**文本路径或字节都收**（小游戏里 `readFileSync(path,'base64')`
             // 包成 data URL 才认，业务代码不感知）
             let 源 = match &args[0] {
-                Val::Str(s) => s.to_string(),
+                // M309：路径走统一资源解析（分包前缀 → 资源根）；后端 / 胶水收到的是解析后的路径
+                Val::Str(s) => host::解析资源路径(s, "图形.读图")?,
                 Val::Bytes(b) => {
                     let mime = host::图片_mime(b);
                     format!("data:{};base64,{}", mime, super::encode::b64_encode_pub(b))
@@ -1152,7 +1153,15 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ))
                 }
             };
-            if let Some(r) = 试后端(vm, "读图", args) { return r; }
+            // 后端收到的是：字节原样传（M306 判据钉着）；路径传解析后的文本（M309）
+            let 后端参 = if matches!(&args[0], Val::Bytes(_)) {
+                args.to_vec()
+            } else {
+                vec![Val::Str(源.as_str().into())]
+            };
+            if let Some(r) = host::调后端(vm, "图形", "读图", 后端参) {
+                return r;
+            }
             host_call("读图", &[Val::Str(源.into())])
         },
         "画图" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
