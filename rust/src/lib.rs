@@ -68,6 +68,8 @@ pub(crate) fn 内嵌库模块() -> &'static [(&'static str, &'static str)] {
 }
 
 pub mod packcmd;    // M172：`jishi 打包`（四类产物）
+pub mod brotli;     // M312：自带的 Brotli 编码器（`构建wasm` 直接产 `.wasm.br`）
+pub mod wasmcmd;    // M312：`jishi 构建wasm`（按导入闭包裁剪 wasm 标准库 + 模块清单）
 pub mod installer;  // M200：装 / 卸 / 升的判定与回滚（静默安装与向导共用一份）
 pub mod scope;      // R7.3：AST 作用域分析（scope.py 的移植，checker 与 LSP 共用）
 pub mod lsp;        // R7.3：语言服务器（lsp.py 的移植，`jishi-rs lsp`）

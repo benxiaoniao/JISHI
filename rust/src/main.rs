@@ -811,6 +811,10 @@ fn main() -> ExitCode {
     if args[1] == "打包" || args[1] == "--pack" {
         return jishi_ffi::packcmd::run_pack(&args[2..]);
     }
+    // M312：`构建wasm` —— 按源码导入闭包裁剪 wasm 标准库，直接产 .wasm + .wasm.br + 模块清单
+    if args[1] == "构建wasm" || args[1] == "--build-wasm" {
+        return jishi_ffi::wasmcmd::run_build_wasm(&args[2..]);
+    }
     if args[1] == "建站" || args[1] == "--site" {
         match args.get(2) {
             Some(n) if !n.starts_with('-') => {

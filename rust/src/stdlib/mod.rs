@@ -137,93 +137,154 @@ pub(crate) type R = Result<Val, JishiError>;
 /// 那种漂移在 M50 第一批上真发生过（宿主缺模块，是手工测出来的）。
 pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, Val>)] {
     &[
+        #[cfg(jishi_keep = "浏览器")]
         ("浏览器", browser::module),
+        #[cfg(jishi_keep = "站点")]
         ("站点", site::module),
+        #[cfg(jishi_keep = "打包")]
         ("打包", pack::module),
+        #[cfg(jishi_keep = "窗口")]
         ("窗口", window::module),
         // M186
+        #[cfg(jishi_keep = "图形")]
         ("图形", graphics::module),
         // M187
+        #[cfg(jishi_keep = "声音")]
         ("声音", sound::module),
+        #[cfg(jishi_keep = "精灵")]
         ("精灵", gamekit::精灵),
+        #[cfg(jishi_keep = "瓦片")]
         ("瓦片", gamekit::瓦片),
+        #[cfg(jishi_keep = "地图")]
         ("地图", gamekit::地图),
+        #[cfg(jishi_keep = "存档")]
         ("存档", gamekit::存档),
+        #[cfg(jishi_keep = "场景")]
         ("场景", gamekit::场景),
         // M208
+        #[cfg(jishi_keep = "操控")]
         ("操控", input::module),
+        #[cfg(jishi_keep = "粒子")]
         ("粒子", gamekit::粒子),
+        #[cfg(jishi_keep = "物理")]
         ("物理", gamekit::物理),
         // M185
+        #[cfg(jishi_keep = "托盘")]
         ("托盘", tray::module),
+        #[cfg(jishi_keep = "剪贴板")]
         ("剪贴板", clipboard::module),
         // M221
+        #[cfg(jishi_keep = "通知")]
         ("通知", notify::module),
+        #[cfg(jishi_keep = "数学")]
         ("数学", math::module),
+        #[cfg(jishi_keep = "文本")]
         ("文本", text::module),
+        #[cfg(jishi_keep = "随机")]
         ("随机", rand::module),
+        #[cfg(jishi_keep = "路径")]
         ("路径", path::module),
+        #[cfg(jishi_keep = "文件")]
         ("文件", files::module),
+        #[cfg(jishi_keep = "日期")]
         ("日期", datetime::date_module),
+        #[cfg(jishi_keep = "时间")]
         ("时间", datetime::time_module),
+        #[cfg(jishi_keep = "系统")]
         ("系统", system::module),
         // M310：平台能力桥（宿主平台对象 / 生命周期 / 出口进口 / 共享画布）
+        #[cfg(jishi_keep = "平台")]
         ("平台", platform::module),
         // M217：子进程句柄（交互式：边写边读、stderr 分流、超时、终止）
+        #[cfg(jishi_keep = "进程")]
         ("进程", process::module),
         // M232：串口（Windows 裸 Win32；别的平台调用时报一句明确的中文错）
+        #[cfg(jishi_keep = "串口")]
         ("串口", serial::module),
         // M236：外部调用（LoadLibraryW+GetProcAddress / dlopen+dlsym）
+        #[cfg(jishi_keep = "外部")]
         ("外部", external::module),
         // M237：运行期加载包（本轮 Python 侧可用，Rust 侧明确报错）
+        #[cfg(jishi_keep = "包")]
         ("包", pkgload::module),
+        #[cfg(jishi_keep = "加密")]
         ("加密", crate::crypto::module),
+        #[cfg(jishi_keep = "压缩")]
         ("压缩", crate::zip::module),
+        #[cfg(jishi_keep = "表格")]
         ("表格", tables::module),
         // M194：Word（.docx 读写）
+        #[cfg(jishi_keep = "Word")]
         ("Word", word::module),
         // M195：PDF（写英文页 + 读文本）
+        #[cfg(jishi_keep = "PDF")]
         ("PDF", pdf::module),
+        #[cfg(jishi_keep = "json")]
         ("json", jsonmod::module),
+        #[cfg(jishi_keep = "正则")]
         ("正则", crate::regex::module),
+        #[cfg(jishi_keep = "网络")]
         ("网络", crate::http::module),
         // M41：容器 / 迭代 / 参数 / 日志
         // 注意是「容器」不是「集合」——`集合` 是内建函数名，同名模块会遮蔽它
+        #[cfg(jishi_keep = "容器")]
         ("容器", containers::module),
+        #[cfg(jishi_keep = "迭代")]
         ("迭代", iter::module),
+        #[cfg(jishi_keep = "参数")]
         ("参数", args::module),
+        #[cfg(jishi_keep = "日志")]
         ("日志", log::module),
         // M50 新增的六个模块
+        #[cfg(jishi_keep = "统计")]
         ("统计", stats::module),
+        #[cfg(jishi_keep = "向量")]
         ("向量", vector::module),
+        #[cfg(jishi_keep = "矩阵")]
         ("矩阵", matrix::module),
+        #[cfg(jishi_keep = "标识")]
         ("标识", ident::module),
         // M291：字节原语（打包 / 解包 / 可变的累积器）
+        #[cfg(jishi_keep = "字节")]
         ("字节", bytesmod::module),
         // M298：图像（值类型；Python 侧 `stdlib/图像.py`）
+        #[cfg(jishi_keep = "图像")]
         ("图像", image::module),
         // M299/M300：字体（句柄是宿主对象；glyf 与 CFF 两种轮廓都支持）
+        #[cfg(jishi_keep = "字体")]
         ("字体", fontmod::module),
         // M301：张量（训练的地基；热点算子在宿主里，训练逻辑在基石里）
+        #[cfg(jishi_keep = "张量")]
         ("张量", tensor::module),
         // M306：宿主后端契约 + 环境能力；资源读取
+        #[cfg(jishi_keep = "宿主")]
         ("宿主", host::host_module),
+        #[cfg(jishi_keep = "资源")]
         ("资源", host::resource_module),
+        #[cfg(jishi_keep = "编码")]
         ("编码", encode::module),
+        #[cfg(jishi_keep = "html")]
         ("html", htmlmod::module),
+        #[cfg(jishi_keep = "对比")]
         ("对比", diffmod::module),
+        #[cfg(jishi_keep = "配置")]
         ("配置", config::module),
         // 2026-10-05：补上 `测试`（以前只有 Python 有，宿主挂 HOST_EXEMPT）
+        #[cfg(jishi_keep = "测试")]
         ("测试", testmod::module),
         // M114：批量 IO 并发。⚠️ 它**每个平台都在表里**，只是 wasm 上顺序执行
         // （同一份结果，见 `concurrent.rs`）。
+        #[cfg(jishi_keep = "并发")]
         ("并发", concurrent::module),
         // M115：本地 HTTP 小服务。表里**每个平台都在**（wasm 上只是
         // `启动`/`空闲端口` 明确报「这个平台起不了」）。
+        #[cfg(jishi_keep = "HTTP服务端")]
         ("HTTP服务端", server::module),
         // M122：路由（纯逻辑，四引擎都能跑）
+        #[cfg(jishi_keep = "HTTP路由")]
         ("HTTP路由", router::module),
         // M123：Excel 读（zip + 最小 XML 扫描，四引擎都能跑）
+        #[cfg(jishi_keep = "Excel")]
         ("Excel", excel::module),
     ]
 }
@@ -240,6 +301,17 @@ pub(crate) fn module(name: &str) -> Result<Val, JishiError> {
     }
     // ⚠️ 类型名要写 Python 侧那个真名（`SemanticFuncError` 的 title，
     // E0302）—— 见 `lib.rs` 顶部「运行期错误的类型名」那段说明（R6.2）。
+    // M312：裁剪态（`JISHI_WASM_MODULES` 构出来的 wasm）把「没包含」说清楚 ——
+    // 不要让用户以为打错了名字。
+    #[cfg(jishi_trim)]
+    {
+        return Err(crate::err_with_hint(
+            "找不到这个函数",
+            format!("这个 wasm 构建没包含标准库模块「{name}」（按源码导入闭包裁剪过）"),
+            format!("把 `导入 {name}` 写进源码，或重建时用 `--模块 {name}` 显式带上"),
+        ));
+    }
+    #[cfg(not(jishi_trim))]
     Err(err("找不到这个函数", format!("没有找到标准库模块「{name}」")))
 }
 

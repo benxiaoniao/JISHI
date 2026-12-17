@@ -27,7 +27,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn main() {
-    生成内嵌库();
+    // M312：wasm 按导入闭包裁剪 —— 环境变量 `JISHI_WASM_MODULES` 指定保留的模块（逗号分隔；
+    // 不设 / 空 / `*` / `全部` = 全量）。影响 `all_modules()` 的登记（`jishi_keep = "模块名"` cfg）
+    // 与内嵌 .jsh 模块表；裁剪态额外发 `jishi_trim`（缺模块的运行期文案更明确）。
+    let (允许, 裁剪) = 模块裁剪配置();
+    for m in &允许 {
+        println!("cargo:rustc-cfg=jishi_keep=\"{}\"", m);
+    }
+    if 裁剪 {
+        println!("cargo:rustc-cfg=jishi_trim");
+    }
+    生成内嵌库(&允许);
     生成图标资源();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/基石.ico");
@@ -102,7 +112,70 @@ fn 找dll(目标: &Path, 架构: &str) -> Option<PathBuf> {
 //
 // 新增一个「只有 .jsh、没有原生实现」的模块时，**必须**往下面这张表里加一行 ——
 // 忘了的后果是宿主上 `导入 X` 报「没有找到标准库模块」，`check_engines` 会当场抓到。
-fn 生成内嵌库() {
+/// M312：`JISHI_WASM_MODULES` 裁剪配置 → (保留的模块名, 是否裁剪态)。
+///
+/// 模块全集从 `oracle/jishi/stdlib/*.py` 与 `oracle/jishi/stdlib-jishi/*.jsh` 的文件名取
+/// （与 `all_modules()` 的 64 个模块名一致）。
+fn 模块裁剪配置() -> (Vec<String>, bool) {
+    let 全部 = 全部模块名();
+    // 让 rustc 知道 `jishi_keep = "模块名"` / `jishi_trim` 是我们自己发的 cfg
+    let 值们: Vec<String> = 全部.iter().map(|n| format!("\"{}\"", n)).collect();
+    println!("cargo:rustc-check-cfg=cfg(jishi_keep, values({}))", 值们.join(","));
+    println!("cargo:rustc-check-cfg=cfg(jishi_trim)");
+    println!("cargo:rerun-if-env-changed=JISHI_WASM_MODULES");
+    let Ok(原文) = env::var("JISHI_WASM_MODULES") else {
+        return (全部, false);
+    };
+    let 文 = 原文.trim();
+    if 文.is_empty() || 文 == "*" || 文 == "全部" {
+        return (全部, false);
+    }
+    let mut 集: Vec<String> = Vec::new();
+    for 项 in 文.split(|c: char| c == ',' || c == '，' || c.is_whitespace()) {
+        let m = 项.trim();
+        if m.is_empty() {
+            continue;
+        }
+        if !全部.iter().any(|x| x == m) {
+            panic!("JISHI_WASM_MODULES 里有不认识的模块名「{m}」（全量模块：{}）", 全部.join(" "));
+        }
+        if !集.iter().any(|x| x == m) {
+            集.push(m.to_string());
+        }
+    }
+    (集, true)
+}
+
+fn 全部模块名() -> Vec<String> {
+    let 根 = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("oracle")
+        .join("jishi");
+    let mut v: Vec<String> = Vec::new();
+    for (目录, 后缀) in [("stdlib", "py"), ("stdlib-jishi", "jsh")] {
+        if let Ok(rd) = fs::read_dir(根.join(目录)) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|x| x.to_str()) != Some(后缀) {
+                    continue;
+                }
+                let Some(stem) = p.file_stem().and_then(|x| x.to_str()) else {
+                    continue;
+                };
+                if stem.starts_with('_') {
+                    continue;
+                }
+                if !v.iter().any(|x| x == stem) {
+                    v.push(stem.to_string());
+                }
+            }
+        }
+    }
+    v.sort();
+    v
+}
+
+fn 生成内嵌库(允许: &[String]) {
     use std::fmt::Write as _;
 
     let 库目录 = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("oracle")
@@ -114,6 +187,9 @@ fn 生成内嵌库() {
     表.push_str("// 自动生成（`rust/build.rs`）—— 请看那边的注释。\n");
     表.push_str("pub static 内嵌库: &[(&str, &str)] = &[\n");
     for 名 in 模块们 {
+        if !允许.iter().any(|x| x == 名) {
+            continue; // M312：裁剪态不嵌没被导入闭包要到的 .jsh 模块
+        }
         let 路径 = 库目录.join(format!("{}.jsh", 名));
         println!("cargo:rerun-if-changed={}", 路径.display());
         assert!(路径.is_file(), "缺少基石库模块：{}", 路径.display());

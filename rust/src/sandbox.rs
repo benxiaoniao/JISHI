@@ -140,6 +140,13 @@ pub fn make_guard(o: &SandboxOpts) -> crate::ImportGuardFn {
         }
         match name {
             "文件" | "表格" => {
+                // M312：wasm 上放行 `文件` —— `训练.jsh` 顶层 `导入 文件`（只给 `训练.存/载` 用），
+                // 不放行的话页面里连 `导入 训练` 都起不来。wasm 上本来没有文件系统，`文件.*`
+                // 调用会明确报「文件错误」；原生沙箱（MCP / --sandbox）照旧拦（test_m92 钉着）。
+                #[cfg(target_arch = "wasm32")]
+                if name == "文件" || name == "表格" {
+                    return Ok(());
+                }
                 if !o.allow_write {
                     return deny(format!("沙箱禁止导入「{name}」（涉及文件读写）"),
                                 Some("如需文件读写，请显式开启 allow_write".to_string()));
