@@ -313,7 +313,7 @@ pub fn 卸载键(名字: &str) -> String {
 
 /// 这一档的安装目录（从注册表的 `InstallLocation` 读；没有就 `None`）。
 ///
-/// 🔴 **为什么不只看目录在不在**：`Program Files\jishi` 可能是用户自己建的
+/// 🔴 **为什么不只看目录在不在**：`Program Files\<名字>` 可能是用户自己建的
 /// 文件夹，也可能是别的程序的残留。注册表里有卸载项才算「我们装的」。
 pub fn 已装目录(名字: &str, 档: 档) -> Option<PathBuf> {
     let 根 = match 档 {

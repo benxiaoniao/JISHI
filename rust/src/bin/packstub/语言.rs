@@ -12,8 +12,8 @@
 //!
 //! ## 🔴 两条不许破的规矩
 //!
-//! - **只译界面与提示**。产品名（「基石」/ 包清单里的 `显示名`）、安装目录
-//!   （`jishi`）、注册表键名、ProgID **一律不翻译** —— 它们跟着语言变的话，
+//! - **只译界面与提示**。产品名（包清单里的 `显示名`）、安装目录（`名字`）、
+//!   注册表键名、ProgID **一律不翻译** —— 它们跟着语言变的话，
 //!   快捷方式名与路径一起变，**升级识别就断**（M283 那类坑的翻版）。
 //! - **缺键要看得见**。找不到的键返回 `⟦缺键:xxx⟧`，**绝不回退英文** ——
 //!   「静默回退」是本项目最忌讳的那种失败（M276 的教训：看着成功、其实是另一件事）。
@@ -310,8 +310,8 @@ pub const 表: &[(&str, &str, &str)] = &[
     ("控制台.删旧卸载器3", "     点它只会提示找不到文件（不会再删东西），去系统设置里删掉那条即可。",
      "     which now only reports a missing file (it deletes nothing). Remove that entry by hand."),
     ("控制台.装完", "{0} 完成", "{0} done"),
-    ("控制台.关联失败", "⚠️  文件关联没写进去（双击 .jishi 打不开）：{0}",
-     "⚠️  File association was not written (double-clicking a .jishi file will not work): {0}"),
+    ("控制台.关联失败", "⚠️  文件关联没写进去（双击关联文件打不开）：{0}",
+     "⚠️  File association was not written (double-clicking associated files will not work): {0}"),
     ("控制台.跳过集成", "  没做系统集成：{0}", "  Skipped system integration: {0}"),
     ("控制台.安装到", "安装到：{0}", "Installed to: {0}"),
     ("控制台.文件数", "  共 {0} 个文件", "  {0} files in total"),
@@ -335,7 +335,7 @@ pub const 表: &[(&str, &str, &str)] = &[
      "Done (this package declares no entry point — look inside the install folder)"),
     // ---- 控制台：卸载 ----
     ("卸载.读不到清单", "读不到「{0}」：{1}（这个目录不是打包装出来的？）",
-     "Cannot read \"{0}\": {1} (was this folder produced by `jishi pack`?)"),
+     "Cannot read \"{0}\": {1} (was this folder produced by the packer?)"),
     ("卸载.清单解析失败", "清单解析失败：{0}", "Cannot parse the manifest: {0}"),
     ("卸载.完成待重启", "已卸载：{0}（删了 {1} 个文件；还有 {2} 个正在使用中，已安排**重启时**清掉 —— 重启后安装目录会彻底消失）",
      "Uninstalled {0} ({1} files removed; {2} were in use and will be removed on the next restart, after which the folder disappears)"),
@@ -394,7 +394,7 @@ pub const 表: &[(&str, &str, &str)] = &[
     ("错.另一个在装说明",
      "⚠️  已经有一个「{0}」的安装正在进行，等它装完再来（同时装会互相踩）。",
      "⚠️  Another installation of \"{0}\" is in progress; wait for it to finish (two at once would corrupt each other)."),
-    ("框.安装程序", "基石安装程序", "Jishi Setup"),
+    ("框.安装程序", "安装程序", "Setup"),
     ("框.装好了", "「{0} {1}」装好了。\n\n去开始菜单里找它就能打开；\n不想要了就在「设置 → 应用」里卸载。",
      "\"{0} {1}\" was installed.\n\nFind it in the Start menu to open it;\nuninstall it from Settings → Apps."),
     ("框.没装上", "「{0} {1}」没装上。\n\n{2}", "\"{0} {1}\" was not installed.\n\n{2}"),

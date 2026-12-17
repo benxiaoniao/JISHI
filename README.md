@@ -44,6 +44,8 @@
 
 ## 安装
 
+> 完整说明（Windows 静默参数、升级 / 修复 / 卸载 / 自更新、发行链与手工验收）见 `docs/安装与升级.md`。
+
 **三种装法，都是「自带运行时」，不用先装 Python。**
 
 **Windows** —— 从[下载页](https://基石.cn/download.html)取
@@ -997,7 +999,7 @@ tools/           **仓库只放「语言本体」的工具**；官网 / 部署�
   drill_install.py **真装一遍**（安装器演练）/ 下游回归.py 拿真实下游项目回归（M201）
   eval_ai.py     AI 跑分器（📌 2026-11-18 起**不再是发版闸门**，题库仍可随时跑）
   ci.py          一键全检 / publish_github.py 公开仓库同步（唯一发布通道）/ github_relay.py 推送中转
-  install.ps1 / install.sh / uninstall.*   安装脚本（Windows 的安装包由 `jishi 打包` 产）
+  install.ps1 / install.sh / uninstall.*   安装脚本（Windows 发行安装程序由发行构建脚本消费打包能力产出）
   窗口指纹.py     窗口/托盘的真开窗截图判据（要桌面，CI 上 `JISHI_NO_GUI=1` 跳过）
 ```
 
