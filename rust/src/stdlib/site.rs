@@ -121,7 +121,7 @@ fn 取文(d: &Val, key: &str, 默认: &str) -> Result<String, crate::JishiError>
 }
 
 /// 布局的全部键，顺序与 Python 侧 `_布局默认` **一致**（`打印(布局)` 要对得上）。
-fn 布局(d: Option<&Val>) -> Result<Val, crate::JishiError> {
+pub(crate) fn 布局(d: Option<&Val>) -> Result<Val, crate::JishiError> {
     let 源 = match d {
         None | Some(Val::None_) => None,
         Some(v @ Val::Dict(_)) => Some(v),
@@ -810,8 +810,17 @@ pub(crate) fn module() -> HashMap<String, Val> {
         },
         "写站" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("写站", args, 3, 3)?;
-            let 输出目录 = need_str("输出目录", &args[0])?;
-            let items = match &args[1] {
+            写站(&args[0], &args[1], &args[2])
+        },
+    }
+}
+
+/// M313/M314：`站点.写站` 的实现体（CLI 的「站点」目标也直接调它，复用同一套渲染）。
+/// `args0/args1/args2` 与模块闭包收到的前三个参数同形：输出目录 / 页列表 / 布局表。
+pub(crate) fn 写站(args0: &Val, args1: &Val, args2: &Val) -> Result<Val, crate::JishiError> {
+
+            let 输出目录 = need_str("输出目录", args0)?;
+            let items = match args1 {
                 Val::List(l) => l.borrow().clone(),
                 other => {
                     return Err(err(
@@ -820,7 +829,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     ))
                 }
             };
-            let 表 = &args[2];
+            let 表 = args2;
             let 样式 = 取文(表, "样式", "")?;
             let 样式文件 = 取文(表, "样式文件", "style.css")?;
             let 指针 = match 取(表, "指纹")? {
@@ -879,7 +888,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 }
             }
             let 前缀 = 取文(表, "网址前缀", "")?;
-            let 图 = 站点地图(&args[1], &前缀)?;
+            let 图 = 站点地图(args1, &前缀)?;
             let 全 = std::path::Path::new(&输出目录).join("sitemap.xml");
             if let Err(e) = std::fs::write(&全, 图.as_bytes()) {
                 return Err(err("运行期错误", format!("写文件失败：{e}")));
@@ -890,6 +899,4 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 (Val::Str("指纹".into()), Val::Str(印.into())),
                 (Val::Str("sitemap".into()), Val::Str("sitemap.xml".into())),
             ]))
-        },
-    }
 }

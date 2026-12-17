@@ -1826,7 +1826,12 @@ fn 安装(
         // 🔴 图标只能给 `.exe`：`.jsh` 没有图标资源，拿它当 `DisplayIcon`
         //    只会在「应用和功能」里显示一个**白板** —— 用户会以为装坏了。
         //    卸载器本身也是个 exe，退回它至少有个正经图标。
-        let 图标 = if 快捷目标.to_ascii_lowercase().ends_with(".exe") {
+        // M314：桌面目标/发行包把应用图标放在 `share/基石.ico`；有就用它
+        // （快捷方式图标也读这一份），没有才退回老口径（exe 或卸载器）。
+        let 共享图标 = 目标.join("share").join("基石.ico");
+        let 图标 = if 共享图标.is_file() {
+            共享图标.display().to_string()
+        } else if 快捷目标.to_ascii_lowercase().ends_with(".exe") {
             快捷目标.clone()
         } else {
             卸载路径.display().to_string()

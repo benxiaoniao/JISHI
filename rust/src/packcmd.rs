@@ -21,8 +21,13 @@ use std::process::{Command, ExitCode};
 
 use crate::{Val, JishiError};
 
-/// 认的产物类型，顺序 = 打印顺序。
+/// 默认四类产物（`--目标` 省略时全出；顺序 = 打印顺序）。
 const 全部类型: [&str; 4] = ["便携", "安装包", "应用", "压缩包"];
+
+/// 内置目标名（M314 增加 桌面 / 微信小游戏 / 抖音小游戏 / 站点）；这些都**不能被自定义适配器重定义**。
+const 内置类型: [&str; 8] = [
+    "便携", "安装包", "应用", "压缩包", "桌面", "微信小游戏", "抖音小游戏", "站点",
+];
 
 fn 平台(type_: &str) -> &'static str {
     match type_ {
@@ -509,10 +514,10 @@ fn 解析适配器表(
         if 名.is_empty() {
             return Err(format!("「{出处}」的「适配器」里有空的目标名"));
         }
-        if 全部类型.contains(&名) {
+        if 内置类型.contains(&名) {
             return Err(format!(
                 "「{名}」是内置目标（{}），不能在「{出处}」里重定义",
-                全部类型.join("、")
+                内置类型.join("、")
             ));
         }
         let Some(描) = v.as_obj() else {
@@ -868,14 +873,976 @@ fn 读适配器结果(
     Ok(出)
 }
 
+// ---------------------------------------------------------------------------
+// M314：官方目标 —— 桌面 / 小游戏（微信·抖音）/ 站点
+// ---------------------------------------------------------------------------
+
+fn 找源树路径(相对: &str) -> Option<PathBuf> {
+    if let Ok(s) = std::env::var("JISHI_SRC") {
+        let p = PathBuf::from(s).join(相对);
+        if p.is_file() || p.is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for 上 in exe.ancestors().skip(1).take(6) {
+            let p = 上.join(相对);
+            if p.is_file() || p.is_dir() {
+                return Some(p);
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for 上 in cwd.ancestors().take(6) {
+            let p = 上.join(相对);
+            if p.is_file() || p.is_dir() {
+                return Some(p);
+            }
+        }
+    }
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(相对);
+    if p.is_file() || p.is_dir() { Some(p) } else { None }
+}
+
+fn json到val(j: &crate::json::Json) -> Val {
+    use crate::json::Json;
+    match j {
+        Json::Null => Val::None_,
+        Json::Bool(b) => Val::Bool(*b),
+        Json::Int(i) => Val::Int(crate::jint::JInt::new(*i)),
+        Json::Float(f) => Val::Float(*f),
+        Json::Str(s) => Val::Str(s.clone().into()),
+        Json::Arr(a) => crate::list_new(a.iter().map(json到val).collect()),
+        Json::Obj(m) => crate::dict_new(
+            m.iter().map(|(k, v)| (Val::Str(k.clone().into()), json到val(v))).collect(),
+        ),
+    }
+}
+
+fn j取文(j: &crate::json::Json, 键: &str, 默认: &str) -> String {
+    j.get(键)
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| 默认.to_string())
+}
+
+/// 桌面目标：没给入口时从项目里的 `.jsh` 探测（优先 `<名字>.jsh`，其次唯一一个）。
+fn 探测桌面入口(暂存文件们: &[String], 暂存串: &str, 名字: &str) -> Result<String, String> {
+    let 前 = format!("{}/", 暂存串.replace('\\', "/").trim_end_matches('/'));
+    let mut 候选: Vec<String> = Vec::new();
+    for f in 暂存文件们 {
+        let f斜 = f.replace('\\', "/");
+        if let Some(rel) = f斜.strip_prefix(&前) {
+            if rel.to_lowercase().ends_with(".jsh") {
+                候选.push(rel.to_string());
+            }
+        }
+    }
+    候选.sort();
+    if 候选.is_empty() {
+        return Err(
+            "「桌面」目标需要入口（--入口 或 打包.json 的「入口」），项目里也没找到 .jsh 可探测"
+                .into(),
+        );
+    }
+    let 优先 = format!("{名字}.jsh");
+    if let Some(p) = 候选.iter().find(|x| x.rsplit('/').next() == Some(优先.as_str())) {
+        return Ok(p.clone());
+    }
+    if 候选.len() == 1 {
+        return Ok(候选[0].clone());
+    }
+    Err(format!(
+        "「桌面」目标没给入口，项目里有多个 .jsh：{} —— 用 --入口 或 打包.json 的「入口」指定",
+        候选.join("、")
+    ))
+}
+
+fn 桌面启动脚本(入口: &str) -> String {
+    let 入口窗 = 入口.replace('/', "\\");
+    format!(
+        "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nif exist \"..\\bin\\jishi.exe\" (\r\n  start \"\" /d \"%~dp0\" \"..\\bin\\jishi.exe\" \"{入口窗}\"\r\n  exit /b\r\n)\r\nif exist \"运行时\\bin\\jishi.exe\" (\r\n  start \"\" /d \"%~dp0\" \"运行时\\bin\\jishi.exe\" \"{入口窗}\"\r\n  exit /b\r\n)\r\nwhere jishi >nul 2>nul\r\nif %errorlevel%==0 (\r\n  start \"\" jishi \"{入口窗}\"\r\n  exit /b\r\n)\r\necho 没找到基石运行时 —— 请用 --自带运行时 打包，或先安装 jishi。\r\npause\r\n"
+    )
+}
+
+// ---- 小游戏 ----
+
+#[derive(Clone)]
+struct 小游戏配置 {
+    档案: String,
+    平台名: String,
+    appid: String,
+    基础库: String,
+    横屏: bool,
+    源码: Vec<(String, String)>,
+    入口: String,
+    引擎: String,
+    胶水: String,
+    素材: Vec<(String, String)>,
+    分包: Vec<(String, String, String, bool)>,
+    开放数据: Option<(String, Option<String>)>,
+    宿主模板: Option<String>,
+    主包上限: f64,
+    总包上限: f64,
+    超限警告: bool,
+}
+
+fn 小游戏允许(档案: &str) -> &'static [&'static str] {
+    match 档案 {
+        "douyin" => &[
+            "js", "json", "png", "jpg", "jpeg", "gif", "webp", "mp3", "wav", "ogg", "mp4",
+            "wasm", "br", "txt", "ttf", "otf", "bin", "ico",
+        ],
+        _ => &[
+            "js", "json", "png", "jpg", "jpeg", "gif", "webp", "mp3", "wav", "ogg", "silk",
+            "mp4", "wasm", "br", "txt", "atlas", "fnt", "ttf", "otf", "bin", "ico",
+        ],
+    }
+}
+
+fn 查小游戏目录(相对: &str, 档案: &str, 谁: &str) -> Result<String, String> {
+    let 相 = 规范化相对输出路径(相对)
+        .map_err(|e| format!("小游戏{谁}目录「{相对}」不合法：{e}"))?;
+    for seg in 相.split('/') {
+        if !seg.is_ascii() {
+            return Err(format!(
+                "小游戏不允许非 ASCII 目录名：{谁}「{相对}」（段「{seg}」）—— 平台档案 {档案}"
+            ));
+        }
+    }
+    Ok(相)
+}
+
+fn 查小游戏路径(相对: &str, 档案: &str, 谁: &str) -> Result<String, String> {
+    let 相 = 规范化相对输出路径(相对)
+        .map_err(|e| format!("小游戏{谁}「{相对}」不合法：{e}"))?;
+    let 段们: Vec<&str> = 相.split('/').collect();
+    for seg in &段们[..段们.len().saturating_sub(1)] {
+        if !seg.is_ascii() {
+            return Err(format!(
+                "小游戏不允许非 ASCII 目录名：{谁}「{相}」（段「{seg}」）—— 平台档案 {档案}"
+            ));
+        }
+    }
+    let 名 = *段们.last().unwrap_or(&"");
+    let 扩 = match 名.rsplit_once('.') {
+        Some((_, e)) => e.to_lowercase(),
+        None => String::new(),
+    };
+    if !小游戏允许(档案).iter().any(|x| *x == 扩) {
+        let 显 = if 扩.is_empty() { "（无扩展名）".to_string() } else { format!("「.{扩}」") };
+        return Err(format!(
+            "小游戏白名单不许扩展名{显}：{谁}「{相}」（平台档案 {档案}）—— 不是静默丢弃，构建时报错"
+        ));
+    }
+    Ok(相)
+}
+
+fn 小游戏拷文件(
+    暂存: &Path,
+    源相对: &str,
+    目标相对: &str,
+    布局: &Path,
+    档案: &str,
+    谁: &str,
+) -> Result<String, String> {
+    let 源根 = 暂存.join(源相对.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !源根.is_file() {
+        return Err(format!("找不到小游戏{谁}「{源相对}」"));
+    }
+    let 目标 = 查小游戏路径(目标相对, 档案, 谁)?;
+    let 全 = 布局.join(目标.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Some(父) = 全.parent() {
+        fs::create_dir_all(父).map_err(|e| format!("建小游戏输出目录失败：{e}"))?;
+    }
+    fs::copy(&源根, &全).map_err(|e| format!("复制小游戏{谁}「{源相对}」失败：{e}"))?;
+    Ok(目标)
+}
+
+fn 小游戏拷树(
+    暂存: &Path,
+    源目录相对: &str,
+    目标目录相对: &str,
+    布局: &Path,
+    档案: &str,
+    谁: &str,
+) -> Result<Vec<String>, String> {
+    let 源根 = 暂存.join(源目录相对.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !源根.is_dir() {
+        return Err(format!("找不到小游戏{谁}目录「{源目录相对}」"));
+    }
+    let 目标根 = 查小游戏目录(目标目录相对, 档案, 谁)?;
+    let mut 出: Vec<String> = Vec::new();
+
+    fn 走(
+        当前: &Path,
+        前缀: &str,
+        目标根: &str,
+        布局: &Path,
+        档案: &str,
+        谁: &str,
+        出: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let rd = fs::read_dir(当前).map_err(|e| format!("读小游戏{谁}目录失败：{e}"))?;
+        let mut 项们: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        项们.sort();
+        for p in 项们 {
+            let 名 = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+            if 名.starts_with('.') || 名 == "node_modules" {
+                continue;
+            }
+            let 相对 = if 前缀.is_empty() { 名.clone() } else { format!("{前缀}/{名}") };
+            if p.is_dir() {
+                走(&p, &相对, 目标根, 布局, 档案, 谁, 出)?;
+            } else if p.is_file() {
+                let 目标相对 = format!("{目标根}/{相对}");
+                let 目标 = 查小游戏路径(&目标相对, 档案, 谁)?;
+                let 全 = 布局.join(目标.replace('/', std::path::MAIN_SEPARATOR_STR));
+                if let Some(父) = 全.parent() {
+                    fs::create_dir_all(父).map_err(|e| format!("建小游戏输出目录失败：{e}"))?;
+                }
+                fs::copy(&p, &全).map_err(|e| format!("复制小游戏{谁}「{相对}」失败：{e}"))?;
+                出.push(目标);
+            }
+        }
+        Ok(())
+    }
+    let _ = &目标根;
+    走(&源根, "", &目标根, 布局, 档案, 谁, &mut 出)?;
+    Ok(出)
+}
+
+fn 小游戏写(
+    布局: &Path,
+    相对: &str,
+    内容: &[u8],
+    档案: &str,
+    谁: &str,
+) -> Result<String, String> {
+    let 目标 = 查小游戏路径(相对, 档案, 谁)?;
+    let 全 = 布局.join(目标.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Some(父) = 全.parent() {
+        fs::create_dir_all(父).map_err(|e| format!("建小游戏输出目录失败：{e}"))?;
+    }
+    fs::write(&全, 内容).map_err(|e| format!("写小游戏{谁}「{目标}」失败：{e}"))?;
+    Ok(目标)
+}
+
+fn 解析小游戏配置(
+    值: &crate::json::Json,
+    目标平台覆盖: &str,
+    appid覆盖: &str,
+    基础库覆盖: &str,
+) -> Result<小游戏配置, String> {
+    if 值.as_obj().is_none() {
+        return Err("打包.json 的「小游戏」要是一个对象".into());
+    }
+    let 平台原 = if !目标平台覆盖.is_empty() {
+        目标平台覆盖.to_string()
+    } else {
+        j取文(值, "平台", "微信")
+    };
+    let 低 = 平台原.to_lowercase();
+    let (档案, 平台名) = match 低.as_str() {
+        "微信" | "wechat" | "微信小游戏" => ("wechat", "微信小游戏"),
+        "抖音" | "douyin" | "抖音小游戏" => ("douyin", "抖音小游戏"),
+        _ => {
+            return Err(format!(
+                "不认识的小游戏平台「{平台原}」（认：微信、抖音；也可写 wechat / douyin）"
+            ))
+        }
+    };
+    let appid = if !appid覆盖.is_empty() {
+        appid覆盖.to_string()
+    } else {
+        j取文(值, "appid", "touristappid")
+    };
+    let 基础库 = if !基础库覆盖.is_empty() {
+        基础库覆盖.to_string()
+    } else {
+        j取文(值, "基础库", "3.0.0")
+    };
+    let 横屏 = 值.get("横屏").and_then(|v| v.as_bool()).unwrap_or(true);
+
+    let Some(源列) = 值.get("源码").and_then(|v| v.as_array()) else {
+        return Err("「小游戏」要配置「源码」（数组：字符串或 {源,到}）".into());
+    };
+    if 源列.is_empty() {
+        return Err("「小游戏」的「源码」不能是空数组".into());
+    }
+    let mut 源码: Vec<(String, String)> = Vec::new();
+    for it in 源列 {
+        let (源路径, 到路径) = match it {
+            crate::json::Json::Str(s) => (s.trim().to_string(), String::new()),
+            obj if obj.as_obj().is_some() => {
+                let 源 = obj
+                    .get("源")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| obj.get("入口").and_then(|v| v.as_str()))
+                    .ok_or_else(|| "「小游戏.源码」的对象缺少「源」".to_string())?
+                    .trim()
+                    .to_string();
+                let 到 = obj
+                    .get("到")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| obj.get("输出").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                (源, 到)
+            }
+            _ => return Err("「小游戏.源码」的每一项要是文本或 {源, 到} 对象".into()),
+        };
+        if 源路径.is_empty() {
+            return Err("「小游戏.源码」里有空路径".into());
+        }
+        let 到 = if 到路径.is_empty() {
+            if 源路径.to_lowercase().ends_with(".jsh") {
+                format!("{}.txt", &源路径[..源路径.len() - 4])
+            } else {
+                源路径.clone()
+            }
+        } else {
+            到路径
+        };
+        源码.push((源路径, 到));
+    }
+    let 入口 = j取文(值, "入口", "");
+    let 入口 = if 入口.is_empty() { 源码[0].1.clone() } else { 入口 };
+    let 引擎 = j取文(值, "引擎", "engine/jishi_wasm.wasm.br");
+    let 胶水 = j取文(值, "胶水", "engine/引擎胶水.js");
+
+    let mut 素材: Vec<(String, String)> = Vec::new();
+    if let Some(列) = 值.get("素材").and_then(|v| v.as_array()) {
+        for it in 列 {
+            let (源, 到) = match it {
+                crate::json::Json::Str(s) => {
+                    let t = s.trim();
+                    (t.to_string(), t.to_string())
+                }
+                obj if obj.as_obj().is_some() => {
+                    let 源 = obj
+                        .get("源")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| "「小游戏.素材」的对象缺少「源」".to_string())?
+                        .trim()
+                        .to_string();
+                    let 到 = obj
+                        .get("到")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| 源.clone());
+                    (源, 到)
+                }
+                _ => return Err("「小游戏.素材」的每一项要是文本或 {源, 到} 对象".into()),
+            };
+            if 源.is_empty() || 到.is_empty() {
+                return Err("「小游戏.素材」里有空路径".into());
+            }
+            素材.push((源, 到));
+        }
+    }
+
+    let mut 分包: Vec<(String, String, String, bool)> = Vec::new();
+    if let Some(列) = 值.get("分包").and_then(|v| v.as_array()) {
+        for it in 列 {
+            let obj = it
+                .as_obj()
+                .ok_or_else(|| "「小游戏.分包」的每一项要是一个对象 {name, root, 源?}".to_string())?;
+            let 名 = obj
+                .get("name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "「小游戏.分包」缺少 name".to_string())?
+                .trim()
+                .to_string();
+            let root = obj
+                .get("root")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "「小游戏.分包」缺少 root".to_string())?
+                .trim()
+                .replace('\\', "/")
+                .trim_matches('/')
+                .to_string();
+            if 名.is_empty() || !名.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') {
+                return Err(format!("小游戏分包 name 必须是 ASCII 字母数字/._-：{名}"));
+            }
+            if root.is_empty() {
+                return Err(format!("小游戏分包「{名}」的 root 不能为空"));
+            }
+            let root = 查小游戏目录(&root, 档案, "分包 root")?;
+            let 源 = obj
+                .get("源")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| root.clone());
+            let 独立 = obj.get("独立").and_then(|v| v.as_bool()).unwrap_or(false);
+            分包.push((名, root, 源, 独立));
+        }
+    }
+
+    let 开放数据 = match 值.get("开放数据") {
+        None | Some(crate::json::Json::Null) => None,
+        Some(crate::json::Json::Bool(false)) => None,
+        Some(crate::json::Json::Bool(true)) => Some(("openData".to_string(), None)),
+        Some(v) if v.as_obj().is_some() => {
+            let root = v
+                .get("根")
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "openData".to_string());
+            let root = 查小游戏目录(&root, 档案, "开放数据域根目录")?;
+            let 模板 = v
+                .get("模板")
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            Some((root, 模板))
+        }
+        Some(_) => return Err("「小游戏.开放数据」要是一个对象（{根, 模板}）或 真/假".into()),
+    };
+    let 宿主模板 = 值
+        .get("宿主模板")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let mut 主包上限 = 4.0f64;
+    let mut 总包上限 = 30.0f64;
+    let mut 超限警告 = false;
+    if let Some(上) = 值.get("上限").and_then(|v| v.as_obj()) {
+        if let Some(v) = 上.get("主包").and_then(|x| x.as_f64()) {
+            if v <= 0.0 {
+                return Err("小游戏「上限.主包」要大于 0（单位 MB）".into());
+            }
+            主包上限 = v;
+        }
+        if let Some(v) = 上.get("总包").and_then(|x| x.as_f64()) {
+            if v <= 0.0 {
+                return Err("小游戏「上限.总包」要大于 0（单位 MB）".into());
+            }
+            总包上限 = v;
+        }
+        if let Some(s) = 上.get("超限").and_then(|x| x.as_str()) {
+            match s.trim() {
+                "警告" | "warn" => 超限警告 = true,
+                "报错" | "error" | "" => 超限警告 = false,
+                other => return Err(format!("小游戏「上限.超限」只认 报错 / 警告，收到「{other}」")),
+            }
+        }
+    }
+
+    Ok(小游戏配置 {
+        档案: 档案.to_string(),
+        平台名: 平台名.to_string(),
+        appid,
+        基础库,
+        横屏,
+        源码,
+        入口,
+        引擎,
+        胶水,
+        素材,
+        分包,
+        开放数据,
+        宿主模板,
+        主包上限,
+        总包上限,
+        超限警告,
+    })
+}
+
+fn 小游戏编辑(名: &str, 版本: &str, 档案: &str, appid: &str, 基础库: &str, 横屏: bool,
+              subpackages: &[(String, String, bool)], open_data: &Option<String>, 入口: &str,
+              平台名: &str) -> (String, String, String) {
+    let esc = crate::jsonw::esc;
+    let 方向 = if 横屏 { "landscape" } else { "portrait" };
+    let mut gj = String::new();
+    gj.push_str("{\n");
+    gj.push_str(&format!("  \"deviceOrientation\": {},\n", esc(方向)));
+    gj.push_str("  \"showStatusBar\": false,\n");
+    if let Some(od) = open_data {
+        gj.push_str(&format!("  \"openDataContext\": {},\n", esc(od)));
+    }
+    gj.push_str("  \"networkTimeout\": {\n    \"request\": 5000,\n    \"downloadFile\": 5000\n  }");
+    if !subpackages.is_empty() {
+        gj.push_str(",\n  \"subpackages\": [\n");
+        for (i, (name, root, indep)) in subpackages.iter().enumerate() {
+            let 尾 = if i + 1 < subpackages.len() { "," } else { "" };
+            if *indep {
+                gj.push_str(&format!(
+                    "    {{\"name\": {}, \"root\": {}, \"independent\": true}}{}\n",
+                    esc(name), esc(root), 尾
+                ));
+            } else {
+                gj.push_str(&format!(
+                    "    {{\"name\": {}, \"root\": {}}}{}\n",
+                    esc(name), esc(root), 尾
+                ));
+            }
+        }
+        gj.push_str("  ]");
+    }
+    gj.push_str("\n}\n");
+
+    let pc = format!(
+        "{{\n  \"appid\": {},\n  \"projectname\": {},\n  \"description\": {},\n  \"setting\": {{\n    \"es6\": true,\n    \"minified\": false,\n    \"urlCheck\": false,\n    \"postcss\": false,\n    \"minifyWXSS\": true,\n    \"minifyWXML\": true\n  }},\n  \"compileType\": \"game\",\n  \"libVersion\": {},\n  \"packOptions\": {{\n    \"ignore\": [],\n    \"include\": []\n  }},\n  \"isGameTourist\": false,\n  \"editorSetting\": {{}}\n}}\n",
+        esc(appid),
+        esc(名),
+        esc(&format!("{名} {版本} · 基石小游戏包（{平台名}）")),
+        esc(基础库)
+    );
+
+    let game_js = format!(
+        "// 由 `jishi 打包 --目标 {平台名}` 生成（M314）—— 入口/加载器，业务全在源码里。\n'use strict';\nif (typeof globalThis.tt === 'undefined' && typeof globalThis.wx !== 'undefined') {{\n  globalThis.tt = globalThis.wx;\n}}\nconst 胶水 = require('./engine/引擎胶水.js');\nconst 适配 = require('./host/adapter.js');\n适配.启动({{\n  胶水: 胶水,\n  平台名: {},\n  源码: {},\n  引擎: 'engine/jishi_wasm.wasm.br',\n}}).catch(function (错) {{\n  console.error('[小游戏] 启动失败：' + ((错 && 错.stack) || 错));\n}});\n",
+        esc(平台名),
+        esc(入口)
+    );
+    (gj, pc, game_js)
+}
+
+fn 跑小游戏目标(
+    配置值: &crate::json::Json,
+    暂存: &Path,
+    工作: &Path,
+    候选出: &str,
+    名字: &str,
+    版本: &str,
+    目标平台覆盖: &str,
+    appid覆盖: &str,
+    基础库覆盖: &str,
+) -> Result<Vec<(String, String, PathBuf)>, String> {
+    let 配置 = 解析小游戏配置(配置值, 目标平台覆盖, appid覆盖, 基础库覆盖)?;
+    let 档案 = 配置.档案.as_str();
+    let 布局 = 工作.join("布局");
+    if 布局.exists() {
+        let _ = fs::remove_dir_all(&布局);
+    }
+    fs::create_dir_all(&布局).map_err(|e| format!("建小游戏布局目录失败：{e}"))?;
+    let mut 产物记录: Vec<(String, String, PathBuf)> = Vec::new();
+
+    // 源码（.jsh → .txt 或按配置）
+    for (源, 到) in &配置.源码 {
+        let 目标 = 小游戏拷文件(暂存, 源, 到, &布局, 档案, "源码")?;
+        let _ = 目标;
+    }
+
+    // 引擎 .wasm.br（M312 裁剪产物；也接受 .wasm 现场压 brotli）
+    let 引擎源 = 暂存.join(配置.引擎.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !引擎源.is_file() {
+        return Err(format!(
+            "找不到小游戏引擎「{}」—— 先跑 `jishi 构建wasm . --出 …` 产 .wasm.br，并在 打包.json 的「小游戏.引擎」指过去",
+            配置.引擎
+        ));
+    }
+    let 引擎低 = 配置.引擎.to_lowercase();
+    let 引擎字节 = if 引擎低.ends_with(".wasm.br") {
+        fs::read(&引擎源).map_err(|e| format!("读小游戏引擎失败：{e}"))?
+    } else if 引擎低.ends_with(".wasm") {
+        let 原 = fs::read(&引擎源).map_err(|e| format!("读小游戏引擎失败：{e}"))?;
+        crate::brotli::压缩(&原)
+    } else {
+        return Err(format!(
+            "小游戏引擎要 .wasm.br（M312 裁剪产物）或 .wasm：{}",
+            配置.引擎
+        ));
+    };
+    let _ = 小游戏写(&布局, "engine/jishi_wasm.wasm.br", &引擎字节, 档案, "引擎")?;
+
+    // 胶水
+    let 胶水目标 = "engine/引擎胶水.js";
+    小游戏拷文件(暂存, &配置.胶水, 胶水目标, &布局, 档案, "胶水")?;
+
+    // 素材
+    for (源, 到) in &配置.素材 {
+        let _ = 小游戏拷树(暂存, 源, 到, &布局, 档案, "素材")?;
+    }
+
+    // 分包 + 每个 root 的 game.js 占位
+    let mut 分包表: Vec<(String, String, bool)> = Vec::new();
+    for (名, root, 源, 独立) in &配置.分包 {
+        let _ = 小游戏拷树(暂存, 源, root, &布局, 档案, "分包")?;
+        let 占位 = format!("{root}/game.js");
+        let 占位全 = 布局.join(占位.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if !占位全.is_file() {
+            let 文 = format!(
+                "// 由 jishi 打包生成：分包「{名}」入口占位（M314；业务代码在主包 / 源码里）\nmodule.exports = {{}};\n"
+            );
+            let _ = 小游戏写(&布局, &占位, 文.as_bytes(), 档案, "分包占位")?;
+        }
+        分包表.push((名.clone(), root.clone(), *独立));
+    }
+
+    // 开放数据域模板（M310 协议）；无模板文件明确报错
+    let mut 开放根: Option<String> = None;
+    if let Some((root, 模板)) = &配置.开放数据 {
+        let 模板路径 = match 模板 {
+            Some(p) => {
+                let 全 = 暂存.join(p.replace('/', std::path::MAIN_SEPARATOR_STR));
+                if !全.exists() {
+                    return Err(format!(
+                        "找不到开放数据域模板「{p}」—— 检查 打包.json 的「小游戏.开放数据.模板」"
+                    ));
+                }
+                全
+            }
+            None => {
+                let p = 找源树路径("templates/minigame/openData").ok_or_else(|| {
+                    "找不到官方开放数据域模板（templates/minigame/openData）；请在 打包.json 的「小游戏.开放数据.模板」里指定".to_string()
+                })?;
+                p
+            }
+        };
+        let 什么 = "开放数据";
+        if 模板路径.is_dir() {
+            // 直接拷目录（模板源不是暂存，用临时 walk 复制）
+            fn 拷模板目录(
+                目录: &Path,
+                前缀: &str,
+                根: &str,
+                布局: &Path,
+                档案: &str,
+                谁: &str,
+            ) -> Result<(), String> {
+                let rd = fs::read_dir(目录).map_err(|e| format!("读开放数据域模板失败：{e}"))?;
+                let mut 项们: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+                项们.sort();
+                for p in 项们 {
+                    let 名 = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    if 名.starts_with('.') {
+                        continue;
+                    }
+                    let 相对 = if 前缀.is_empty() { 名.clone() } else { format!("{前缀}/{名}") };
+                    if p.is_dir() {
+                        拷模板目录(&p, &相对, 根, 布局, 档案, 谁)?;
+                    } else if p.is_file() {
+                        let 目标相对 = format!("{根}/{相对}");
+                        let 目标 = 查小游戏路径(&目标相对, 档案, 谁)?;
+                        let 全 = 布局.join(目标.replace('/', std::path::MAIN_SEPARATOR_STR));
+                        if let Some(父) = 全.parent() {
+                            fs::create_dir_all(父).map_err(|e| format!("建输出目录失败：{e}"))?;
+                        }
+                        let 数据 = fs::read(&p).map_err(|e| format!("读模板文件失败：{e}"))?;
+                        fs::write(&全, 数据).map_err(|e| format!("写模板文件失败：{e}"))?;
+                    }
+                }
+                Ok(())
+            }
+            拷模板目录(&模板路径, "", root, &布局, 档案, 什么)?;
+        } else if 模板路径.is_file() {
+            let 数据 = fs::read(&模板路径).map_err(|e| format!("读开放数据域模板失败：{e}"))?;
+            let _ = 小游戏写(&布局, &format!("{root}/index.js"), &数据, 档案, 什么)?;
+        }
+        let 索引 = 布局.join(root).join("index.js");
+        if !索引.is_file() {
+            return Err(format!(
+                "开放数据域模板缺少 index.js：{}",
+                模板路径.display()
+            ));
+        }
+        开放根 = Some(root.clone());
+    }
+
+    // 宿主适配模板（官方 templates/minigame/host/adapter.js；项目可覆盖）
+    let 宿主模板路径 = match &配置.宿主模板 {
+        Some(p) => {
+            let 全 = 暂存.join(p.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if !全.is_file() {
+                return Err(format!(
+                    "找不到宿主适配模板「{p}」—— 检查 打包.json 的「小游戏.宿主模板」"
+                ));
+            }
+            全
+        }
+        None => 找源树路径("templates/minigame/host/adapter.js").ok_or_else(|| {
+            "找不到官方宿主适配模板（templates/minigame/host/adapter.js）；请在 打包.json 的「小游戏.宿主模板」里指定".to_string()
+        })?,
+    };
+    let 宿主数据 = fs::read(&宿主模板路径).map_err(|e| format!("读宿主适配模板失败：{e}"))?;
+    let _ = 小游戏写(&布局, "host/adapter.js", &宿主数据, 档案, "宿主适配模板")?;
+
+    // 入口存在性（在布局里校验）
+    let 入口相对 = 查小游戏路径(&配置.入口, 档案, "入口")?;
+    if !布局.join(入口相对.replace('/', std::path::MAIN_SEPARATOR_STR)).is_file() {
+        return Err(format!(
+            "小游戏入口「{}」不在包内（检查「小游戏.源码」的输出路径 /「入口」）",
+            配置.入口
+        ));
+    }
+
+    // 生成 game.js / game.json / project.config.json（后两者由名字/版本/分包/开放域决定）
+    let (gj, pc, game_js) = 小游戏编辑(
+        名字,
+        版本,
+        档案,
+        &配置.appid,
+        &配置.基础库,
+        配置.横屏,
+        &分包表,
+        &开放根,
+        &入口相对,
+        &配置.平台名,
+    );
+    let _ = 小游戏写(&布局, "game.js", game_js.as_bytes(), 档案, "game.js")?;
+    let _ = 小游戏写(&布局, "game.json", gj.as_bytes(), 档案, "game.json")?;
+    let _ = 小游戏写(&布局, "project.config.json", pc.as_bytes(), 档案, "project.config.json")?;
+
+    // 包体预算 + 报告
+    let mut 主包字节: u64 = 0;
+    let mut 总包字节: u64 = 0;
+    let mut 分包字节: BTreeMap<String, u64> = BTreeMap::new();
+    let mut 文件数 = 0usize;
+    {
+        fn 走(
+            目录: &Path,
+            前缀: &str,
+            项们: &mut Vec<(String, u64)>,
+        ) -> Result<(), String> {
+            let rd = fs::read_dir(目录).map_err(|e| format!("读小游戏布局失败：{e}"))?;
+            let mut 子们: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+            子们.sort();
+            for p in 子们 {
+                let 名 = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let 相对 = if 前缀.is_empty() { 名 } else { format!("{前缀}/{名}") };
+                if p.is_dir() {
+                    走(&p, &相对, 项们)?;
+                } else if p.is_file() {
+                    let 大小 = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                    项们.push((相对, 大小));
+                }
+            }
+            Ok(())
+        }
+        let mut 项们 = Vec::new();
+        走(&布局, "", &mut 项们)?;
+        项们.sort();
+        文件数 = 项们.len();
+        for (相对, 大小) in &项们 {
+            总包字节 += *大小;
+            let mut 归分包 = false;
+            for (_, root, _) in &分包表 {
+                if 相对.starts_with(&format!("{root}/")) {
+                    *分包字节.entry(root.clone()).or_insert(0) += *大小;
+                    归分包 = true;
+                    break;
+                }
+            }
+            if !归分包 {
+                主包字节 += *大小;
+            }
+        }
+    }
+    let 主限字节 = 配置.主包上限 * 1024.0 * 1024.0;
+    let 总限字节 = 配置.总包上限 * 1024.0 * 1024.0;
+    let mut 超限们: Vec<String> = Vec::new();
+    if 主包字节 as f64 > 主限字节 {
+        超限们.push(format!(
+            "主包超限：{:.2} MB，上限 {} MB（平台档案 {档案}）",
+            主包字节 as f64 / 1048576.0,
+            配置.主包上限
+        ));
+    }
+    if 总包字节 as f64 > 总限字节 {
+        超限们.push(format!(
+            "总包超限：{:.2} MB，上限 {} MB（平台档案 {档案}）",
+            总包字节 as f64 / 1048576.0,
+            配置.总包上限
+        ));
+    }
+    for (名, root, 独立) in &分包表 {
+        if *独立 {
+            let b = *分包字节.get(root).unwrap_or(&0);
+            if b as f64 > 4.0 * 1024.0 * 1024.0 {
+                超限们.push(format!(
+                    "独立分包「{名}」超限：{:.2} MB，上限 4 MB（平台档案 {档案}）",
+                    b as f64 / 1048576.0
+                ));
+            }
+        }
+    }
+    let 有超限 = !超限们.is_empty();
+    if 有超限 {
+        if 配置.超限警告 {
+            for w in &超限们 {
+                eprintln!("⚠️  {w}");
+            }
+        } else {
+            return Err(format!(
+                "{} —— 精简资源/分包，或在「小游戏.上限.超限」写「警告」",
+                超限们.join("；")
+            ));
+        }
+    }
+
+    // 报告（放 --出 旁边的 JSON 文件）
+    let mut 报 = String::new();
+    报.push_str("{\n");
+    报.push_str(&format!("  \"平台\": {},\n", crate::jsonw::esc(&配置.平台名)));
+    报.push_str(&format!("  \"档案\": {},\n", crate::jsonw::esc(档案)));
+    报.push_str(&format!("  \"名字\": {},\n", crate::jsonw::esc(名字)));
+    报.push_str(&format!("  \"版本\": {},\n", crate::jsonw::esc(版本)));
+    报.push_str(&format!("  \"主包字节\": {主包字节},\n"));
+    报.push_str(&format!("  \"主包上限MB\": {},\n", 配置.主包上限));
+    报.push_str("  \"分包们\": {");
+    if 分包表.is_empty() {
+        报.push('}');
+    } else {
+        报.push('\n');
+        for (i, (名, root, 独立)) in 分包表.iter().enumerate() {
+            let 尾 = if i + 1 < 分包表.len() { "," } else { "" };
+            报.push_str(&format!(
+                "    {}: {{\"字节\": {}, \"独立\": {}}}{}\n",
+                crate::jsonw::esc(名),
+                分包字节.get(root).unwrap_or(&0),
+                if *独立 { "true" } else { "false" },
+                尾
+            ));
+        }
+        报.push_str("  }");
+    }
+    报.push_str(",\n");
+    报.push_str(&format!("  \"总包字节\": {总包字节},\n"));
+    报.push_str(&format!("  \"总包上限MB\": {},\n", 配置.总包上限));
+    报.push_str(&format!("  \"文件数\": {文件数},\n"));
+    报.push_str(&format!("  \"超限\": {},\n", if 有超限 { "true" } else { "false" }));
+    报.push_str("  \"超限说明\": [");
+    for (i, w) in 超限们.iter().enumerate() {
+        if i > 0 {
+            报.push_str(", ");
+        }
+        报.push_str(&crate::jsonw::esc(w));
+    }
+    报.push_str("]\n}\n");
+
+    let 报文件名 = format!("{名字}-{版本}-{}-报告.json", 配置.平台名);
+    let 报路径 = Path::new(候选出).join(&报文件名);
+    fs::write(&报路径, 报.as_bytes()).map_err(|e| format!("写小游戏报告失败：{e}"))?;
+    产物记录.push((format!("{}报告", 配置.平台名), 报文件名, 报路径));
+
+    // 打包 zip（走 打包.生成，清单.json 在根上；可被 打包.校验 / 第三方独立校验）
+    let 选项 = crate::dict_new(vec![
+        (Val::Str("名字".into()), Val::Str(名字.to_string().into())),
+        (Val::Str("版本".into()), Val::Str(版本.to_string().into())),
+        (Val::Str("平台".into()), Val::Str(档案.to_string().into())),
+        (Val::Str("入口".into()), Val::Str(入口相对.clone().into())),
+        (Val::Str("基础".into()), Val::Str(布局.display().to_string().into())),
+    ]);
+    let 包 = crate::stdlib::pack::建包(
+        &Val::Str(布局.display().to_string().into()),
+        候选出,
+        Some(&选项),
+    )
+    .map_err(|e| format!("打小游戏 zip 失败：{}", e.message))?;
+    let (通过, 问题们, _) = crate::stdlib::pack::校验包(&包);
+    if !通过 {
+        return Err(format!(
+            "小游戏 zip 自检没通过：{}",
+            问题们.join("；")
+        ));
+    }
+    let 包名 = 文件名(&包);
+    产物记录.push((配置.平台名.clone(), 包名.clone(), PathBuf::from(&包)));
+
+    // 展开的目录产物（给微信开发者工具直接打开）
+    let 目录名 = format!("{名字}-{版本}-{}", 配置.平台名);
+    let 目录全 = Path::new(候选出).join(&目录名);
+    if 目录全.is_dir() {
+        let _ = fs::remove_dir_all(&目录全);
+    }
+    拷树(&布局, &目录全)?;
+    产物记录.push((配置.平台名.clone(), 目录名, 目录全));
+
+    Ok(产物记录)
+}
+
+fn 跑站点目标(
+    配置值: &Option<crate::json::Json>,
+    暂存: &Path,
+    工作: &Path,
+    候选出: &str,
+    名字: &str,
+    版本: &str,
+    显示名: &str,
+) -> Result<Vec<(String, String, PathBuf)>, String> {
+    let Some(值) = 配置值 else {
+        return Err("「站点」目标要 打包.json 的「站点」配置：给「页」+「布局」（用 站点.写站 渲染）或给「目录」（已构建的静态站目录）".into());
+    };
+    if 值.as_obj().is_none() {
+        return Err("打包.json 的「站点」要是一个对象".into());
+    }
+    let 入口 = j取文(值, "入口", "index.html");
+    let 入口 = 规范化相对输出路径(&入口).map_err(|e| format!("「站点.入口」不合法：{e}"))?;
+    let 站点目录: PathBuf;
+    if let Some(目录) = 值.get("目录").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let 全 = 暂存.join(目录.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if !全.is_dir() {
+            return Err(format!("「站点.目录」找不到：「{目录}」"));
+        }
+        站点目录 = 全;
+    } else if let Some(页列) = 值.get("页").and_then(|v| v.as_array()) {
+        if 页列.is_empty() {
+            return Err("「站点.页」不能是空数组".into());
+        }
+        let 目录 = 工作.join("站点");
+        if 目录.exists() {
+            let _ = fs::remove_dir_all(&目录);
+        }
+        fs::create_dir_all(&目录).map_err(|e| format!("建站点临时目录失败：{e}"))?;
+        let 页Val = crate::list_new(页列.iter().map(json到val).collect());
+        let 布局原 = 值.get("布局").map(json到val);
+        let 布局Val = crate::stdlib::site::布局(布局原.as_ref())
+            .map_err(|e| format!("站点.布局 失败：{}", e.message))?;
+        crate::stdlib::site::写站(
+            &Val::Str(目录.display().to_string().into()),
+            &页Val,
+            &布局Val,
+        )
+        .map_err(|e| format!("站点.写站 失败：{}", e.message))?;
+        站点目录 = 目录;
+    } else {
+        return Err("「站点」目标要「页」+「布局」（用 站点.写站 渲染）或「目录」（已构建的静态站目录）".into());
+    }
+    if !站点目录.join(入口.replace('/', std::path::MAIN_SEPARATOR_STR)).is_file() {
+        return Err(format!(
+            "站点入口「{入口}」不在站点目录里（检查 打包.json 的「站点.入口」或生成页的「路径」）"
+        ));
+    }
+    let mut 选项 = vec![
+        (Val::Str("名字".into()), Val::Str(名字.to_string().into())),
+        (Val::Str("版本".into()), Val::Str(版本.to_string().into())),
+        (Val::Str("平台".into()), Val::Str("web".into())),
+        (Val::Str("入口".into()), Val::Str(入口.clone().into())),
+        (Val::Str("基础".into()), Val::Str(站点目录.display().to_string().into())),
+    ];
+    if !显示名.is_empty() {
+        选项.push((Val::Str("显示名".into()), Val::Str(显示名.to_string().into())));
+    }
+    let 包 = crate::stdlib::pack::建包(
+        &Val::Str(站点目录.display().to_string().into()),
+        候选出,
+        Some(&crate::dict_new(选项)),
+    )
+    .map_err(|e| format!("打站点 zip 失败：{}", e.message))?;
+    let (通过, 问题们, _) = crate::stdlib::pack::校验包(&包);
+    if !通过 {
+        return Err(format!("站点 zip 自检没通过：{}", 问题们.join("；")));
+    }
+    let 包名 = 文件名(&包);
+    Ok(vec![("站点".to_string(), 包名, PathBuf::from(包))])
+}
+
 fn 用法() -> String {
     "用法：jishi 打包 [目录] [--出 目录] [--名字 X] [--显示名 X] [--版本 X] [--入口 X]\n\
-     \x20    [--许可 路径] [--组件 名=前缀[@默认]] [--开始菜单组 名]\n\
-     \x20               [--存根 路径] [--目标 便携,安装包,应用,压缩包,自定义目标]\n\
+     \x20    [--许可 路径] [--组件 名=前缀[@默认]] [--开始菜单组 名] [--图标 图标.ico]\n\
+     \x20               [--存根 路径] [--目标 便携,安装包,应用,压缩包,桌面,微信小游戏,抖音小游戏,站点,自定义目标]\n\
+     \x20               [--平台 微信|抖音] [--appid X] [--基础库 3.x]\n\
      \x20               [--适配器 本地适配器文件] [--安装器 自研] [--安静]\n\
      \x20\n\
-     \x20内置目标：便携、安装包、应用、压缩包；自定义目标在 打包.json 的「适配器」\n\
-     \x20或本地适配器文件（--适配器 / JISHI_PACK_ADAPTERS / ~/.jishi-pack/适配器.json）里注册。\n"
+     \x20内置目标：便携、安装包、应用、压缩包（缺省四类）、桌面、微信小游戏、抖音小游戏、站点；\n\
+     \x20自定义目标在 打包.json 的「适配器」或本地适配器文件（--适配器 / JISHI_PACK_ADAPTERS / ~/.jishi-pack/适配器.json）里注册。\n"
         .to_string()
 }
 
@@ -893,6 +1860,10 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
     let mut 安装器 = "自研".to_string();
     let mut 关联: Vec<(String, String)> = Vec::new();
     let mut 本地适配器 = String::new();
+    let mut 平台覆盖 = String::new();
+    let mut appid覆盖 = String::new();
+    let mut 基础库覆盖 = String::new();
+    let mut 图标路径 = String::new();
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
@@ -912,6 +1883,10 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             "--存根" | "--stub" => 存根 = 取值(&mut i),
             "--目标" | "--targets" => 目标们 = 取值(&mut i),
             "--适配器" | "--adapter" => 本地适配器 = 取值(&mut i),
+            "--平台" | "--platform" => 平台覆盖 = 取值(&mut i),
+            "--appid" => appid覆盖 = 取值(&mut i),
+            "--基础库" | "--lib-version" => 基础库覆盖 = 取值(&mut i),
+            "--图标" | "--icon" => 图标路径 = 取值(&mut i),
             "--安静" | "-q" | "--quiet" => 安静 = true,
             "--安装器" | "--installer" => 安装器 = 取值(&mut i),
             "--关联" | "--assoc" => {
@@ -963,6 +1938,8 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
 
     // 配置：`打包.json`（命令行优先）
     let mut 项目适配器: BTreeMap<String, 自定义适配器> = BTreeMap::new();
+    let mut 小游戏配置值: Option<crate::json::Json> = None;
+    let mut 站点配置值: Option<crate::json::Json> = None;
     if let Ok(文本) = fs::read_to_string(Path::new(&源).join("打包.json")) {
         if let Ok(j) = crate::json::parse(&文本) {
             let 取 = |k: &str| j.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1016,6 +1993,15 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             }
             if 引擎.is_empty() {
                 引擎 = 取("引擎");
+            }
+            if 图标路径.is_empty() {
+                图标路径 = 取("图标");
+            }
+            if 小游戏配置值.is_none() {
+                小游戏配置值 = j.get("小游戏").cloned();
+            }
+            if 站点配置值.is_none() {
+                站点配置值 = j.get("站点").cloned();
             }
             if 关联.is_empty() {
                 if let Some(jv) = j.get("关联") {
@@ -1103,7 +2089,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
     } else {
         目标们.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
     };
-    let mut 已知们: Vec<String> = 全部类型.iter().map(|s| s.to_string()).collect();
+    let mut 已知们: Vec<String> = 内置类型.iter().map(|s| s.to_string()).collect();
     for k in 适配器们.keys() {
         已知们.push(k.clone());
     }
@@ -1113,9 +2099,9 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    if 要哪些.iter().any(|t| t == "安装包") && 存根.is_empty() {
+    if 要哪些.iter().any(|t| t == "安装包" || t == "桌面") && 存根.is_empty() {
         eprintln!("错误：出 Windows 安装包要 `jishi-pack-stub`，没找到。\
-                   用 --存根 指给它，或者 `--目标` 里去掉「安装包」。");
+                   用 --存根 指给它，或者 `--目标` 里去掉「安装包」/「桌面」。");
         return ExitCode::from(2);
     }
     match 安装器.as_str() {
@@ -1138,7 +2124,15 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
     }
 
     let 文件们 = 要进包(Path::new(&源), Path::new(&出));
-    if 文件们.is_empty() {
+    // M314：站点目标可以只靠 打包.json 的「站点.页」渲染，项目目录里可以没有程序文件
+    let 站点可空 = 要哪些.iter().any(|t| t == "站点")
+        && 站点配置值
+            .as_ref()
+            .and_then(|v| v.get("页"))
+            .and_then(|v| v.as_array())
+            .map(|a| !a.is_empty())
+            .unwrap_or(false);
+    if 文件们.is_empty() && !站点可空 {
         eprintln!("错误：「{源}」里没有文件");
         return ExitCode::from(2);
     }
@@ -1173,7 +2167,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let 暂存文件们 = match 造暂存(&源, &文件们, &暂存) {
+    let mut 暂存文件们 = match 造暂存(&源, &文件们, &暂存) {
         Ok(v) => v,
         Err(e) => {
             let _ = fs::remove_dir_all(&临时);
@@ -1182,10 +2176,51 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
         }
     };
     let 暂存串 = 暂存.display().to_string();
+    // M314：图标（桌面目标/官方包共用）→ 包内 `share/基石.ico`（安装器快捷方式/DisplayIcon 读它）
+    if !图标路径.is_empty() {
+        let 图标源 = if Path::new(&图标路径).is_absolute() {
+            PathBuf::from(&图标路径)
+        } else {
+            Path::new(&源).join(&图标路径)
+        };
+        if !图标源.is_file() {
+            let _ = fs::remove_dir_all(&临时);
+            eprintln!("错误：找不到图标文件「{图标路径}」（相对项目目录，或写绝对路径）");
+            return ExitCode::from(2);
+        }
+        if !图标路径.to_lowercase().ends_with(".ico") {
+            let _ = fs::remove_dir_all(&临时);
+            eprintln!("错误：图标要 .ico 文件（Windows 快捷方式 / 卸载项图标）：{图标路径}");
+            return ExitCode::from(2);
+        }
+        let 图标目标 = 暂存.join("share").join("基石.ico");
+        if let Some(父) = 图标目标.parent() {
+            if let Err(e) = fs::create_dir_all(父) {
+                let _ = fs::remove_dir_all(&临时);
+                eprintln!("错误：建图标目录失败：{e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        if let Err(e) = fs::copy(&图标源, &图标目标) {
+            let _ = fs::remove_dir_all(&临时);
+            eprintln!("错误：复制图标失败：{e}");
+            return ExitCode::FAILURE;
+        }
+        暂存文件们.push(图标目标.display().to_string());
+    }
     let 清单路径 = 输入.join("清单.json");
     let 清单路径串 = 清单路径.display().to_string();
     let 基准选项 = 打包选项(&暂存串, &名字, &向导, &版本, &入口, "", 带运行时, &引擎, &关联);
-    match crate::stdlib::pack::清单文本从目录(&暂存串, Some(&基准选项)) {
+    let 基准清单文 = if 暂存文件们.is_empty() {
+        Ok(format!(
+            "{{\n  \"名字\": {},\n  \"版本\": {},\n  \"平台\": \"\",\n  \"入口\": \"\",\n  \"文件数\": 0,\n  \"字节数\": 0,\n  \"文件们\": []\n}}\n",
+            crate::jsonw::esc(&名字),
+            crate::jsonw::esc(&版本)
+        ))
+    } else {
+        crate::stdlib::pack::清单文本从目录(&暂存串, Some(&基准选项)).map_err(|e| e.message)
+    };
+    match 基准清单文 {
         Ok(文) => {
             if let Err(e) = fs::write(&清单路径, 文) {
                 let _ = fs::remove_dir_all(&临时);
@@ -1195,7 +2230,7 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
         }
         Err(e) => {
             let _ = fs::remove_dir_all(&临时);
-            eprintln!("错误：{}", e.message);
+            eprintln!("错误：{e}");
             return ExitCode::FAILURE;
         }
     }
@@ -1268,6 +2303,95 @@ pub fn run_pack(argv: &[String]) -> ExitCode {
                     let tar = 内置出.join(&tar名);
                     写tar_gz(&暂存2, &顶层, &tar)?;
                     产记录.push(("压缩包".to_string(), tar名, tar));
+                }
+                "桌面" => {
+                    // 官方桌面目标：便携 zip + Windows 自研安装包（无 Inno 依赖）。
+                    // 入口探测 + 自动生成 启动游戏.bat（.jsh 入口时）；图标已注入 share/基石.ico。
+                    let mut 文件们2 = 暂存文件们.clone();
+                    let 脚本入口 = if !入口.is_empty() {
+                        入口.clone()
+                    } else {
+                        探测桌面入口(&暂存文件们, &暂存串, &名字)?
+                    };
+                    let mut 清单入口 = 脚本入口.clone();
+                    if 脚本入口.to_lowercase().ends_with(".jsh") {
+                        let bat相对 = "启动游戏.bat";
+                        let bat全 = 暂存.join(bat相对);
+                        if !bat全.is_file() {
+                            fs::write(&bat全, 桌面启动脚本(&脚本入口))
+                                .map_err(|e| format!("写 {bat相对} 失败：{e}"))?;
+                            文件们2.push(bat全.display().to_string());
+                        }
+                        if !带运行时 {
+                            清单入口 = bat相对.to_string();
+                        }
+                    }
+                    let 桌面夹 = 内置.join("桌面");
+                    fs::create_dir_all(&桌面夹).map_err(|e| format!("建桌面临时目录失败：{e}"))?;
+                    let 包 = 打一个包(&文件们2, &暂存串, &桌面夹, &名字, &向导, &版本,
+                         &清单入口, 平台("便携"), 带运行时, &引擎, &关联)
+                        .map_err(|e| e.message)?;
+                    let 名 = 文件名(&包);
+                    let 目标 = 内置出.join(&名);
+                    fs::copy(&包, &目标).map_err(|e| format!("复制便携包失败：{e}"))?;
+                    产记录.push(("桌面".to_string(), 名, 目标));
+                    let 包2 = 打一个包(&文件们2, &暂存串, &桌面夹, &名字, &向导, &版本,
+                         &清单入口, 平台("安装包"), 带运行时, &引擎, &关联)
+                        .map_err(|e| e.message)?;
+                    let 名2 = format!("{名字}-{版本}-windows-x64-setup.exe");
+                    let 目标2 = 内置出.join(&名2);
+                    let 包字节 = fs::read(&包2).map_err(|e| format!("读包失败：{e}"))?;
+                    let 存根字节 = fs::read(&存根).map_err(|e| format!("读存根失败：{e}"))?;
+                    let mut 全 = Vec::with_capacity(存根字节.len() + 包字节.len() + 24);
+                    全.extend_from_slice(&存根字节);
+                    全.extend_from_slice(&包字节);
+                    全.extend_from_slice(&(存根字节.len() as u64).to_le_bytes());
+                    全.extend_from_slice(&(包字节.len() as u64).to_le_bytes());
+                    全.extend_from_slice(b"JISHIPK1");
+                    fs::write(&目标2, &全).map_err(|e| format!("写安装包失败：{e}"))?;
+                    产记录.push(("桌面".to_string(), 名2, 目标2));
+                }
+                "微信小游戏" | "抖音小游戏" => {
+                    let 配置值 = 小游戏配置值.as_ref().ok_or_else(|| {
+                        format!("「{t}」目标要 打包.json 里的「小游戏」配置（源码/引擎/胶水/开放数据模板…）")
+                    })?;
+                    let 工作 = 内置.join(format!("小游戏-{idx}"));
+                    let 候选出 = 工作.join("出");
+                    fs::create_dir_all(&候选出).map_err(|e| format!("建小游戏输出目录失败：{e}"))?;
+                    let 目标平台 = if !平台覆盖.is_empty() {
+                        平台覆盖.clone()
+                    } else if t == "抖音小游戏" {
+                        "抖音".to_string()
+                    } else {
+                        String::new()
+                    };
+                    let 产物们 = 跑小游戏目标(
+                        配置值,
+                        &暂存,
+                        &工作,
+                        &候选出.display().to_string(),
+                        &名字,
+                        &版本,
+                        &目标平台,
+                        &appid覆盖,
+                        &基础库覆盖,
+                    )?;
+                    产记录.extend(产物们);
+                }
+                "站点" => {
+                    let 工作 = 内置.join(format!("站点-{idx}"));
+                    let 候选出 = 工作.join("出");
+                    fs::create_dir_all(&候选出).map_err(|e| format!("建站点输出目录失败：{e}"))?;
+                    let 产物们 = 跑站点目标(
+                        &站点配置值,
+                        &暂存,
+                        &工作,
+                        &候选出.display().to_string(),
+                        &名字,
+                        &版本,
+                        &向导.显示名,
+                    )?;
+                    产记录.extend(产物们);
                 }
                 _ => {
                     let 适配 = 适配器们
