@@ -891,6 +891,51 @@ fn 资源读字节(args: &[Val], vm: &mut dyn BuiltinHost) -> R {
     }
 }
 
+/// M311：给别的模块（`字体.载入`）用 —— 按统一资源规则（分包前缀 → 资源根）读字节。
+/// `路径` 传**原始**路径（这里再解析）；返回解好的字节。
+pub(crate) fn 读资源字节底层(
+    路径原: &str,
+    谁: &str,
+    vm: &mut dyn BuiltinHost,
+) -> Result<Vec<u8>, JishiError> {
+    let 路径 = 解析资源路径(路径原, 谁)?;
+    if let Some(r) = 调后端(vm, "资源", "读字节", vec![Val::Str(路径.as_str().into())]) {
+        return match r? {
+            Val::Bytes(b) => Ok(b.as_ref().clone()),
+            Val::Str(s) => super::encode::b64_decode_pub(&s),
+            other => Err(err(
+                "运行期错误",
+                format!("资源后端「读字节」要回字节（或 base64 文本），给的是{}",
+                        crate::type_label(&other)),
+            )),
+        };
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let r = super::browser::host_call("资源读字节", &[Val::Str(路径.into())])?;
+        match r {
+            Val::Str(b64) => super::encode::b64_decode_pub(&b64),
+            other => Err(err(
+                "运行期错误",
+                format!(
+                    "宿主返回的「资源读字节」不是 base64 文本（是{}）",
+                    crate::type_label(&other)
+                ),
+            )),
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if !存在且大小写一致(&路径) {
+            return Err(err(
+                "文件错误",
+                format!("找不到文件「{路径}」，没法读取"),
+            ));
+        }
+        std::fs::read(&路径).map_err(|e| err("文件错误", format!("读文件「{路径}」失败：{e}")))
+    }
+}
+
 pub(crate) fn resource_module() -> HashMap<String, Val> {
     table! { "资源";
         "读文本" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {

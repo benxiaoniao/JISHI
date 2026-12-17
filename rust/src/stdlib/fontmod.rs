@@ -217,5 +217,130 @@ pub(crate) fn module() -> HashMap<String, Val> {
             let 像素 = crate::font::光栅化(&线们, 尺寸u, 抗锯齿);
             Ok(crate::stdlib::image::image_new(尺寸u as u32, 尺寸u as u32, 1, 像素))
         },
+        // M311：给「图形」的文字用的字体注册（＝ CSS 字族 / 小游戏 loadFont）
+        "载入" => |args: &[Val], vm: &mut dyn BuiltinHost| -> R {
+            need_range("载入", args, 1, 2)?;
+            // 图形文字只在页面 / 窗口 / 小游戏里有 —— 命令行报与「图形」同一句平台错
+            super::graphics::要画布()?;
+            let (数据, 标签): (Vec<u8>, String) = match &args[0] {
+                // 路径走统一资源解析（分包前缀 → 资源根），wasm 上走宿主资源后端
+                Val::Str(s) => {
+                    let 路 = super::host::解析资源路径(s, "字体.载入")?;
+                    let b = super::host::读资源字节底层(&路, "字体.载入", vm)?;
+                    (b, 路)
+                }
+                Val::Bytes(b) => (b.as_ref().clone(), "<字节>".to_string()),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「载入」的「源」要路径（文本）或字节，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            // 用自带解析器验一遍：坏文件在这里明确报错（文案与「字体.打开」同一套）
+            crate::font::Font::打开(数据.clone(), &标签).map_err(|m| err("文件错误", m))?;
+
+            let mut 名: Option<String> = None;
+            let mut 回退 = "sans-serif".to_string();
+            if let Some(o) = args.get(1) {
+                if !matches!(o, Val::None_) {
+                    let 选 = match o {
+                        Val::Dict(d) => {
+                            let mut m = HashMap::new();
+                            for (k, v) in d.borrow().iter() {
+                                m.insert(as_text(k), v.clone());
+                            }
+                            m
+                        }
+                        other => {
+                            return Err(err(
+                                "类型错误",
+                                format!("「载入」的选项要字典（或省略），但收到「{}」", display(other)),
+                            ))
+                        }
+                    };
+                    for k in 选.keys() {
+                        if k != "名" && k != "回退" {
+                            return Err(err(
+                                "值错误",
+                                format!("「载入」不认识的选项「{k}」（只有 `名` 与 `回退`）"),
+                            ));
+                        }
+                    }
+                    if let Some(v) = 选.get("名") {
+                        let 名字 = match v {
+                            Val::Str(s) => s.to_string(),
+                            other => {
+                                return Err(err(
+                                    "类型错误",
+                                    format!("「载入」的「名」要文本，但收到「{}」", display(other)),
+                                ))
+                            }
+                        };
+                        if 名字.trim().is_empty() {
+                            return Err(err("值错误", "「载入」的「名」不能是空文本"));
+                        }
+                        if 名字.chars().count() > 64
+                            || 名字.chars().any(|c| c == '"' || c.is_control())
+                        {
+                            return Err(err(
+                                "值错误",
+                                format!("「载入」的「名」不能带引号 / 控制字符，且不超过 64 个字：「{名字}」"),
+                            ));
+                        }
+                        名 = Some(名字);
+                    }
+                    if let Some(v) = 选.get("回退") {
+                        回退 = match v {
+                            Val::Str(s) => s.to_string(),
+                            other => {
+                                return Err(err(
+                                    "类型错误",
+                                    format!("「载入」的「回退」要文本，但收到「{}」", display(other)),
+                                ))
+                            }
+                        };
+                        if 回退.trim().is_empty() {
+                            return Err(err("值错误", "「载入」的「回退」不能是空文本（例如 sans-serif）"));
+                        }
+                        if 回退.chars().any(|c| c == '"' || c.is_control()) {
+                            return Err(err(
+                                "值错误",
+                                format!("「载入」的「回退」不能带引号 / 控制字符：「{回退}」"),
+                            ));
+                        }
+                    }
+                }
+            }
+            // 没起名：按字节算一个稳定名字（同一份字体两次载入同名；不同字体不同名）
+            let 名 = 名.unwrap_or_else(|| {
+                let mut h: u32 = 0x811c_9dc5;
+                for b in &数据 {
+                    h ^= *b as u32;
+                    h = h.wrapping_mul(0x0100_0193);
+                }
+                format!("基石字-{h:08x}")
+            });
+            // OTTO 头 = CFF 轮廓的 OpenType
+            let mime = if 数据.len() >= 4 && &数据[..4] == b"OTTO" {
+                "font/otf"
+            } else {
+                "font/ttf"
+            };
+            let b64 = super::encode::b64_encode_pub(&数据);
+            super::browser::host_call(
+                "载字体",
+                &[
+                    Val::Str(名.as_str().into()),
+                    Val::Str(mime.into()),
+                    Val::Str(b64.into()),
+                    Val::Str(回退.into()),
+                ],
+            )?;
+            Ok(Val::Str(名.into()))
+        },
     }
 }

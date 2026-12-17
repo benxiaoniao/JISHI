@@ -39,7 +39,7 @@ import struct as _struct
 from ..errors import RunFileError, RunTypeError, RunValueError
 from ..runtime import jishi_repr, type_name
 
-__all__ = ["打开", "度量", "包含", "字形前进", "栅格化"]
+__all__ = ["打开", "度量", "包含", "字形前进", "栅格化", "载入"]
 
 _ADAM7 = None  # 占位（本模块不用）
 
@@ -1156,3 +1156,17 @@ def 栅格化(句柄, 字, 尺寸: int = 64, 选项=None):
     线们 = _摊平路径(路径们, em, 满, float(边距), 0.1)
     像素 = _光栅化(线们, 尺寸, 抗锯齿)
     return JishiImage(尺寸, 尺寸, 1, 像素)
+
+
+def 载入(源, 选项=None) -> str:
+    """M311：把字体载入「图形」的文字系统（返回字族名，之后 `图形.文本` 默认用它）。
+
+    `源` = 字体文件路径（走 `资源` 统一解析）或字体字节（`.ttf`/`.otf`）；
+    `选项` = `{"名": "标题字", "回退": "serif"}`（都可省；名字缺省按字节算一个稳定名）。
+    坏文件明确报错（与 `字体.打开` 同一套文案）。**只在页面 / 窗口 / 小游戏里有。**
+    """
+    from ..errors import RunError
+    from .图形 import _无画布
+
+    del 源, 选项
+    raise RunError(_无画布)

@@ -160,6 +160,207 @@ fn 标量json(v: &Val) -> Result<String, JishiError> {
     })
 }
 
+/// 数字 → JSON 文本（整数不带 `.0`；-0 规整成 0）。
+fn 数字串(f: f64) -> String {
+    if f == 0.0 {
+        "0".to_string()
+    } else {
+        format!("{f}")
+    }
+}
+
+/// M311：位图字库的**字形表** → 规范化 JSON（键按字符码点排序，保证同一张表两次构建字节相同）。
+///
+/// 两种写法都收：
+/// - 简写列表 `[x, y, 宽, 高]` 或 `[x, y, 宽, 高, 前进]`（前进缺省 = 宽）；
+/// - 字典 `{"x","y","宽","高","前进"?,"偏x"?,"偏y"?}`。
+///
+/// 规范化后每个字形统一成 7 元数组 `[x, y, 宽, 高, 前进, 偏x, 偏y]`。
+fn 字形表json(v: &Val) -> Result<String, JishiError> {
+    let 项们 = 字典(v, "字库", "字形表")?;
+    if 项们.is_empty() {
+        return Err(err("值错误", "「字库」的字形表是空的 —— 至少要有一个字形"));
+    }
+    let mut 字们: Vec<(char, [f64; 7])> = Vec::with_capacity(项们.len());
+    for (k, val) in 项们 {
+        let mut it = k.chars();
+        let ch = match (it.next(), it.next()) {
+            (Some(c), None) => c,
+            _ => {
+                return Err(err(
+                    "值错误",
+                    format!("「字库」的字形表键要**单个字**，收到「{k}」"),
+                ))
+            }
+        };
+        let 读数 = |x: &Val, 名: &str| -> Result<f64, JishiError> {
+            let n = 数(x, "字库", 名)?;
+            if !n.is_finite() {
+                return Err(err(
+                    "值错误",
+                    format!("「字库」字形「{ch}」的「{名}」不能是 NaN / 无穷"),
+                ));
+            }
+            Ok(n)
+        };
+        let (x, y, w, h, adv, ox, oy) = match &val {
+            Val::List(l) => {
+                let q = l.borrow().clone();
+                if q.len() != 4 && q.len() != 5 {
+                    return Err(err(
+                        "值错误",
+                        format!(
+                            "「字库」字形「{ch}」要 [x, y, 宽, 高] 或 [x, y, 宽, 高, 前进]，现在是 {} 项",
+                            q.len()
+                        ),
+                    ));
+                }
+                let x = 读数(&q[0], "x")?;
+                let y = 读数(&q[1], "y")?;
+                let w = 读数(&q[2], "宽")?;
+                let h = 读数(&q[3], "高")?;
+                let adv = if q.len() == 5 { 读数(&q[4], "前进")? } else { w };
+                (x, y, w, h, adv, 0.0, 0.0)
+            }
+            Val::Dict(_) => {
+                let d = 字典(&val, "字库", "字形")?;
+                let (mut x, mut y, mut w, mut h) = (None, None, None, None);
+                let (mut adv, mut ox, mut oy) = (None, 0.0, 0.0);
+                for (dk, dv) in d {
+                    match dk.as_str() {
+                        "x" => x = Some(读数(&dv, "x")?),
+                        "y" => y = Some(读数(&dv, "y")?),
+                        "宽" => w = Some(读数(&dv, "宽")?),
+                        "高" => h = Some(读数(&dv, "高")?),
+                        "前进" => adv = Some(读数(&dv, "前进")?),
+                        "偏x" => ox = 读数(&dv, "偏x")?,
+                        "偏y" => oy = 读数(&dv, "偏y")?,
+                        other => {
+                            return Err(err_with_hint(
+                                "值错误",
+                                format!("「字库」字形「{ch}」没有「{other}」这项"),
+                                "能用的是：x / y / 宽 / 高 / 前进 / 偏x / 偏y（或简写 [x, y, 宽, 高, 前进]）".into(),
+                            ))
+                        }
+                    }
+                }
+                let 缺 = |v: Option<f64>, n: &str| -> Result<f64, JishiError> {
+                    v.ok_or_else(|| err("值错误", format!("「字库」字形「{ch}」缺「{n}」")))
+                };
+                let w = 缺(w, "宽")?;
+                let h = 缺(h, "高")?;
+                (
+                    缺(x, "x")?,
+                    缺(y, "y")?,
+                    w,
+                    h,
+                    adv.unwrap_or(w),
+                    ox,
+                    oy,
+                )
+            }
+            other => {
+                return Err(err(
+                    "类型错误",
+                    format!(
+                        "「字库」字形「{ch}」要列表 [x, y, 宽, 高, 前进] 或字典 {{…}}，给的是{}",
+                        crate::type_label(other)
+                    ),
+                ))
+            }
+        };
+        if x < 0.0 || y < 0.0 || w < 0.0 || h < 0.0 || adv < 0.0 {
+            return Err(err(
+                "值错误",
+                format!("「字库」字形「{ch}」的 x / y / 宽 / 高 / 前进不能是负数"),
+            ));
+        }
+        字们.push((ch, [x, y, w, h, adv, ox, oy]));
+    }
+    字们.sort_by_key(|(c, _)| *c as u32);
+    let mut s = String::from("{");
+    for (i, (ch, g)) in 字们.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "\"{}\":[{},{},{},{},{},{},{}]",
+            esc(&ch.to_string()),
+            数字串(g[0]),
+            数字串(g[1]),
+            数字串(g[2]),
+            数字串(g[3]),
+            数字串(g[4]),
+            数字串(g[5]),
+            数字串(g[6]),
+        ));
+    }
+    s.push('}');
+    Ok(s)
+}
+
+/// M311：`图形.字库` 的选项 → JSON（`字高` / `缺省`）。
+fn 字库选项json(v: Option<&Val>) -> Result<String, JishiError> {
+    let Some(v) = v else {
+        return Ok("{}".to_string());
+    };
+    if matches!(v, Val::None_) {
+        return Ok("{}".to_string());
+    }
+    let d = 字典(v, "字库", "选项")?;
+    let mut 段: Vec<String> = Vec::new();
+    for (k, val) in d {
+        match k.as_str() {
+            "字高" => {
+                let n = 数(&val, "字库", "字高")?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(err(
+                        "值错误",
+                        format!("「字库」的「字高」要大于 0，现在是 {n}"),
+                    ));
+                }
+                段.push(format!("\"字高\":{}", 数字串(n)));
+            }
+            "缺省" => {
+                let t = match &val {
+                    Val::None_ => String::new(),
+                    Val::Str(s) => s.to_string(),
+                    other => {
+                        return Err(err(
+                            "类型错误",
+                            format!(
+                                "「字库」的「缺省」要一个字的文本或 空，给的是{}",
+                                crate::type_label(other)
+                            ),
+                        ))
+                    }
+                };
+                if t.is_empty() {
+                    段.push("\"缺省\":null".to_string());
+                } else if t.chars().count() != 1 {
+                    return Err(err(
+                        "值错误",
+                        format!(
+                            "「字库」的「缺省」要**一个**字（或空文本 = 缺字不画），收到「{t}」（{} 个字）",
+                            t.chars().count()
+                        ),
+                    ));
+                } else {
+                    段.push(format!("\"缺省\":\"{}\"", esc(&t)));
+                }
+            }
+            other => {
+                return Err(err_with_hint(
+                    "值错误",
+                    format!("「字库」的选项里没有「{other}」"),
+                    "能用的是：字高（字形高度，像素）/ 缺省（缺字时替它画的字，默认 ?）".into(),
+                ))
+            }
+        }
+    }
+    Ok(format!("{{{}}}", 段.join(",")))
+}
+
 /// 数字列表 → JSON（`虚线` 用：`[6, 4]` 这种「实线段 / 空隙」）。
 fn 数列json(v: &Val, 名: &str, 参: &str) -> Result<String, JishiError> {
     let Val::List(items) = v else {
@@ -259,11 +460,29 @@ fn 样式json(v: Option<&Val>) -> Result<String, JishiError> {
             "填充" | "描边" | "对齐" | "字号" | "行距" | "线宽" | "透明度" | "圆角" => {
                 段.push(format!("\"{}\":{}", esc(&k), 标量json(&val)?));
             }
+            // M311：文字用哪个字体 —— 字族名（文本，来自 `字体.载入`）或位图字库句柄（整数，`图形.字库`）
+            "字体" => match &val {
+                Val::Str(_) | Val::Int(_) => {
+                    段.push(format!("\"字体\":{}", 标量json(&val)?));
+                }
+                Val::Float(f) if f.is_finite() && f.fract() == 0.0 => {
+                    段.push(format!("\"字体\":{}", *f as i128));
+                }
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "样式的「字体」要字族名（文本）或位图字库句柄（整数），给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            },
             other => {
                 return Err(err_with_hint(
                     "值错误",
                     format!("样式里没有「{other}」这一项"),
-                    "能用的是：填充 / 描边 / 线宽 / 字号 / 行距 / 对齐 / 透明度 / 圆角".into(),
+                    "能用的是：填充 / 描边 / 线宽 / 字号 / 行距 / 对齐 / 透明度 / 圆角 / 字体".into(),
                 ))
             }
         }
@@ -1128,6 +1347,97 @@ pub(crate) fn module() -> HashMap<String, Val> {
             let 样 = 样式json(args.get(1))?;
             if let Some(r) = 试后端(vm, "测文本", args) { return r; }
             host_call("测文本", &[Val::Str(内.into()), Val::Str(样.into())])
+        },
+
+        // ---- M311：位图字库 / 字体选择 --------------------------------------
+        // 字库(图集句柄, 字形表, 选项=空) → 字库句柄（整数）
+        "字库" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("字库", args, 2, 3)?;
+            要画布()?;
+            let 图 = 数(&args[0], "字库", "图集")?;
+            if !图.is_finite() || 图 < 0.0 || 图.fract() != 0.0 {
+                return Err(err(
+                    "值错误",
+                    format!("「字库」的「图集」要图集句柄（非负整数），现在是 {图}"),
+                ));
+            }
+            let 表 = 字形表json(&args[1])?;
+            let 选 = 字库选项json(args.get(2))?;
+            调("字库", &[
+                Val::Float(图),
+                Val::Str(表.into()),
+                Val::Str(选.into()),
+            ])
+        },
+        // 设字库(句柄 | 空) —— 设当前位图字库；空 / 0 = 回到矢量字体
+        "设字库" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("设字库", args, 1, 1)?;
+            要画布()?;
+            let 参 = match &args[0] {
+                Val::None_ => Val::None_,
+                Val::Int(i) => {
+                    let n = i.get();
+                    if n < 0 {
+                        return Err(err(
+                            "值错误",
+                            format!("「设字库」的句柄不能是负数（现在是 {n}）"),
+                        ));
+                    }
+                    if n == 0 {
+                        Val::None_
+                    } else {
+                        Val::Int(crate::jint::JInt::new(n))
+                    }
+                }
+                Val::Float(f) if f.is_finite() && f.fract() == 0.0 && *f >= 0.0 => {
+                    if *f == 0.0 {
+                        Val::None_
+                    } else {
+                        Val::Int(crate::jint::JInt::new(*f as i128))
+                    }
+                }
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「设字库」要字库句柄（整数）或 空，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            调("设字库", &[参])
+        },
+        // 设字体(字族名 | 空) —— 设默认矢量字族；空 / 空文本 = 回到系统 sans-serif
+        "设字体" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("设字体", args, 1, 1)?;
+            要画布()?;
+            let 参 = match &args[0] {
+                Val::None_ => Val::None_,
+                Val::Str(s) => {
+                    let t = s.trim();
+                    if t.is_empty() {
+                        Val::None_
+                    } else if t.contains('"') || t.chars().any(|c| c.is_control()) {
+                        return Err(err(
+                            "值错误",
+                            format!("「设字体」的字族名不能带引号 / 控制字符：「{t}」"),
+                        ));
+                    } else {
+                        Val::Str(t.into())
+                    }
+                }
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「设字体」要字族名（文本）或 空，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            调("设字体", &[参])
         },
 
         // ---- 图像 ----------------------------------------------------------

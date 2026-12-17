@@ -409,8 +409,9 @@ def test_语言卡里有字体这一节():
     规格 = build_lang_spec()
     模块 = {m["module"]: m for m in 规格["stdlib"]}
     assert "字体" in 模块
+    # M311：`载入`（给图形文字注册字族）
     assert [f["name"] for f in 模块["字体"]["functions"]] == [
-        "打开", "度量", "包含", "字形前进", "栅格化"]
+        "打开", "度量", "包含", "字形前进", "栅格化", "载入"]
     for f in 模块["字体"]["functions"]:
         assert f["doc"].strip(), f"「字体.{f['name']}」没有说明"
     卡 = render_ai_card(模块="字体")

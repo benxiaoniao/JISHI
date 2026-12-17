@@ -114,6 +114,17 @@
     this._混合 = null;
     this._透明 = null;
 
+    // ---- M311：字体 / 位图字库 ----
+    //: 默认矢量字族（`字体.载入` 成功后自动设上；`图形.设字体` 改）
+    this._默认字体 = null;
+    //: 已载入字族：族名 → { 回退 }
+    this._字体族 = {};
+    //: 位图字库：句柄 → { 图集, 字高, 缺省, 字形: {字: {x,y,宽,高,前进,偏x,偏y}} }
+    this._字库们 = {};
+    this._字库序 = 1;
+    //: 当前位图字库句柄（0 = 没有，走矢量字体）
+    this._当前字库 = 0;
+
     // ---- M187：声音 ----
     //: `undefined` = 还没建过；`null` = 这个环境没有 AudioContext。
     this._声 = undefined;
@@ -233,6 +244,12 @@
     this._层次 = "世界";
     this._视图 = { 缩放: 1, 缩放y: 1, 左: 0, 上: 0 };
     this._适配 = "原始";
+    // M311：字体 / 字库每段重置（与 Rust 侧每段跑完的状态一致）
+    this._默认字体 = null;
+    this._字体族 = {};
+    this._字库们 = {};
+    this._字库序 = 1;
+    this._当前字库 = 0;
     // M309：外部写入事件队列 / 声音后端选择每段重置（`_声` 保留：句柄表跨段仍是同一个号）
     this._存事件 = [];
     this._声选择 = "自动";
@@ -372,6 +389,9 @@
       框.style.position = "fixed"; 框.style.left = "50%"; 框.style.top = "50%";
       框.style.transform = "translate(-50%, -50%)"; 框.style.zIndex = "9999";
       框.style.fontSize = "20px"; 框.style.padding = "10px 14px";
+      // M311：输入框与画布文字同一套字族 / 回退口径（载入过字体就用它）
+      var 族串 = this._字体串({ 族: null, 字号: 20 });
+      if (族串) 框.style.fontFamily = 族串.replace(/^[0-9.]+px\s*/, "");
     }
     var 收 = function (文本) {
       try { if (doc.body.removeChild) doc.body.removeChild(框); } catch (_) {}
@@ -860,6 +880,11 @@
       case "多边形": return this._g多边形(a);
       case "文本": return this._g文本(a);
       case "测文本": return this._g测文本(a);
+      // ---- M311：位图字库 / 字体 ----
+      case "字库": return this._g字库(a);
+      case "设字库": return this._g设字库(a);
+      case "设字体": return this._g设字体(a);
+      case "载字体": return this._g载字体(a);
       case "读图": return this._g读图(a);
       case "画图": return this._g画图(a, false);
       case "画子图": return this._g画图(a, true);
@@ -1353,7 +1378,11 @@
     if (填 != null) ctx.fillStyle = 填;
     if (描 != null) ctx.strokeStyle = 描;
     if (s["线宽"] != null) ctx.lineWidth = Number(s["线宽"]) || 1;
-    if (s["字号"] != null) ctx.font = (Number(s["字号"]) || 16) + "px sans-serif";
+    // M311：文字样式走 `_文字配`（位图字库 / 字族 + 回退；字族串与测量同一口径）
+    if (类 === "文本" || s["字号"] != null) {
+      var 配 = 自._文字配(s);
+      if (!配.字库) ctx.font = 自._字体串(配);
+    }
     if (s["对齐"] != null) {
       ctx.textAlign = ({ "左": "left", "中": "center", "右": "right" })[s["对齐"]] || "left";
     }
@@ -1858,6 +1887,184 @@
     return null;
   };
 
+  // ---- M311：字体 / 位图字库 ----------------------------------------------
+
+  /**
+   * `字体.载入` 的值落地（Rust 侧已经用自带解析器验过字节、算好稳定名）。
+   * 顺序：宿主 `opts.host.图形.载字体(族, 回退, dataUrl, base64)` → 浏览器 FontFace →
+   * `@font-face` 样式；都没有就明确报错。**载入成功才改默认字族**（失败仍用旧字体）。
+   */
+  Jishi.prototype._g载字体 = function (a) {
+    var 族 = String(a[0]);
+    var mime = String(a[1] || "font/ttf");
+    var b64 = String(a[2] || "");
+    var 回退 = String(a[3] || "sans-serif");
+    var dataUrl = "data:" + mime + ";base64," + b64;
+    var 后 = this._启用 && this._启用["图形"] ? this._宿主后端("图形") : null;
+    if (后 && typeof 后.载字体 === "function") {
+      后.载字体(族, 回退, dataUrl, b64);
+    } else if (root.FontFace && this._doc && this._doc.fonts
+               && typeof this._doc.fonts.add === "function") {
+      var face = new root.FontFace(族, "url(" + dataUrl + ")");
+      var 自 = this;
+      var p = face.load();
+      if (p && typeof p.then === "function") {
+        p.then(function (f) {
+          try { 自._doc.fonts.add(f); } catch (_) {}
+        }, function () { /* 异步加载失败：照旧按回退字族画（不静默死字） */ });
+      } else {
+        try { this._doc.fonts.add(face); } catch (_) {}
+      }
+    } else if (this._doc && this._doc.head && typeof this._doc.createElement === "function") {
+      var st = this._doc.createElement("style");
+      if (!st) throw new Error("这个平台不能载字体：造不出 <style>，也没有 opts.host.图形.载字体");
+      st.textContent = '@font-face{font-family:"' + 族 + '";src:url(' + dataUrl + ');}';
+      this._doc.head.appendChild(st);
+    } else {
+      throw new Error("这个平台不能载字体：没有 FontFace / document，也没有 opts.host.图形.载字体");
+    }
+    this._字体族[族] = { 回退: 回退 };
+    this._默认字体 = 族;       // 载入后 `图形.文本` 默认用它（带回退链）
+    return 族;
+  };
+
+  /** `图形.设字体(族 | 空)`：设默认矢量字族（空 = 回到 sans-serif）。 */
+  Jishi.prototype._g设字体 = function (a) {
+    if (a[0] == null) { this._默认字体 = null; return null; }
+    var t = String(a[0]);
+    this._默认字体 = t.length ? t : null;
+    return null;
+  };
+
+  /** `图形.字库(图集句柄, 字形表, 选项)` → 字库句柄（整数）。 */
+  Jishi.prototype._g字库 = function (a) {
+    var 图 = Number(a[0]);
+    var 字形 = JSON.parse(a[1] || "{}");
+    var 选 = JSON.parse(a[2] || "{}");
+    if (!this._图[图] && !this._离屏们[图]) {
+      throw new Error("没有句柄为 " + a[0] + " 的图或离屏画布 —— 先用 图形.读图 / 图形.离屏 拿一个");
+    }
+    var 字高 = 选["字高"] != null ? Number(选["字高"]) : 0;
+    var 最大 = 0;
+    for (var k in 字形) {
+      if (!Object.prototype.hasOwnProperty.call(字形, k)) continue;
+      if (Number(字形[k][3]) > 最大) 最大 = Number(字形[k][3]);
+    }
+    if (!(字高 > 0)) 字高 = 最大 > 0 ? 最大 : 16;
+    var 库 = {
+      图集: 图,
+      字高: 字高,
+      缺省: 选["缺省"] === undefined ? "?" : 选["缺省"],
+      字形: {}
+    };
+    for (var 字 in 字形) {
+      if (!Object.prototype.hasOwnProperty.call(字形, 字)) continue;
+      var r = 字形[字];
+      库.字形[字] = { x: r[0], y: r[1], 宽: r[2], 高: r[3], 前进: r[4], 偏x: r[5], 偏y: r[6] };
+    }
+    var id = this._字库序++;
+    this._字库们[id] = 库;
+    return id;
+  };
+
+  /** `图形.设字库(句柄 | 空)`：设当前位图字库；空 / 0 = 回到矢量字体。 */
+  Jishi.prototype._g设字库 = function (a) {
+    if (a[0] == null) { this._当前字库 = 0; return null; }
+    var id = Number(a[0]);
+    if (!(id > 0) || !this._字库们[id]) {
+      throw new Error("没有句柄为 " + a[0] + " 的位图字库 —— 先用 图形.字库(图集句柄, 字形表, 选项) 建一个");
+    }
+    this._当前字库 = id;
+    return null;
+  };
+
+  /** 文字配置：样式里的 `字体` 优先（整数 = 位图字库句柄，文本 = 矢量字族），
+   *  没写就看当前字库 / 默认字族。字号：位图缺省 = `字高`，矢量缺省 = 16。 */
+  Jishi.prototype._文字配 = function (s) {
+    s = s || {};
+    var 有 = Object.prototype.hasOwnProperty.call(s, "字体");
+    var 字库 = null;
+    if (有 && typeof s["字体"] === "number") {
+      var id = Number(s["字体"]);
+      if (id > 0) {
+        字库 = this._字库们[id];
+        if (!字库) {
+          throw new Error("没有句柄为 " + s["字体"] + " 的位图字库 —— 先用 图形.字库(图集句柄, 字形表, 选项) 建一个");
+        }
+      }
+    } else if (!有 && this._当前字库 > 0) {
+      字库 = this._字库们[this._当前字库] || null;
+    }
+    if (字库) {
+      var 号 = s["字号"] != null ? Number(s["字号"]) : 字库.字高;
+      if (!(号 > 0)) 号 = 字库.字高;
+      return { 字库: 字库, 族: null, 字号: 号 };
+    }
+    var 族 = null;
+    if (有 && typeof s["字体"] === "string") 族 = s["字体"];
+    else if (!有) 族 = this._默认字体;
+    return { 字库: null, 族: 族, 字号: Number(s["字号"]) || 16 };
+  };
+
+  /** 矢量文字的 CSS font 串：`字号px "字族", 回退`（没字族 = 旧的 `字号px sans-serif`）。 */
+  Jishi.prototype._字体串 = function (配) {
+    var 族 = 配.族 || this._默认字体;
+    if (!族) return 配.字号 + "px sans-serif";
+    var 记 = this._字体族[族];
+    var 回 = (记 && 记.回退) ? 记.回退 : "sans-serif";
+    return 配.字号 + 'px "' + String(族).replace(/"/g, "") + '", ' + 回;
+  };
+
+  /** 位图字库里某个字的字形（缺字回退到 `缺省` 字形；都没有给 null）。 */
+  Jishi.prototype._字库字 = function (字库, ch) {
+    var g = 字库.字形[ch];
+    if (!g && 字库.缺省) g = 字库.字形[字库.缺省];
+    return g || null;
+  };
+
+  /** 位图文字的宽度（前进之和 × 字号/字高）。`测文本` / `文字折行` / 居中 / 右对齐共用。 */
+  Jishi.prototype._字库宽 = function (字库, 文, 字号) {
+    var 缩 = 字号 / 字库.字高;
+    var 宽 = 0;
+    var 字们 = Array.from(String(文));
+    for (var i = 0; i < 字们.length; i++) {
+      var g = this._字库字(字库, 字们[i]);
+      if (g) 宽 += g.前进 * 缩;
+    }
+    return 宽;
+  };
+
+  /** 画位图文字：基线 `y`、起点 `x`（对齐按样式 `对齐` 调）；图集没就绪就跳过这一帧。
+   *  1:1 时整数像素逐块 drawImage（各端像素一致）；缩放时关掉平滑（保持像素风）。 */
+  Jishi.prototype._字库画 = function (ctx, 字库, 文, x, y, 样, 字号) {
+    var 项 = this._取图源(字库.图集, false);
+    if (!项) return;
+    var 源 = 项.源;
+    var 缩 = 字号 / 字库.字高;
+    var 总宽 = this._字库宽(字库, 文, 字号);
+    var 笔 = x;
+    if (样["对齐"] === "中") 笔 = x - 总宽 / 2;
+    else if (样["对齐"] === "右") 笔 = x - 总宽;
+    var 旧平 = ctx.imageSmoothingEnabled;
+    if (缩 !== 1) ctx.imageSmoothingEnabled = false;
+    var 字们 = Array.from(String(文));
+    for (var i = 0; i < 字们.length; i++) {
+      var g = this._字库字(字库, 字们[i]);
+      if (!g) continue;
+      if (g.宽 > 0 && g.高 > 0) {
+        var dx = Math.round(笔 + g.偏x * 缩);
+        var dy = Math.round(y - (字库.字高 - g.偏y) * 缩);
+        var dw = Math.round(g.宽 * 缩);
+        var dh = Math.round(g.高 * 缩);
+        if (dw > 0 && dh > 0) {
+          ctx.drawImage(源, g.x, g.y, g.宽, g.高, dx, dy, dw, dh);
+        }
+      }
+      笔 += g.前进 * 缩;
+    }
+    if (缩 !== 1) ctx.imageSmoothingEnabled = 旧平;
+  };
+
   // ---- M196：文字排版 ------------------------------------------------------
 
   /**
@@ -1868,40 +2075,53 @@
    * 2. 逐字符累加，超宽就断 —— 但如果这一行里有空格、且空格在行的**后半段**，
    *    就回退到那个空格断（英文单词不被劈开）；
    * 3. 段落里的空行保留成空串（用户显式写的空行不该被吃掉）。
+   *
+   * M311：度量与 `图形.文本` / `测文本` 同一口径（位图字库走字库宽度，矢量走
+   * `ctx.font` = `_字体串`）；按码点逐字，不劈代理对。
    */
   Jishi.prototype._g文字折行 = function (a) {
     var 文 = String(a[0] == null ? "" : a[0]);
     var 限 = Number(a[1]) || 1;
     var 样 = JSON.parse(a[2] || "{}");
-    var ctx = this._needCtx();
-    ctx.save();
-    ctx.font = (Number(样["字号"]) || 16) + "px sans-serif";
-
-    var 量 = function (s) { return ctx.measureText(s).width; };
+    var 配 = this._文字配(样);
+    var 量;
+    var ctx = null;
+    if (配.字库) {
+      var 自0 = this;
+      var 库 = 配.字库, 号0 = 配.字号;
+      量 = function (s) { return 自0._字库宽(库, s, 号0); };
+    } else {
+      ctx = this._needCtx();
+      ctx.save();
+      ctx.font = this._字体串(配);
+      量 = function (s) { return ctx.measureText(s).width; };
+    }
     var 行们 = [];
     var 段们 = 文.split("\n");
     for (var i = 0; i < 段们.length; i++) {
       var 段 = 段们[i];
       if (!段) { 行们.push(""); continue; }
-      var 当前 = "";
-      for (var k = 0; k < 段.length; k++) {
-        var ch = 段[k];
-        if (当前 && 量(当前 + ch) > 限) {
+      var 当前 = [];
+      var 字们 = Array.from(段);
+      for (var k = 0; k < 字们.length; k++) {
+        var ch = 字们[k];
+        var 试 = 当前.join("") + ch;
+        if (当前.length && 量(试) > 限) {
           var 空 = 当前.lastIndexOf(" ");
           if (空 > 0 && 空 >= 当前.length * 0.4) {
-            行们.push(当前.slice(0, 空));
-            当前 = 当前.slice(空 + 1) + ch;
+            行们.push(当前.slice(0, 空).join(""));
+            当前 = 当前.slice(空 + 1).concat([ch]);
           } else {
-            行们.push(当前);
-            当前 = ch;
+            行们.push(当前.join(""));
+            当前 = [ch];
           }
         } else {
-          当前 += ch;
+          当前.push(ch);
         }
       }
-      if (当前) 行们.push(当前);
+      if (当前.length) 行们.push(当前.join(""));
     }
-    ctx.restore();
+    if (ctx) ctx.restore();
     return 行们;
   };
 
@@ -1909,15 +2129,17 @@
   Jishi.prototype._g写段落 = function (a) {
     var 样 = JSON.parse(a[4] || "{}");
     var 行们 = this._g文字折行([a[0], a[3], a[4]]);
-    var 号 = Number(样["字号"]) || 16;
-    var 距 = Number(样["行距"]) || 号 * 1.5;
+    var 配 = this._文字配(样);
+    var 距 = Number(样["行距"]) || 配.字号 * 1.5;
     var x = Number(a[1]) || 0;
     var y = Number(a[2]) || 0;
     var 自 = this;
     this._画(function (ctx) {
       自._样式(ctx, 样, "文本");
       for (var i = 0; i < 行们.length; i++) {
-        if (行们[i]) ctx.fillText(行们[i], x, y + i * 距);
+        if (!行们[i]) continue;
+        if (配.字库) 自._字库画(ctx, 配.字库, 行们[i], x, y + i * 距, 样, 配.字号);
+        else ctx.fillText(行们[i], x, y + i * 距);
       }
     });
     return null;
@@ -2139,24 +2361,36 @@
 
   Jishi.prototype._g文本 = function (a) {
     var 自 = this;
+    var 样 = JSON.parse(a[3] || "{}");
+    var 配 = this._文字配(样);
+    var 文 = String(a[0]);
     this._画(function (ctx) {
-      var s = 自._样式(ctx, JSON.parse(a[3] || "{}"), "文本");
+      var s = 自._样式(ctx, 样, "文本");
+      if (配.字库) {
+        自._字库画(ctx, 配.字库, 文, a[1], a[2], 样, 配.字号);
+        return;
+      }
       ctx.textBaseline = "alphabetic";
-      ctx.fillText(String(a[0]), a[1], a[2]);
-      if (s.描 != null) ctx.strokeText(String(a[0]), a[1], a[2]);
+      ctx.fillText(文, a[1], a[2]);
+      if (s.描 != null) ctx.strokeText(文, a[1], a[2]);
     });
     return null;
   };
 
   Jishi.prototype._g测文本 = function (a) {
-    var ctx = this._needCtx();
     var 选 = JSON.parse(a[1] || "{}");
+    var 配 = this._文字配(选);
+    var 文 = String(a[0]);
+    if (配.字库) {
+      return { 宽: this._字库宽(配.字库, 文, 配.字号), 高: 配.字号 };
+    }
+    var ctx = this._needCtx();
     ctx.save();
-    if (选["字号"] != null) ctx.font = (Number(选["字号"]) || 16) + "px sans-serif";
-    var m = ctx.measureText(String(a[0]));
+    ctx.font = this._字体串(配);
+    var m = ctx.measureText(文);
     var 高 = (m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0);
     ctx.restore();
-    if (!高) 高 = Number(选["字号"] || 16) * 1.2;
+    if (!高) 高 = 配.字号 * 1.2;
     return { 宽: m.width || 0, 高: 高 };
   };
 
