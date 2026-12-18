@@ -13,16 +13,30 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import sys
 from typing import Optional
 
 from .errors import JishiError
-from .interpreter import Interpreter, run_source
-from .parser import parse_source
 from .version import VERSION
+
+
+# 延迟导入解释器/解析器（M317）：`--ai-card` / `--lang-spec` 这类只读元数据的冷启动
+# 不必付 ~110ms 的导入成本（判据 test_m212 的 0.6s 护栏）；真正跑脚本/解析时再导入。
+def parse_source(*args, **kwargs):
+    from .parser import parse_source as _真
+    return _真(*args, **kwargs)
+
+
+def Interpreter(*args, **kwargs):
+    from .interpreter import Interpreter as _真
+    return _真(*args, **kwargs)
+
+
+def run_source(*args, **kwargs):
+    from .interpreter import run_source as _真
+    return _真(*args, **kwargs)
 
 BANNER = f"""基石 jishi {VERSION} —— 一门简单易用的中文编程语言
 输入「退出」离开；冒号结尾的行会继续输入（多行代码块）。
@@ -2137,6 +2151,8 @@ def _cmd_lsp(args) -> int:
 
 def _run_package_cmd(argv: list[str]) -> int:
     """包管理子命令分发：安装/卸载/列表/发布/索引/检查（M14.2 / M22）。"""
+    import argparse
+
     parser = argparse.ArgumentParser(
         prog="jishi", description="基石包管理")
     sub = parser.add_subparsers(dest="subcommand", metavar="命令", required=True)
@@ -2212,6 +2228,8 @@ def _run_tool_cmd(argv: list[str]) -> int:
         from .packcmd import 打包命令
 
         return 打包命令(list(argv[1:]))
+
+    import argparse
 
     parser = argparse.ArgumentParser(
         prog="jishi", description="基石工具")
@@ -2412,6 +2430,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     _setup_io()
     if argv is None:
         argv = sys.argv[1:]
+    # M317 冷启动快路径：机器取卡的两种最常用命令不付 argparse（本机 ~25ms）。
+    # 输出与下面 argparse 分支逐字节一致（判据 test_m90 钉着 `--lang-spec` / `--ai-card`）。
+    if argv == ["--ai-card"]:
+        os.environ["JISHI_NO_CACHE"] = "1"
+        from .ai import render_ai_card
+        print(render_ai_card())
+        return 0
+    if argv == ["--lang-spec"]:
+        from .ai import lang_spec_json
+        print(lang_spec_json())
+        return 0
     if _说了退役执行器(argv):
         print(f"错误：{_退役执行器说明}", file=sys.stderr)
         return 2
@@ -2424,6 +2453,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if argv and argv[0] in ("医生", "新项目", "建站", "打包", "教程", "错误", "格式化", "lsp",
                             "调试", "dap", "源码静态检查", "静态检查", "测试", "自测"):
         return _run_tool_cmd(argv)
+
+    import argparse
 
     parser = argparse.ArgumentParser(
         prog="jishi", description="基石 —— 中文编程语言解释器")

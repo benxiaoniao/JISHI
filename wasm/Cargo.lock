@@ -11,7 +11,7 @@ dependencies = [
 
 [[package]]
 name = "jishi-frontend"
-version = "0.3.12"
+version = "0.4.0"
 
 [[package]]
 name = "jishi-wasm"

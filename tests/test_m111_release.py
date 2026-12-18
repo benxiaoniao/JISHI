@@ -155,13 +155,13 @@ def test_README四块的标题都在():
 
 
 def test_README的技术栈声明说清了正式实现():
-    """技术栈声明必须点明「正式实现是 Rust + C，Python / Node 已退役」。
+    """技术栈声明必须点明「正式实现只有一套（Rust），C VM / Node / Python 已退役或仅作基准」。
 
     这是对外最要紧的一句 —— 说错了整份文档都不可信。
     """
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "技术栈声明" in text
-    assert "正式实现只有两套" in text
+    assert "正式实现只有一套" in text
     assert "已退役" in text
     # 「架构与数据流」一节别再退回「前端正在换 Rust / 默认仍是 Python」
     assert "默认仍是 Python" not in text, "架构一节退回了「默认仍是 Python」"

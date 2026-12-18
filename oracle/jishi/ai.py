@@ -14,7 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from . import parser as _parser
+# M317：运算符表走轻模块 `optables`，不导入整个 parser（冷启动 ~44ms）
+from . import optables as _optables
 from . import tokenizer as _tokenizer
 from .errors import EXCEPTION_TYPES, JishiError
 from .runtime import (
@@ -516,7 +517,7 @@ def build_lang_spec() -> dict:
         for k in _tokenizer.KEYWORDS
     }
     # 二元运算符（按优先级升序 = 从松到紧）
-    binops = sorted(_parser._BIN_PREC.items(), key=lambda kv: kv[1])
+    binops = sorted(_optables._BIN_PREC.items(), key=lambda kv: kv[1])
     builtins = new_builtins()
     builtin_list = [
         {"name": name, "doc": b.doc}
@@ -548,12 +549,12 @@ def build_lang_spec() -> dict:
                 {"op": op, "precedence": prec, "name": OP_NAME.get(op, op)}
                 for op, prec in binops
             ],
-            "compare": list(_parser._COMPARE_OPS),
+            "compare": list(_optables._COMPARE_OPS),
             # ⚠️ `_ASSIGN_OPS` 是 set，`list(set)` 的顺序取决于 PYTHONHASHSEED，
             # 每个进程都不一样 —— 这会让 `content_hash()` 每次算出的指纹都不同，
             # 而指纹的整个意义就是「同一指纹下跑分可比」。必须排序后再放进规格。
             # （M45 收尾时实测抓到：同一份代码连跑三次得到三个指纹。）
-            "assign": sorted(_parser._ASSIGN_OPS),
+            "assign": sorted(_optables._ASSIGN_OPS),
             "unary": ["-", "非"],
         },
         "builtins": builtin_list,

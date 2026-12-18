@@ -175,6 +175,7 @@ const store = { getItem: (k) => (kv.has(k) ? kv.get(k) : null),
 //    只留最后一个的话，空间键被「解锁」那个处理器吃掉 —— 表现是「按空格没反应」，
 //    而真浏览器里两个都在（M188 在这里卡过一次，别再用「一个事件一个函数」的假环境）。
 let 放了 = 0;
+let 解码完 = 0;
 const 监听 = {};
 global.addEventListener = (ev, fn) => { (监听[ev] = 监听[ev] || []).push(fn); };
 function 派发(ev, 事件) {
@@ -190,7 +191,7 @@ class 假上下文 {
       stop() { const f = 源.onended; 源.onended = null; if (f) f(); } };
     return 源;
   }
-  decodeAudioData(ab, 好) { setTimeout(() => 好({ 解好了: 1 }), 0); }
+  decodeAudioData(ab, 好) { setTimeout(() => { 解码完 += 1; 好({ 解好了: 1 }); }, 0); }
 }
 global.AudioContext = 假上下文;
 global.fetch = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
@@ -200,13 +201,18 @@ global.fetch = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.reso
   const r = j.run(SRC);
   if (!r.ok) { console.error(JSON.stringify(r.error)); process.exit(2); }
   const 出 = { ok: r.ok, 帧中: j.framesActive(), 错: null };
-  await new Promise((r) => setTimeout(r, 30));
 
   // 第 1 帧：砖块 / 挡板 / 球 / 分数栏都得画出来
   j.frame(16);
   出.清屏 = 记账.清屏;
   出.首帧矩形 = 记账.矩形;
   出.第一帧文本 = 记账.文本.slice(-3);
+
+  // 声音解码是异步的（真浏览器 / 微信也一样）：等解码完成再跑碰撞帧。
+  // 不用固定 sleep —— CI 负载高时 30ms 可能不够，M316 在 windows-latest 偶发
+  // 「碰砖时声音真的响过」一次都没放过；这里轮询到解码回调真的回来。
+  for (let i = 0; i < 300 && 解码完 < 1; i++) await new Promise((r) => setTimeout(r, 10));
+  出.解码完 = 解码完;
 
   // 之后按住 →（把挡板开到右边），球就会掉下去 ⇒ 判负 + 存最高分
   let 帧 = 1;
@@ -291,6 +297,7 @@ def test_掉球判负_最高分写进存档(玩过):
 
 def test_碰砖时声音真的响过(玩过):
     """`start()` 真被调用过 —— 「调了 `播放` 没崩」不算验过。"""
+    assert 玩过.get("解码完", 0) >= 1, "假音频的 decodeAudioData 没完成（解码链断了）"
     assert 玩过["放了"] > 0, "一次都没真放过"
 
 

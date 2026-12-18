@@ -33,18 +33,10 @@ from .tokenizer import Token, frontend, glue_prefix, tokenize
 #: Python VM / C VM）与两个宿主（Node / Rust）都注册了这个内建。
 INTERP_TO_TEXT = "$文本"
 
-# 二元运算符优先级（数值越大越紧）
-# 注意：关键字形式的运算符（与/或/在/不在/是/不是）也登记在这里，
-# 让需要优先级的代码统一走 _BIN_PREC[op]。
-_BIN_PREC = {
-    "或": 1,
-    "与": 2,
-    "==": 3, "!=": 3, "<": 3, ">": 3, "<=": 3, ">=": 3,
-    "在": 3, "不在": 3, "是": 3, "不是": 3,
-    "+": 4, "-": 4,
-    "*": 5, "/": 5, "//": 5, "%": 5,
-    "**": 6,
-}
+# 二元运算符优先级 / 比较 / 赋值表：纯数据放在 `optables.py`（M317 冷启动抽离，
+# `--ai-card` 只要这三张表，不必导入整个 parser）；这里照旧 re-export，
+# `parser._BIN_PREC` 等仍可访问，事实只有一份。
+from .optables import _ASSIGN_OPS, _BIN_PREC, _COMPARE_OPS
 
 # 未来关键字：解析到即报"将在后续版本支持"
 _FUTURE_KEYWORDS = {
@@ -125,8 +117,6 @@ _EN_UNSUPPORTED = {
     "await": "基石暂不支持异步 await",
 }
 
-# 比较运算符（支持链式）
-_COMPARE_OPS = ("==", "!=", "<", ">", "<=", ">=")
 #: 关键字形式的比较运算符（M23.2）：`x 在 列表`、`x 不在 列表`、
 #: `x 是 空`、`x 不是 空`。与符号比较同级，同样支持链式。
 _KEYWORD_CMP_OPS = ("在", "不在", "是", "不是")
@@ -267,10 +257,6 @@ def _check_no_stray_super(program: A.Program, filename: str,
                 hint="写法：在方法里写 超().方法名(参数)"
                      "——例如 超().初始化(名字)").with_source(source_lines)
         stack.extend(_child_nodes(node))
-
-
-# 赋值运算符
-_ASSIGN_OPS = {"=", "+=", "-=", "*=", "/=", "//=", "%=", "**="}
 
 
 class Parser:
