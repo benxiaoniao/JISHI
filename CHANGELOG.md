@@ -74,6 +74,12 @@
   parser 运算符表抽到内部 `optables.py`（parser re-export）、`ai.py` 不再导入整个 parser；
   CLI 延迟 `import argparse` 并对无参 `--ai-card`/`--lang-spec` 加速路径。实测 0.601→**0.480s**
   （`--lang-spec` 0.466s），输出哈希 `9e3740f0` 与 Rust 一致；不放宽阈值。
+- **CI 异步解码竞态修复（M188 + M187）**：
+  - `test_m188_games.py::test_碰砖时声音真的响过`（M316 CI windows-latest 失败）：Node 桩
+    `decodeAudioData` 异步回调 + 固定 `setTimeout(30)` ⇒ 桩记 `解码完`、首帧后轮询等待（≤3s），
+    并加 `解码完 >= 1` 断言；
+  - `test_m187_gamekit.py::test_声音解锁后能放_停止之后在放变假`（0.4.0 Release 构建 windows-x64
+    失败 `放 假 假`）：同根因同修法（等解码完成后再解锁/播放 + 断言）。
 
 ### M316 · 双端回归：《深牢余烬》PC + 微信同源
 
