@@ -673,14 +673,16 @@ def test_手势查询状态与未登记报错(tmp_path):
 def test_微信版深牢余烬_触屏走标准API且冒烟通过():
     """M307 验收：删掉 宿主/触屏控件.js，游戏用 操控.区域/手势/文本输入 + 冒烟全绿。"""
     assert not (微信小游戏 / "宿主" / "触屏控件.js").exists(), "触屏控件.js 应已删除"
-    源 = (微信小游戏 / "game" / "深渊地牢_游戏.txt").read_text(encoding="utf-8")
+    源 = (微信小游戏 / "game" / "深牢余烬_游戏.jsh").read_text(encoding="utf-8")
     for 标 in ("操控.区域(", "操控.手势(", "操控.文本输入(", "函数 触控画()"):
         assert 标 in 源, f"游戏源码里没有 {标}"
     assert '浏览器.设值("#名字' not in 源 and '浏览器.取值("#名字' not in 源
-    适配 = (微信小游戏 / "宿主" / "微信适配.js").read_text(encoding="utf-8")
+    适配 = (Path(__file__).resolve().parents[1] / "templates" / "minigame" / "host" / "adapter.js").read_text(encoding="utf-8")
     assert "const 名输入" not in 适配 and "名确认.value" not in 适配 and "名层" not in 适配
     assert "文本输入: 弹键盘" in 适配 and "换算: function" in 适配
-    r = subprocess.run(["node", "tools/冒烟_微信.js"], cwd=str(微信小游戏),
+    包 = sorted((微信小游戏 / "发布").glob("*微信小游戏"), key=lambda p: p.stat().st_mtime, reverse=True)
+    assert 包, "缺微信打包产物（先 jishi 打包 --目标 微信小游戏）"
+    r = subprocess.run(["node", "tools/冒烟_微信.js", str(包[0])], cwd=str(微信小游戏),
                        capture_output=True, timeout=300)
     出 = (r.stdout + r.stderr).decode("utf-8", "replace")
     assert r.returncode == 0, 出[-2500:]

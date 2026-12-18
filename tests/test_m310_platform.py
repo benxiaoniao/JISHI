@@ -458,17 +458,19 @@ def test_平台贴共享与无平台桥降级(tmp_path):
                     reason="微信小游戏工程不在本机 / 没有 node")
 def test_微信版深牢余烬_平台业务进jsh且冒烟通过():
     assert not (微信小游戏 / "宿主" / "平台能力.js").exists(), "旧 宿主/平台能力.js 应已删除"
-    适配 = (微信小游戏 / "宿主" / "平台适配.js").read_text(encoding="utf-8")
-    游戏 = (微信小游戏 / "game" / "深渊地牢_游戏.txt").read_text(encoding="utf-8")
-    assert "选项.名称 || '微信小游戏'" in 适配 and "case '榜单':" in 适配 and "case '看广告':" in 适配
-    assert "opts.host.平台" not in 适配 or "平台: 平台适配" in (微信小游戏 / "宿主" / "微信适配.js").read_text(encoding="utf-8")
+    适配 = (Path(__file__).resolve().parents[1] / "templates" / "minigame" / "host" / "adapter.js").read_text(encoding="utf-8")
+    游戏 = (微信小游戏 / "game" / "深牢余烬_游戏.jsh").read_text(encoding="utf-8")
+    assert "选项.名称 || '小游戏'" in 适配 and "case '榜单':" in 适配 and "case '看广告':" in 适配
+    assert "平台: 平台适配" in 适配  # opts.host.平台 注入通用平台桥
     for 调 in ('平台.调用("分享配置"', '平台.调用("朋友圈"', '平台.调用("分享"',
                '平台.调用("榜单"', '平台.调用("录屏"', '平台.调用("分享回放"',
                '平台.调用("看广告"', '平台.调用("上报"', '平台.调用("来源"',
                '平台.贴共享(', '系统.进口("领奖励"', '系统.出口("领奖励"',
                '平台.绑定("广告结束"', '平台.绑定("录制结束"', '存档.当("外部写入"'):
         assert 调 in 游戏, f"游戏 .jsh 里没有 {调}"
-    r = subprocess.run(["node", "tools/冒烟_微信.js"], cwd=str(微信小游戏),
+    包 = sorted((微信小游戏 / "发布").glob("*微信小游戏"), key=lambda p: p.stat().st_mtime, reverse=True)
+    assert 包, "缺微信打包产物"
+    r = subprocess.run(["node", "tools/冒烟_微信.js", str(包[0])], cwd=str(微信小游戏),
                        capture_output=True, timeout=300)
     出 = (r.stdout + r.stderr).decode("utf-8", "replace")
     assert r.returncode == 0, 出[-2500:]

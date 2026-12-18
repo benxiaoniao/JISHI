@@ -761,14 +761,16 @@ def test_声音_元素后端回落与三轨通道(tmp_path):
 @pytest.mark.skipif(not 微信小游戏.is_dir() or shutil.which("node") is None,
                     reason="微信小游戏工程不在本机 / 没有 node")
 def test_微信版深牢余烬_资源分包与存档后端接好且冒烟通过():
-    适配 = (微信小游戏 / "宿主" / "微信适配.js").read_text(encoding="utf-8")
-    游戏 = (微信小游戏 / "game" / "深渊地牢_游戏.txt").read_text(encoding="utf-8")
-    assert '资源.设分包("音效", "audio")' in 游戏, "游戏没登记音效分包"
-    assert '宿主.接入({"平台": "小游戏", "资源": 真, "存档": 真})' in 游戏, "游戏没启用资源/存档 JS 后端"
+    适配 = (Path(__file__).resolve().parents[1] / "templates" / "minigame" / "host" / "adapter.js").read_text(encoding="utf-8")
+    游戏 = (微信小游戏 / "game" / "深牢余烬_游戏.jsh").read_text(encoding="utf-8")
+    assert '资源.设分包("sfx", "audio")' in 游戏, "游戏没登记音效分包"
+    assert '宿主.接入({"平台": "小游戏"' in 游戏 and '"资源": 真' in 游戏 and '"存档": 真' in 游戏, "游戏没启用资源/存档后端"
     assert "实际.indexOf('音效/') === 0" not in 适配, "fetch 垫片不该再改写分包前缀"
     assert "读文本: function" in 适配 and "取: function" in 适配, "适配层缺资源后端"
     assert "配额: function" in 适配 and "建元素: function" in 适配, "适配层缺存档配额 / 声音元素工厂"
-    r = subprocess.run(["node", "tools/冒烟_微信.js"], cwd=str(微信小游戏),
+    包 = sorted((微信小游戏 / "发布").glob("*微信小游戏"), key=lambda p: p.stat().st_mtime, reverse=True)
+    assert 包, "缺微信打包产物"
+    r = subprocess.run(["node", "tools/冒烟_微信.js", str(包[0])], cwd=str(微信小游戏),
                        capture_output=True, timeout=300)
     出 = (r.stdout + r.stderr).decode("utf-8", "replace")
     assert r.returncode == 0, 出[-2500:]
@@ -777,7 +779,7 @@ def test_微信版深牢余烬_资源分包与存档后端接好且冒烟通过(
     assert 行, 出[-800:]
     数 = int(行[-1].strip().split()[1])
     assert 数 >= 85, 行[-1]
-    assert "audio/音效/" in 出 and "存档.配额()" in 出, 出[-2000:]
+    assert "audio/sfx/" in 出 and "存档.配额()" in 出, 出[-2000:]
 
 
 # ---------------------------------------------------------------------------

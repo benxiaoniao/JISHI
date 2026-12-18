@@ -97,8 +97,11 @@ def _收集(源: str, 排除) -> list:
     for dirpath, dirnames, filenames in os.walk(源):
         dirnames[:] = sorted(
             d for d in dirnames
-            if os.path.normcase(os.path.abspath(os.path.join(dirpath, d))) not in 排除)
+            if not d.startswith(".")
+            and os.path.normcase(os.path.abspath(os.path.join(dirpath, d))) not in 排除)
         for fn in sorted(filenames):
+            if fn.startswith("."):
+                continue
             full = os.path.join(dirpath, fn)
             if os.path.normcase(os.path.abspath(full)) in 排除:
                 continue
@@ -913,11 +916,10 @@ def _小游戏编辑(名, 版本, appid, 基础库, 横屏, 分包表, 开放根
         "editorSetting": {},
     }
     game_js = (
-        f"// 由 `jishi 打包 --目标 {平台名}` 生成（M314）—— 入口/加载器，业务全在源码里。\n"
+        f"// 由 `jishi 打包 --目标 {平台名}` 生成（M314/M316）—— 入口/加载器，业务全在源码里。\n"
         "'use strict';\n"
-        "if (typeof globalThis.tt === 'undefined' && typeof globalThis.wx !== 'undefined') {\n"
-        "  globalThis.tt = globalThis.wx;\n"
-        "}\n"
+        "// 平台桥（wx→tt / TTWebAssembly 等）由官方宿主适配层 host/adapter.js 装；\n"
+        "// 这里不预先把 wx 直接当 tt，免得绕过适配层的 API 差异。\n"
         "const 胶水 = require('./engine/引擎胶水.js');\n"
         "const 适配 = require('./host/adapter.js');\n"
         "适配.启动({\n"

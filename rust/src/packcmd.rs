@@ -258,6 +258,13 @@ fn 要进包(源: &Path, 出: &Path) -> Vec<String> {
         let mut 子们: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
         子们.sort();
         for p in 子们 {
+            // 隐藏项（.git / .github / .gitignore 等）不是程序文件（M316：PC 项目目录按工作树打包时不带它们）
+            if p.file_name()
+                .map(|n| n.to_string_lossy().starts_with('.'))
+                .unwrap_or(false)
+            {
+                continue;
+            }
             if p.is_dir() {
                 // `--出` 若在源目录里，别把自己打进去（否则越打越大）
                 if 同路径(&p, 出) {
@@ -1396,7 +1403,7 @@ fn 小游戏编辑(名: &str, 版本: &str, 档案: &str, appid: &str, 基础库
     );
 
     let game_js = format!(
-        "// 由 `jishi 打包 --目标 {平台名}` 生成（M314）—— 入口/加载器，业务全在源码里。\n'use strict';\nif (typeof globalThis.tt === 'undefined' && typeof globalThis.wx !== 'undefined') {{\n  globalThis.tt = globalThis.wx;\n}}\nconst 胶水 = require('./engine/引擎胶水.js');\nconst 适配 = require('./host/adapter.js');\n适配.启动({{\n  胶水: 胶水,\n  平台名: {},\n  源码: {},\n  引擎: 'engine/jishi_wasm.wasm.br',\n}}).catch(function (错) {{\n  console.error('[小游戏] 启动失败：' + ((错 && 错.stack) || 错));\n}});\n",
+        "// 由 `jishi 打包 --目标 {平台名}` 生成（M314/M316）—— 入口/加载器，业务全在源码里。\n'use strict';\n// 平台桥（wx→tt / TTWebAssembly 等）由官方宿主适配层 host/adapter.js 装；\n// 这里不预先把 wx 直接当 tt，免得绕过适配层的 API 差异。\nconst 胶水 = require('./engine/引擎胶水.js');\nconst 适配 = require('./host/adapter.js');\n适配.启动({{\n  胶水: 胶水,\n  平台名: {},\n  源码: {},\n  引擎: 'engine/jishi_wasm.wasm.br',\n}}).catch(function (错) {{\n  console.error('[小游戏] 启动失败：' + ((错 && 错.stack) || 错));\n}});\n",
         esc(平台名),
         esc(入口)
     );

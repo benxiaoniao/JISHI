@@ -615,12 +615,14 @@ def test_位图字库_度量_缺字回退与像素夹具(tmp_path):
 @pytest.mark.skipif(not 微信游戏.is_dir() or shutil.which("node") is None,
                     reason="微信小游戏工程不在本机 / 没有 node")
 def test_微信版深牢余烬_封面位图字库与包体():
-    游戏 = (微信游戏 / "game" / "深渊地牢_游戏.txt").read_text(encoding="utf-8")
+    游戏 = (微信游戏 / "game" / "深牢余烬_游戏.jsh").read_text(encoding="utf-8")
     for 标 in ("图形.字库(", "图形.设字库(", "图形.设字库(空)", "字库_像素"):
         assert 标 in 游戏, f"游戏 .jsh 里没有 {标}"
-    assert (微信游戏 / "素材" / "自绘" / "字库_像素.png").is_file()
-    assert (微信游戏 / "素材" / "自绘" / "字库_像素.json").is_file()
-    r = subprocess.run(["node", "tools/冒烟_微信.js"], cwd=str(微信游戏),
+    assert (微信游戏 / "assets" / "art" / "字库_像素.png").is_file()
+    assert (微信游戏 / "assets" / "art" / "字库_像素.json").is_file()
+    包 = sorted((微信游戏 / "发布").glob("*微信小游戏"), key=lambda p: p.stat().st_mtime, reverse=True)
+    assert 包, "缺微信打包产物"
+    r = subprocess.run(["node", "tools/冒烟_微信.js", str(包[0])], cwd=str(微信游戏),
                        capture_output=True, timeout=300)
     出 = (r.stdout + r.stderr).decode("utf-8", "replace")
     assert r.returncode == 0, 出[-2500:]
@@ -632,7 +634,7 @@ def test_微信版深牢余烬_封面位图字库与包体():
     for 词 in ("位图字库", "封面标题"):
         assert 词 in 出, f"冒烟缺断言：{词}"
     # 包体仍达标（主包 ≤4MB）
-    r2 = subprocess.run(["node", "tools/检查包体.js"], cwd=str(微信游戏),
+    r2 = subprocess.run(["node", "tools/检查包体.js", str(包[0])], cwd=str(微信游戏),
                         capture_output=True, timeout=120)
     assert r2.returncode == 0, (r2.stdout + r2.stderr).decode("utf-8", "replace")
 

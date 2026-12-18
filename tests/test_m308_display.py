@@ -559,19 +559,20 @@ def test_锚点_设帧率_截图(tmp_path):
                     reason="微信小游戏工程不在本机 / 没有 node")
 def test_微信版深牢余烬_显示适配走标准API且冒烟通过():
     for 文件, 忌 in [
-        ("game/深渊地牢_游戏.txt", ["世开(", "世关(", "贴镜(", "令 放大", "令 画面倍", "物理宽", "物理高"]),
-        ("宿主/微信适配.js", ["function 合成", "实际每帧贴"]),
+        ("game/深牢余烬_游戏.jsh", ["世开(", "世关(", "贴镜(", "令 放大", "令 画面倍", "物理宽", "物理高"]),
     ]:
         s = (微信游戏 / 文件).read_text(encoding="utf-8")
         for 词 in 忌:
             assert 词 not in s, f"{文件} 里还残留 M308 前的移植补丁：{词}"
-    源 = (微信游戏 / "game" / "深渊地牢_游戏.txt").read_text(encoding="utf-8")
+    源 = (微信游戏 / "game" / "深牢余烬_游戏.jsh").read_text(encoding="utf-8")
     for 标 in ("图形.设镜头(", "图形.镜头跟随(", '图形.层次("世界")', '图形.层次("屏幕")',
                '"适配": "裁切"', "图形.设帧率("):
         assert 标 in 源, f"游戏源码里没有 {标}"
-    适 = (微信游戏 / "宿主" / "微信适配.js").read_text(encoding="utf-8")
+    适 = (Path(__file__).resolve().parents[1] / "templates" / "minigame" / "host" / "adapter.js").read_text(encoding="utf-8")
     assert "function 叠层" in 适 and "引擎.视图()" in 适 and "屏幕尺寸" in 适
-    r = subprocess.run(["node", "tools/冒烟_微信.js"], cwd=str(微信游戏),
+    包 = sorted((微信游戏 / "发布").glob("*微信小游戏"), key=lambda p: p.stat().st_mtime, reverse=True)
+    assert 包, "缺微信打包产物"
+    r = subprocess.run(["node", "tools/冒烟_微信.js", str(包[0])], cwd=str(微信游戏),
                        capture_output=True, timeout=300)
     出 = (r.stdout + r.stderr).decode("utf-8", "replace")
     assert r.returncode == 0, 出[-2500:]
