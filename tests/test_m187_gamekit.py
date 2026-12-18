@@ -310,6 +310,7 @@ const BYTES = fs.readFileSync(process.argv[3]);
 
 // 假 Web Audio：不解真音频，只记「谁被 start 了」
 let 放了 = 0;
+let 解码完 = 0;
 const 监听 = {};
 global.addEventListener = (ev, fn) => { 监听[ev] = fn; };
 class 假上下文 {
@@ -324,7 +325,7 @@ class 假上下文 {
     };
     return 源;
   }
-  decodeAudioData(ab, 好) { setTimeout(() => 好({ 解好了: true }), 0); }
+  decodeAudioData(ab, 好) { setTimeout(() => { 解码完 += 1; 好({ 解好了: true }); }, 0); }
 }
 global.AudioContext = 假上下文;
 global.fetch = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
@@ -336,8 +337,11 @@ const doc = { querySelector: () => null, createElement: () => ({}), body: { appe
   const 出 = {};
   const r1 = j.run('导入 声音\n令 音 = 声音.载入("点.wav")\n打印("未解锁", 声音.播放(音))\n');
   出.未解锁 = r1.ok ? r1.stdout.trim() : ("ERR:" + r1.error.message);
-  // 等解码的 promise 走完（decodeAudioData 是异步的）
-  await new Promise((r) => setTimeout(r, 30));
+  // 等解码的 promise 走完（decodeAudioData 是异步的）。
+  // 固定 sleep 30ms 在 CI 高负载（windows-latest）下不够 ⇒ M317 实测
+  // 「放 假 假」：解码回调没排到，播放照规矩返回假。轮询到解码完成为止。
+  for (let i = 0; i < 300 && 解码完 < 1; i++) await new Promise((r) => setTimeout(r, 10));
+  出.解码完 = 解码完;
   // 用户动一下 —— 浏览器里那一次手势就是解锁钥匙
   if (监听["pointerdown"]) 监听["pointerdown"]();
   // 句柄表在 shim 里 ⇒ 跨 `run` 还是同一个号（1）。这里**故意不重新载入**：
@@ -373,6 +377,7 @@ def test_声音没解锁时返回假_不报错(声音出):
 
 
 def test_声音解锁后能放_停止之后在放变假(声音出):
+    assert 声音出.get("解码完", 0) >= 1, "假音频的 decodeAudioData 没完成（解码链断了）"
     assert 声音出["放"][0] == "放 真 真", 声音出["放"]
     assert 声音出["放"][1] == "音量 0.5 0.4 0.4", 声音出["放"]
     assert 声音出["放"][2] == "停了 假", 声音出["放"]
