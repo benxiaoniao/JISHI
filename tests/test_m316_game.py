@@ -78,19 +78,57 @@ def _冒烟通过数(出: str, 最少: int):
     return int(m.group(1))
 
 
+def _共同产物():
+    """两端**发布目录里都实际存在的同版本产物**（M316 验收的两个真实项目包）。
+
+    外部项目在 M316 之后还会继续开发（例如 PC 端开 0.1.5、微信版仍 0.1.4）：
+    「两端同源」验收以**双方都已出包的那个版本**为准，而不是要求两边工作区永远同步。
+    """
+    pc配置 = json.loads((PC项目 / "打包.json").read_text(encoding="utf-8"))
+    wx配置 = json.loads((WX项目 / "打包.json").read_text(encoding="utf-8"))
+    pc出, wx出 = PC项目 / "发布", WX项目 / "发布"
+    pc名, wx名 = pc配置["名字"], wx配置["名字"]
+    pc版 = sorted({
+        z.name[len(pc名) + 1:-len(".zip")]
+        for z in pc出.glob(f"{pc名}-*.zip")
+        if (pc出 / f"{pc名}-{z.name[len(pc名) + 1:-len('.zip')]}-windows-x64-setup.exe").is_file()
+    })
+    wx版 = sorted({
+        d.name[len(wx名) + 1:-len("-微信小游戏")]
+        for d in wx出.glob(f"{wx名}-*-微信小游戏")
+        if (wx出 / f"{wx名}-{d.name[len(wx名) + 1:-len('-微信小游戏')]}-微信小游戏-报告.json").is_file()
+    })
+    公共 = set(pc版) & set(wx版)
+    assert 公共, f"两端没有同版本的产物可对拍（PC 发布 {pc版} / 微信 发布 {wx版}）"
+    版本 = sorted(公共, key=lambda v: tuple(int(x) if x.isdigit() else 0 for x in v.split(".")))[-1]
+    return {
+        "pc配置": pc配置,
+        "wx配置": wx配置,
+        "版本": 版本,
+        "zip": pc出 / f"{pc名}-{版本}.zip",
+        "setup": pc出 / f"{pc名}-{版本}-windows-x64-setup.exe",
+        "wx包": wx出 / f"{wx名}-{版本}-微信小游戏",
+        "wx报告": wx出 / f"{wx名}-{版本}-微信小游戏-报告.json",
+        "wxzip": wx出 / f"{wx名}-{版本}-wechat.zip",
+    }
+
+
 @需要外部
 def test_m316_两端同源_哈希一致_无移植层_无手写宿主():
-    pc_src = PC项目 / "深牢余烬_游戏.jsh"
-    wx_src = WX项目 / "game" / "深牢余烬_游戏.jsh"
-    assert pc_src.is_file(), f"缺 {pc_src}"
-    assert wx_src.is_file(), f"缺 {wx_src}"
-
-    a = pc_src.read_bytes()
-    b = wx_src.read_bytes()
-    assert a == b, f"两端游戏本体不同源：{_sha(a)} != {_sha(b)}"
-    文 = a.decode("utf-8")
+    物 = _共同产物()
+    with zipfile.ZipFile(物["zip"]) as zf:
+        pc_pack = zf.read("app/深牢余烬_游戏.jsh")
+    wx_pack = (物["wx包"] / "game" / "深牢余烬_游戏.txt").read_bytes()
+    assert pc_pack == wx_pack, (
+        f"两端 {物['版本']} 产物的游戏本体不同源：{_sha(pc_pack)} != {_sha(wx_pack)}")
+    文 = pc_pack.decode("utf-8")
     assert 文.count("移植层") == 0, "游戏源码里还残留「移植层」注释/分支"
     assert "#移植层" not in 文
+    # 工作区若正停在这次产物版本上，实时源码也必须与产物逐字节相同
+    if 物["pc配置"]["版本"] == 物["版本"]:
+        assert (PC项目 / "深牢余烬_游戏.jsh").read_bytes() == pc_pack, "PC 工作区源码与桌面包不同"
+    if 物["wx配置"]["版本"] == 物["版本"]:
+        assert (WX项目 / "game" / "深牢余烬_游戏.jsh").read_bytes() == wx_pack, "微信工作区源码与包不同"
 
     # 微信：旧移植版 txt / 手写宿主层 / 手写开放数据域都已删除（改由小游戏目标生成）
     assert not (WX项目 / "game" / "深渊地牢_游戏.txt").exists(), "旧的移植版 txt 还留着"
@@ -118,13 +156,14 @@ def test_m316_两端同源_哈希一致_无移植层_无手写宿主():
 @需要外部
 def test_m316_PC桌面包_无隐藏文件_解压直接跑_setup尾标(tmp_path):
     pc配置 = json.loads((PC项目 / "打包.json").read_text(encoding="utf-8"))
-    出 = PC项目 / "发布"
-    zip路径 = 出 / f"{pc配置['名字']}-{pc配置['版本']}.zip"
-    setup路径 = 出 / f"{pc配置['名字']}-{pc配置['版本']}-windows-x64-setup.exe"
+    物 = _共同产物()
+    pc配置 = 物["pc配置"]
+    zip路径 = 物["zip"]
+    setup路径 = 物["setup"]
     assert zip路径.is_file(), f"缺桌面包 {zip路径}（先按 打包.json 跑 桌面 目标）"
     assert setup路径.is_file(), f"缺安装包 {setup路径}"
 
-    wx源 = (WX项目 / "game" / "深牢余烬_游戏.jsh").read_bytes()
+    wx源 = (物["wx包"] / "game" / "深牢余烬_游戏.txt").read_bytes()
     with zipfile.ZipFile(zip路径) as zf:
         名们 = zf.namelist()
         隐藏 = [n for n in 名们 if any(part.startswith(".") for part in n.replace("\\", "/").split("/"))]
@@ -169,9 +208,9 @@ def test_m316_PC桌面包_无隐藏文件_解压直接跑_setup尾标(tmp_path):
 def test_m316_PC安装器_静默装卸_目录注册表干净(tmp_path):
     import winreg
 
-    pc配置 = json.loads((PC项目 / "打包.json").read_text(encoding="utf-8"))
-    名字 = pc配置["名字"]
-    setup = PC项目 / "发布" / f"{名字}-{pc配置['版本']}-windows-x64-setup.exe"
+    物 = _共同产物()
+    名字 = 物["pc配置"]["名字"]
+    setup = 物["setup"]
     assert setup.is_file(), f"缺安装包 {setup}"
     装 = tmp_path / "装"
     键路径 = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{名字}"
@@ -222,12 +261,13 @@ def test_m316_PC安装器_静默装卸_目录注册表干净(tmp_path):
 
 @需要外部
 def test_m316_微信包_官方模板_包体达标_无手写垫片():
-    wx配置 = json.loads((WX项目 / "打包.json").read_text(encoding="utf-8"))
+    物 = _共同产物()
+    wx配置 = 物["wx配置"]
     名字 = wx配置["名字"]
-    版本 = wx配置["版本"]
-    包目录 = WX项目 / "发布" / f"{名字}-{版本}-微信小游戏"
+    版本 = 物["版本"]
+    包目录 = 物["wx包"]
     assert 包目录.is_dir(), f"缺微信小游戏包目录 {包目录}"
-    报告路径 = WX项目 / "发布" / f"{名字}-{版本}-微信小游戏-报告.json"
+    报告路径 = 物["wx报告"]
     assert 报告路径.is_file()
     报告 = json.loads(报告路径.read_text(encoding="utf-8"))
 
@@ -250,9 +290,10 @@ def test_m316_微信包_官方模板_包体达标_无手写垫片():
     }, f"微信包里出现了手写 JS：{js们}"
 
     # 源码同源 + 生成配置
-    wx源 = (WX项目 / "game" / "深牢余烬_游戏.jsh").read_bytes()
-    assert (包目录 / "game" / "深牢余烬_游戏.txt").read_bytes() == wx源
-    assert "移植层" not in (包目录 / "game" / "深牢余烬_游戏.txt").read_text(encoding="utf-8")
+    包内源 = (包目录 / "game" / "深牢余烬_游戏.txt").read_bytes()
+    if wx配置["版本"] == 版本:
+        assert 包内源 == (WX项目 / "game" / "深牢余烬_游戏.jsh").read_bytes()
+    assert "移植层" not in 包内源.decode("utf-8")
     game_js = (包目录 / "game.js").read_text(encoding="utf-8")
     assert "host/adapter.js" in game_js and "适配.启动" in game_js
     game_json = json.loads((包目录 / "game.json").read_text(encoding="utf-8"))
@@ -277,14 +318,13 @@ def test_m316_微信包_官方模板_包体达标_无手写垫片():
     assert 报告["超限"] is False and not 报告["超限说明"]
     assert 主 <= 4 * 1024 * 1024, f"主包 {主} 字节超 4MB"
     assert 总 <= 30 * 1024 * 1024, f"总包 {总} 字节超 30MB"
-    assert (WX项目 / "发布" / f"{名字}-{版本}-wechat.zip").is_file()
+    assert 物["wxzip"].is_file()
 
 
 @需要外部
 def test_m316_微信Node桩冒烟_主包与开放数据域():
     assert NODE is not None, "需要 node 跑小游戏 Node 桩冒烟"
-    wx配置 = json.loads((WX项目 / "打包.json").read_text(encoding="utf-8"))
-    包目录 = WX项目 / "发布" / f"{wx配置['名字']}-{wx配置['版本']}-微信小游戏"
+    包目录 = _共同产物()["wx包"]
     assert 包目录.is_dir(), f"缺微信小游戏包目录 {包目录}"
 
     r1 = subprocess.run(

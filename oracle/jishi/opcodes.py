@@ -233,11 +233,19 @@ class BinOp:
     FLOORDIV = 4
     MOD = 5
     POW = 6
+    # M318：位运算（字节码契约，必须与 frontend/src/opcodes.rs、walk.rs 一致）
+    BITAND = 7
+    BITOR = 8
+    BITXOR = 9
+    SHL = 10
+    SHR = 11
 
 
 SYMBOL_TO_BINOP = {
     "+": BinOp.ADD, "-": BinOp.SUB, "*": BinOp.MUL, "/": BinOp.DIV,
     "//": BinOp.FLOORDIV, "%": BinOp.MOD, "**": BinOp.POW,
+    "&": BinOp.BITAND, "|": BinOp.BITOR, "^": BinOp.BITXOR,
+    "<<": BinOp.SHL, ">>": BinOp.SHR,
 }
 BINOP_TO_SYMBOL = {v: k for k, v in SYMBOL_TO_BINOP.items()}
 

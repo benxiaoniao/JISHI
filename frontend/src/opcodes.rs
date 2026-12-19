@@ -159,6 +159,12 @@ pub const BINOP_DIV: i64 = 3;
 pub const BINOP_FLOORDIV: i64 = 4;
 pub const BINOP_MOD: i64 = 5;
 pub const BINOP_POW: i64 = 6;
+// M318：位运算
+pub const BINOP_BITAND: i64 = 7;
+pub const BINOP_BITOR: i64 = 8;
+pub const BINOP_BITXOR: i64 = 9;
+pub const BINOP_SHL: i64 = 10;
+pub const BINOP_SHR: i64 = 11;
 
 /// 源码符号 → 二元运算码（`compiler._c_assign` 里用 `op[:-1]` 去掉 `=`）。
 pub fn symbol_to_binop(sym: &str) -> Option<i64> {
@@ -170,6 +176,11 @@ pub fn symbol_to_binop(sym: &str) -> Option<i64> {
         "//" => BINOP_FLOORDIV,
         "%" => BINOP_MOD,
         "**" => BINOP_POW,
+        "&" => BINOP_BITAND,
+        "|" => BINOP_BITOR,
+        "^" => BINOP_BITXOR,
+        "<<" => BINOP_SHL,
+        ">>" => BINOP_SHR,
         _ => return None,
     })
 }

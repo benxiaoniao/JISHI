@@ -1617,8 +1617,8 @@ def new_builtins() -> dict[str, Any]:
         # M224：`环境()` —— 跑在命令行还是页面（沙箱里 `导入 系统` 是被拒的，
         # 而这段代码可能在页面里跑；零副作用，所以做成全局内建）
         "环境": _Builtin("环境", _b_env, "环境()：\"命令行\" / \"页面\" / \"小游戏\"（M306 起第三值）"),
-        # 位运算：**不做语法**（`& | ^ << >>` 日常罕见，且要动三执行器），
-        # 改成一小组内建（M36「关 0」）——标志位/掩码/协议解析够用了
+        # 位运算内建（M36）：0.4.1 M318 起已有 `& | ^ << >>` 运算符；
+        # 内建仍保留（名字自解释、老代码不破、函数式写法 `位与(甲, 乙)` 照旧）
         "位与": _Builtin("位与", _b_bit_and, "位与(甲, 乙)：按位与，标志位/掩码用"),
         "位或": _Builtin("位或", _b_bit_or, "位或(甲, 乙)：按位或"),
         "位异或": _Builtin("位异或", _b_bit_xor, "位异或(甲, 乙)：按位异或"),
@@ -1836,7 +1836,33 @@ def _decimal_compare(op, left, right, *, line=None, col=None,
 
 def apply_binop(op: str, left, right, *, line=None, col=None,
                 filename="<输入>"):
-    """二元运算（+ - * / // % **）。"""
+    """二元运算（+ - * / // % ** 与 M318 的 & | ^ << >>）。"""
+    # M318 位运算：只收整数（与内建 位与/左移 同一口径），负数按二补码。
+    # ⚠️ 先于精确小数分支：精确小数做位运算应是「需要整数」，不该说
+    #    「精确小数不支持「&」运算」—— 与内建 `位与(精确(1), 2)` 同口径。
+    if op in ("&", "|", "^", "<<", ">>"):
+        # 报错要带**运算符所在的行列**（与 Rust 宿主、内置报错渲染同形）；
+        # `_as_bit_int` 自己不知道调用点，这里补上（缺了会丢源码行与 `^` 指示）。
+        try:
+            if op in ("&", "|", "^"):
+                a = _as_bit_int(left, op)
+                b = _as_bit_int(right, op)
+                if op == "&":
+                    return a & b
+                if op == "|":
+                    return a | b
+                return a ^ b
+            a = _as_bit_int(left, op)
+            n = _as_shift_count(right, op)
+            if op == "<<":
+                return a << n
+            return a >> n
+        except JishiError as e:
+            if e.line is None:
+                e.line = line
+                e.col = col
+                e.filename = filename
+            raise
     # 精确小数（M26.3）：任一边是它就走十进制运算。C VM 的整数/浮点快路径
     # 不认识这个宿主类型，会自动回落到这里，所以三执行器仍然一致。
     if isinstance(left, JishiDecimal) or isinstance(right, JishiDecimal):

@@ -67,6 +67,12 @@ fn binop_code(op: &str) -> Option<i64> {
         "//" => 4,
         "%" => 5,
         "**" => 6,
+        // M318：位运算
+        "&" => 7,
+        "|" => 8,
+        "^" => 9,
+        "<<" => 10,
+        ">>" => 11,
         _ => return None,
     })
 }
@@ -1007,9 +1013,36 @@ impl Walker {
         let arith = op.strip_suffix('=').unwrap_or(op);
         let code = binop_code(arith)
             .ok_or_else(|| self.unimpl(&format!("复合赋值「{op}」"), n))?;
-        let cur = self.eval(target)?;
-        let out = binop(code, cur, value)?;
-        self.assign_to(target, out)
+        // M318：复合赋值目标**只求值一次**（与 Python 解释器 / Rust VM 同口径）。
+        // 以前走 `eval(target)` + `assign_to(target)`，`表[侧()] |= 8` 的下标
+        // 会被求值两次（语料 61 撞出的 Walker 差异）。
+        match kind(target) {
+            "Subscript" => {
+                let obj = self.eval(field(target, "obj")?)?;
+                let idx_node = field(target, "index")?;
+                let idx = if kind(idx_node) == "Slice" {
+                    self.eval_slice(idx_node)?
+                } else {
+                    self.eval(idx_node)?
+                };
+                let cur = get_item(obj.clone(), idx.clone())?;
+                let out = binop(code, cur, value)?;
+                set_item(obj, idx, out)
+            }
+            "Attr" => {
+                let obj = self.eval(field(target, "obj")?)?;
+                let attr = field(target, "attr")?.as_str().unwrap_or("").to_string();
+                let (line, col) = self.at(target);
+                let cur = get_attr(obj.clone(), &attr, line.unwrap_or(0), col.unwrap_or(0))?;
+                let out = binop(code, cur, value)?;
+                set_attr(obj, &attr, out)
+            }
+            _ => {
+                let cur = self.eval(target)?;
+                let out = binop(code, cur, value)?;
+                self.assign_to(target, out)
+            }
+        }
     }
 
     /// 把值赋给一个目标：`名字` / `a, b`（解包）/ `a, *余`。

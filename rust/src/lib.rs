@@ -5624,6 +5624,48 @@ pub(crate) fn binop(op: i64, l: Val, r: Val) -> Result<Val, JishiError> {
             let (a, b) = to_num_pair(l, r)?;
             Float(a.powf(b))
         }
+        // M318：位运算（只收整数，负数按二补码；与内建 位与/左移/右移 同口径）
+        7 => {
+            let a = as_bit_int(&l, "&")?;
+            let b = as_bit_int(&r, "&")?;
+            Int(crate::jint::JInt::new(a & b))
+        }
+        8 => {
+            let a = as_bit_int(&l, "|")?;
+            let b = as_bit_int(&r, "|")?;
+            Int(crate::jint::JInt::new(a | b))
+        }
+        9 => {
+            let a = as_bit_int(&l, "^")?;
+            let b = as_bit_int(&r, "^")?;
+            Int(crate::jint::JInt::new(a ^ b))
+        }
+        10 => {
+            let a = as_bit_int(&l, "<<")?;
+            let n = shift_count(&r, "<<")?;
+            if n >= 128 {
+                return Err(err("类型错误",
+                    "「<<」的结果超出整数范围（Rust 宿主整数到 i128 就到边界）"));
+            }
+            let v = a.checked_shl(n as u32).ok_or_else(||
+                err("类型错误",
+                    "「<<」的结果超出整数范围（Rust 宿主整数到 i128 就到边界）"))?;
+            // checked_shl 只管位数 < 128，不管数值溢出（1 << 127 会静默变负）——
+            // 用算术右移回验：溢出时回不到原值，明确报错（不静默给错值）。
+            if (v >> n) != a {
+                return Err(err("类型错误",
+                    "「<<」的结果超出整数范围（Rust 宿主整数到 i128 就到边界）"));
+            }
+            Int(crate::jint::JInt::new(v))
+        }
+        11 => {
+            let a = as_bit_int(&l, ">>")?;
+            let n = shift_count(&r, ">>")?;
+            if n >= 128 {
+                return Ok(Int(crate::jint::JInt::new(if a < 0 { -1 } else { 0 })));
+            }
+            Int(crate::jint::JInt::new(a >> n))
+        }
         _ => return Err(err("运行期错误", "不支持的运算符")),
     };
     Ok(result)
@@ -6563,9 +6605,16 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
             return Err(err("类型错误",
                            "「左移」的结果超出整数范围（Rust 宿主整数到 i128 就到边界）"));
         }
-        a.checked_shl(n as u32).map(|v| Val::Int(crate::jint::JInt::new(v))).ok_or_else(|| {
+        let v = a.checked_shl(n as u32).ok_or_else(|| {
             err("类型错误", "「左移」的结果超出整数范围（Rust 宿主整数到 i128 就到边界）")
-        })
+        })?;
+        // M318 顺带修：`checked_shl` 不查数值溢出，`左移(1, 127)` 以前会静默回绕成
+        // 负数（违反「越界明确报错，不静默截断」）。算术右移回验挡住。
+        if (v >> n) != a {
+            return Err(err("类型错误",
+                           "「左移」的结果超出整数范围（Rust 宿主整数到 i128 就到边界）"));
+        }
+        Ok(Val::Int(crate::jint::JInt::new(v)))
     }));
     m.insert("右移".to_string(), crate::builtin("右移", |args, _vm| {
         need_builtin_args("右移", args, 2, 2)?;

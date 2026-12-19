@@ -60,13 +60,13 @@
   ],
   "格式版本": 4,
   "生成环境": {
-    "jishi": "0.3.12",
+    "jishi": "0.4.0",
     "python": "3.13.14"
   },
   "类别计数": {
     "examples": 45,
     "frontend": 1,
-    "lang": 143,
+    "lang": 147,
     "stdlib": 7
   },
   "语料": [
@@ -855,6 +855,13 @@
       "路径": "tests/cases/59_字节查找.jsh"
     },
     {
+      "id": "tests__cases__61_位运算",
+      "产物哈希": "sha256:84d7b92278f7cb82",
+      "内容哈希": "sha256:567bdc68237c3ea0",
+      "类别": "lang",
+      "路径": "tests/cases/61_位运算.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -1436,6 +1443,27 @@
       "路径": "tests/error_cases/84_字节拆分空分隔.jsh"
     },
     {
+      "id": "tests__error_cases__85_位运算类型错",
+      "产物哈希": "sha256:b5bd5c1b414d6657",
+      "内容哈希": "sha256:f84118afee3e2975",
+      "类别": "lang",
+      "路径": "tests/error_cases/85_位运算类型错.jsh"
+    },
+    {
+      "id": "tests__error_cases__86_位移位为负",
+      "产物哈希": "sha256:af64c70233cd92ce",
+      "内容哈希": "sha256:5746c70239f1c7d3",
+      "类别": "lang",
+      "路径": "tests/error_cases/86_位移位为负.jsh"
+    },
+    {
+      "id": "tests__error_cases__87_位移位太大",
+      "产物哈希": "sha256:eea55e52db27b5a8",
+      "内容哈希": "sha256:2e091e4733ca075e",
+      "类别": "lang",
+      "路径": "tests/error_cases/87_位移位太大.jsh"
+    },
+    {
       "id": "tests__frontend_cases__01_超范围整数",
       "产物哈希": "sha256:e5160fa113e1e00c",
       "内容哈希": "sha256:1561165ea3eb6425",
@@ -1443,5 +1471,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 196
+  "语料数": 200
 }

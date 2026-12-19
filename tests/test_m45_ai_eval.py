@@ -473,7 +473,8 @@ def test_赋值运算符在规格里按序排列():
     from oracle.jishi.ai import build_lang_spec
     assign = build_lang_spec()["operators"]["assign"]
     assert assign == sorted(assign), f"assign 未排序：{assign}"
-    assert set(assign) == {"=", "+=", "-=", "*=", "/=", "//=", "%=", "**="}
+    assert set(assign) == {"=", "+=", "-=", "*=", "/=", "//=", "%=", "**=",
+                           "&=", "|=", "^=", "<<=", ">>="}
 
 
 def test_规格整体可序列化且顺序确定():
