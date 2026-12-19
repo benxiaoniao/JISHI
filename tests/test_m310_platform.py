@@ -452,10 +452,12 @@ def test_平台贴共享与无平台桥降级(tmp_path):
 # ---------------------------------------------------------------------------
 
 微信小游戏 = Path(r"D:/code/微信小游戏/深牢余烬")
+#: 外部项目联动判据默认不跑（语言测试与维护中的项目解耦）
+外部开关 = os.environ.get("JISHI_EXTERNAL_TESTS") == "1"
 
 
-@pytest.mark.skipif(not 微信小游戏.is_dir() or shutil.which("node") is None,
-                    reason="微信小游戏工程不在本机 / 没有 node")
+@pytest.mark.skipif(not (外部开关 and 微信小游戏.is_dir()) or shutil.which("node") is None,
+                    reason="外部项目判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有微信小游戏工程与 node 才跑）")
 def test_微信版深牢余烬_平台业务进jsh且冒烟通过():
     assert not (微信小游戏 / "宿主" / "平台能力.js").exists(), "旧 宿主/平台能力.js 应已删除"
     适配 = (Path(__file__).resolve().parents[1] / "templates" / "minigame" / "host" / "adapter.js").read_text(encoding="utf-8")

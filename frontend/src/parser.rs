@@ -115,6 +115,24 @@ const E_COLON: &str = "E0203";
 const E_NAME: &str = "E0204";
 const E_UNCLOSED: &str = "E0205";
 
+/// M319：匿名函数多语句块的写法提示（与 Python `parser.py` 逐字一致）
+const LAMBDA_BLOCK_HINT: &str = "例如：
+令 平方 = 函数(x)：
+    返回 x * x
+
+只有一条表达式时也可以写成一行：
+令 平方 = 函数(x)：x * x";
+/// M319：匿名函数块不能是空的
+const LAMBDA_EMPTY_HINT: &str = "至少要有一条语句；想返回空就写「返回 空」，只有一条表达式也可以写成一行「函数(参数)：表达式」";
+/// M319：冒号后同一行直接写了语句关键字
+const LAMBDA_INLINE_HINT: &str = "冒号后同一行只能写一个表达式；要写多条语句或「返回」，请在冒号后换行缩进：
+令 f = 函数(x)：
+    返回 x + 1";
+/// M319：这些关键字只能当语句，出现在匿名函数冒号后同一行要专门提示
+const LAMBDA_STMT_KW: &[&str] = &["返回", "令", "如果", "否则", "否则如果",
+    "遍历", "循环", "当", "中断", "继续", "导入", "全局", "尝试", "捕获",
+    "最终", "抛出", "用", "匹配", "情形", "枚举", "类"];
+
 // ---------------------------------------------------------------------------
 // 常量与提示表
 // ---------------------------------------------------------------------------
@@ -201,7 +219,7 @@ fn en_builtin_hint(w: &str) -> Option<&'static str> {
 fn en_unsupported(w: &str) -> Option<&'static str> {
     Some(match w {
         "pass" => "空代码块直接写一个冒号「:」占位，不需要 pass",
-        "lambda" => "基石没有匿名函数，请用「函数 名字(参数)：」定义",
+        "lambda" => "基石没有 `lambda`；匿名函数写成 `函数(参数)：表达式`（单表达式）或用 `函数(参数)：` 换行缩进写代码块",
         "with" => "基石暂不支持 with，可用「尝试/最终」管理资源",
         "del" => "基石没有 del，变量不需要手动删除",
         "global" => "基石没有 global，函数内可直接读写外层变量",
@@ -748,6 +766,13 @@ impl Parser {
                     // 块语句自带结构，以 DEDENT 结束，不需要（也没有）行尾 NEWLINE
                     if matches!(kind, "If" | "For" | "Loop" | "While" | "FuncDef"
                                 | "ClassDef" | "Try" | "Pass") {
+                        continue;
+                    }
+                    // M319：语句里的多语句匿名函数以 DEDENT 收尾 —— 那个 NEWLINE
+                    // 已经在块体里被消费掉了，此时下一行的第一个 token 直接开始新语句
+                    if self.pos > 0
+                        && self.toks[self.pos - 1].kind == "DEDENT"
+                    {
                         continue;
                     }
                     if !self.at("NEWLINE") && self.cur().kind != "EOF" {
@@ -2385,16 +2410,74 @@ impl Parser {
         Ok(wrap(nj("List", line, col, vec![("elements", J::List(elements))])))
     }
 
-    /// 匿名函数（M24.4）：`函数(x)：x * 2`
+    /// 匿名函数：单表达式 `函数(x)：x * 2`，或 M319 多语句块。
+    ///
+    /// `函数(参数)：` 后换行缩进 = 代码块（与具名函数同一套缩进 / `返回` 规则）；
+    /// 冒号后同一行写表达式 = 原来的单表达式形式（完全兼容）。
     fn parse_lambda(&mut self) -> R<J> {
         let start = self.advance();          // 消费「函数」
         let p = self.parse_params()?;
-        self.expect_op(":")?;
+        self.expect_colon("函数")?;
         if self.at("NEWLINE") || self.at("EOF") || self.at("DEDENT") {
-            return Err(self.err_tok(
-                E_UNEXPECTED, "匿名函数要写成一行：「函数(参数)：表达式」",
-                Some("需要多行代码块请用「函数 名字(参数)：」定义具名函数"
-                     .to_string()), &start, None));
+            if !self.at("NEWLINE") {
+                return Err(self.err_tok(
+                    E_BLOCK, "匿名函数的代码块要换行缩进写",
+                    Some(LAMBDA_BLOCK_HINT.to_string()), &start, None));
+            }
+            self.advance();                  // NEWLINE
+            if !self.at("INDENT") {
+                if self.at_op(":") {
+                    let t = self.advance();
+                    return Err(self.err_tok(
+                        E_BLOCK, "匿名函数的代码块不能是空的",
+                        Some(LAMBDA_EMPTY_HINT.to_string()), &t, None));
+                }
+                return Err(self.err_here(
+                    E_BLOCK, "匿名函数的代码块要换行缩进写",
+                    Some(LAMBDA_BLOCK_HINT.to_string())));
+            }
+            self.advance();                  // INDENT
+            let body = self.parse_statements(&["DEDENT"])?;
+            if self.at("DEDENT") {
+                self.advance();
+            }
+            let only_pass = body.iter().all(|s| match s {
+                J::Node(n) => n.kind == "Pass",
+                _ => false,
+            });
+            if body.is_empty() || only_pass {
+                let e = match body.first() {
+                    Some(node) => {
+                        let n = match node { J::Node(n) => n, _ => unreachable!() };
+                        self.err_at(E_BLOCK, "匿名函数的代码块不能是空的", n,
+                                    Some(LAMBDA_EMPTY_HINT.to_string()))
+                    }
+                    None => self.err_tok(
+                        E_BLOCK, "匿名函数的代码块不能是空的",
+                        Some(LAMBDA_EMPTY_HINT.to_string()), &start, None),
+                };
+                return Err(e);
+            }
+            return Ok(nj("Lambda", start.line as i64, start.col as i64, vec![
+                ("params", J::List(p.names.iter().map(|x| s(x)).collect())),
+                ("body", J::List(body)),
+                ("defaults", J::List(p.defaults)),
+                ("annotations", J::List(p.anns.iter().map(|a| match a {
+                    Some(x) => s(x), None => J::Null }).collect())),
+                ("param_kind", J::List(p.kinds.iter().map(|k| J::Int(*k)).collect())),
+                ("name", s("匿名函数")),
+            ]));
+        }
+        if self.cur().kind == "KEYWORD" {
+            if let Value::Str(kw) = &self.cur().value {
+                if LAMBDA_STMT_KW.contains(&kw.as_str()) {
+                    let t = self.cur().clone();
+                    return Err(self.err_tok(
+                        E_UNEXPECTED,
+                        format!("匿名函数冒号后不能直接写语句「{}」", kw),
+                        Some(LAMBDA_INLINE_HINT.to_string()), &t, None));
+                }
+            }
         }
         let body_expr = self.parse_expr(0, true)?;
         let bl = match &body_expr {

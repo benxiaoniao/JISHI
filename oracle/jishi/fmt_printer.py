@@ -371,16 +371,16 @@ class _打印:
 
     def _e_Lambda(self, n: A.Lambda):
         参 = self._形参(n.params, n.defaults, n.annotations, n.param_kind)
-        # ⚠️ `Lambda.body` 是 `[Return(value=…)]` —— parser 统一包了一层 Return
-        #    （好让编译器复用 `_make_code`）。这里要取**里面的值**，不是 Return 本身。
-        体 = "空"
-        if n.body:
-            首 = n.body[0]
-            if isinstance(首, A.Return) and 首.value is not None:
-                体 = self.表达式(首.value)
-            else:
-                体 = self.表达式(首)
-        return (f"函数({参}){冒号} {体}", 原子)
+        # ⚠️ 单表达式形式的 `Lambda.body` 是 `[Return(value=…)]` —— parser 统一
+        #    包了一层 Return（好让编译器复用 `_make_code`）。
+        # M319：多语句匿名函数体是语句块 —— AST printer 不做跨行排版，
+        # 交给文本层（`格式化` 会捕获 NotImplementedError 退回文本层，
+        # 与「有注释时退回」同一条路）。
+        if (len(n.body) == 1 and isinstance(n.body[0], A.Return)
+                and n.body[0].value is not None):
+            体 = self.表达式(n.body[0].value)
+            return (f"函数({参}){冒号} {体}", 原子)
+        raise NotImplementedError("多语句匿名函数（M319）：AST printer 暂不排版")
 
     def _e_Comprehension(self, n: A.Comprehension):
         条件 = f" 如果 {self.表达式(n.condition)}" if n.condition is not None else ""

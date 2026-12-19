@@ -66,7 +66,7 @@
   "类别计数": {
     "examples": 45,
     "frontend": 1,
-    "lang": 147,
+    "lang": 152,
     "stdlib": 7
   },
   "语料": [
@@ -149,8 +149,8 @@
     },
     {
       "id": "examples__projects__小网站__网站",
-      "产物哈希": "sha256:f407f6216e405c17",
-      "内容哈希": "sha256:d2b2021db27b82c7",
+      "产物哈希": "sha256:02c2faae7b584596",
+      "内容哈希": "sha256:78a3d56cce4a780a",
       "类别": "examples",
       "路径": "examples/projects/小网站/网站.jsh"
     },
@@ -862,6 +862,13 @@
       "路径": "tests/cases/61_位运算.jsh"
     },
     {
+      "id": "tests__cases__62_多语句匿名",
+      "产物哈希": "sha256:81bc71b3672faab1",
+      "内容哈希": "sha256:b06c32c6be038820",
+      "类别": "lang",
+      "路径": "tests/cases/62_多语句匿名.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -1464,6 +1471,34 @@
       "路径": "tests/error_cases/87_位移位太大.jsh"
     },
     {
+      "id": "tests__error_cases__88_匿名函数块缺缩进",
+      "产物哈希": "sha256:a5fc4a191d54e108",
+      "内容哈希": "sha256:900676917ac567ef",
+      "类别": "lang",
+      "路径": "tests/error_cases/88_匿名函数块缺缩进.jsh"
+    },
+    {
+      "id": "tests__error_cases__89_匿名函数块为空",
+      "产物哈希": "sha256:900fe9395056b515",
+      "内容哈希": "sha256:abeb535f801b19a5",
+      "类别": "lang",
+      "路径": "tests/error_cases/89_匿名函数块为空.jsh"
+    },
+    {
+      "id": "tests__error_cases__90_匿名函数同行返回",
+      "产物哈希": "sha256:10b72ecbb87fa138",
+      "内容哈希": "sha256:fb27380b23118a5d",
+      "类别": "lang",
+      "路径": "tests/error_cases/90_匿名函数同行返回.jsh"
+    },
+    {
+      "id": "tests__error_cases__91_匿名函数缩进不齐",
+      "产物哈希": "sha256:824741b261a12c57",
+      "内容哈希": "sha256:8204851fdcc1dbe4",
+      "类别": "lang",
+      "路径": "tests/error_cases/91_匿名函数缩进不齐.jsh"
+    },
+    {
       "id": "tests__frontend_cases__01_超范围整数",
       "产物哈希": "sha256:e5160fa113e1e00c",
       "内容哈希": "sha256:1561165ea3eb6425",
@@ -1471,5 +1506,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 200
+  "语料数": 205
 }

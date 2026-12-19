@@ -610,10 +610,12 @@ def test_位图字库_度量_缺字回退与像素夹具(tmp_path):
 # ---------------------------------------------------------------------------
 
 微信游戏 = Path(r"D:/code/微信小游戏/深牢余烬")
+#: 外部项目联动判据默认不跑（语言测试与维护中的项目解耦）
+外部开关 = os.environ.get("JISHI_EXTERNAL_TESTS") == "1"
 
 
-@pytest.mark.skipif(not 微信游戏.is_dir() or shutil.which("node") is None,
-                    reason="微信小游戏工程不在本机 / 没有 node")
+@pytest.mark.skipif(not (外部开关 and 微信游戏.is_dir()) or shutil.which("node") is None,
+                    reason="外部项目判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有微信小游戏工程与 node 才跑）")
 def test_微信版深牢余烬_封面位图字库与包体():
     游戏 = (微信游戏 / "game" / "深牢余烬_游戏.jsh").read_text(encoding="utf-8")
     for 标 in ("图形.字库(", "图形.设字库(", "图形.设字库(空)", "字库_像素"):

@@ -46,6 +46,7 @@ from .scope import (
     defined_names as _defined_names,
     flatten as _flatten,
     load_names as _load_names,
+    walk_nodes as _walk_nodes,
 )
 from .tokenizer import tokenize
 from .version import VERSION
@@ -401,6 +402,12 @@ def _param_positions(tokens) -> set[tuple[int, int]]:
             if t.type == "NAME":
                 待函数名 = False
                 等左括号 = True
+                continue
+            if t.type == "OP" and str(t.value) == "(":
+                # M319：匿名函数 `函数(x)：…` 没有函数名，直接进形参表
+                待函数名 = False
+                等左括号 = False
+                深度 = 1
                 continue
             待函数名 = False
             等左括号 = False
@@ -1635,6 +1642,11 @@ class LspServer:
                 modules.add(sym["name"])
             else:
                 variables.add(sym["name"])
+        # M319：匿名函数的形参也要按 parameter 上色（符号表只收具名函数）
+        if program is not None:
+            for node in _walk_nodes(program):
+                if isinstance(node, A.Lambda):
+                    params.update(p for p in (node.params or []) if p)
         binds = _binding_positions(program) if program is not None else set()
         binds |= _param_positions(tokens)     # 形参的定义处（AST 里没有位置）
 

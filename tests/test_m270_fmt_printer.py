@@ -24,8 +24,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from oracle.jishi import fmt_printer                      # noqa: E402
+from oracle.jishi import formatter as _格式化器            # noqa: E402
 from oracle.jishi.compiler import compile_to_json          # noqa: E402
 from oracle.jishi.parser import parse_source               # noqa: E402
+
+
+def _排版(源: str):
+    """返回 (格式化后源码, 是否走了文本层回退)。
+
+    M319：AST printer 不认识「多语句匿名函数」（块体跨行）—— 它如实抛
+    `NotImplementedError`，与 `jishi 格式化` 一样退回文本层。回退后的结果
+    照样进「语义指纹不变 / 幂等」两条闸门，不是跳过。
+    """
+    try:
+        return fmt_printer.打印程序(parse_source(源)), False
+    except NotImplementedError:
+        return _格式化器.format_source(源), True
 
 #: 与 `tools/conformance.py` 的 `CORPUS_SOURCES` 一致
 语料 = []
@@ -122,9 +136,12 @@ def test_格式化前后字节码逐字节相同():
     只报「有 N 个不一致」等于让人自己去猜是哪个。
     """
     失败 = []
+    回退 = []
     for p, 源 in _可比的():
         甲 = _字节码(源)
-        格式 = fmt_printer.打印程序(parse_source(源))
+        格式, 走文本层 = _排版(源)
+        if 走文本层:
+            回退.append(Path(p).relative_to(ROOT).as_posix())
         乙 = _字节码(格式)
         if 甲 != 乙:
             失败.append((Path(p).relative_to(ROOT).as_posix(), 源, 格式))
@@ -132,14 +149,15 @@ def test_格式化前后字节码逐字节相同():
         f"{len(失败)} 个语料格式化之后字节码变了（printer 改语义了）：\n"
         + "\n".join(f"  · {名}" for 名, _, _ in 失败[:12])
     )
+    assert len(回退) <= 3, f"走文本层回退的语料比预期多：{回退}"
 
 
 def test_幂等_格式化两次等于一次():
     """格式化必须是幂等的 —— 不然每次存盘都会产生 diff。"""
     坏 = []
     for p, 源 in _可比的():
-        一 = fmt_printer.打印程序(parse_source(源))
-        二 = fmt_printer.打印程序(parse_source(一))
+        一, _ = _排版(源)
+        二, _ = _排版(一)
         if 一 != 二:
             坏.append(Path(p).relative_to(ROOT).as_posix())
     assert not 坏, f"这些语料格式化两次结果不同：{坏[:10]}"

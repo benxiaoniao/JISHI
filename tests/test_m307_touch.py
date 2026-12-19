@@ -666,10 +666,12 @@ def test_手势查询状态与未登记报错(tmp_path):
 
 
 微信小游戏 = Path(r"D://code//微信小游戏//深牢余烬")
+#: 外部项目联动判据默认不跑（语言测试与维护中的项目解耦）
+外部开关 = os.environ.get("JISHI_EXTERNAL_TESTS") == "1"
 
 
-@pytest.mark.skipif(not 微信小游戏.is_dir() or shutil.which("node") is None,
-                    reason="微信小游戏工程不在本机 / 没有 node")
+@pytest.mark.skipif(not (外部开关 and 微信小游戏.is_dir()) or shutil.which("node") is None,
+                    reason="外部项目判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有微信小游戏工程与 node 才跑）")
 def test_微信版深牢余烬_触屏走标准API且冒烟通过():
     """M307 验收：删掉 宿主/触屏控件.js，游戏用 操控.区域/手势/文本输入 + 冒烟全绿。"""
     assert not (微信小游戏 / "宿主" / "触屏控件.js").exists(), "触屏控件.js 应已删除"

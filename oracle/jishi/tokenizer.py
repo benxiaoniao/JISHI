@@ -182,6 +182,44 @@ class LineAnchor:
     pending_line: int
     pending_col: int
     in_block_comment: bool
+    #: M319：括号里写匿名函数块时的缩进栈（每层块一个列表；空 = 不在块里）
+    paren_blocks: tuple = ()
+
+
+def _line_ends_lambda_colon(toks: list) -> bool:
+    """这一行是不是 `函数(参数)：`（匿名函数多语句块的开头）。
+
+    只在 `bracket_depth > 0`（写在调用实参 / 括号里）时用 —— 顶层的
+    `函数(x)：` 走普通缩进路径，词法器本来就会发 INDENT / DEDENT。
+    括号里默认忽略换行与缩进，只有认出「这是匿名函数块的开头」才恢复
+    缩进语义（M319）。判法从行尾倒着配对括号，只看结构，不看文本。
+    """
+    if len(toks) < 4:
+        return False
+    last, prev = toks[-1], toks[-2]
+    if not (last.type == "OP" and last.value == ":"):
+        return False
+    if not (prev.type == "OP" and prev.value == ")"):
+        return False
+    depth = 0
+    i = len(toks) - 2
+    while i >= 0:
+        t = toks[i]
+        if t.type == "OP":
+            if t.value in ")]}":
+                depth += 1
+            elif t.value in "([{":
+                depth -= 1
+                if depth == 0:
+                    break
+        i -= 1
+    if i < 1:
+        return False
+    op = toks[i]
+    if not (op.type == "OP" and op.value == "("):
+        return False
+    kw = toks[i - 1]
+    return kw.type == "KEYWORD" and str(kw.value) == "函数"
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +270,7 @@ class Tokenizer:
         if state is None:
             indent_stack: list[int] = [0]
             bracket_depth = 0
+            paren_blocks: list[list[int]] = []
             in_block_comment = False
             self._pending_triple = None
             self._pending_quote = ""
@@ -240,6 +279,7 @@ class Tokenizer:
         else:
             indent_stack = list(state.indent_stack)
             bracket_depth = state.bracket_depth
+            paren_blocks = [list(f) for f in state.paren_blocks]
             in_block_comment = state.in_block_comment
             self._pending_triple = (None if state.pending_triple is None
                                     else list(state.pending_triple))
@@ -253,7 +293,8 @@ class Tokenizer:
                 None if self._pending_triple is None
                 else tuple(self._pending_triple),
                 self._pending_quote, self._pending_line, self._pending_col,
-                in_block_comment)
+                in_block_comment,
+                tuple(tuple(f) for f in paren_blocks))
 
         line_idx = start_idx
         n_lines = len(self.lines)
@@ -295,8 +336,9 @@ class Tokenizer:
                 line_idx += 1
                 continue
 
-            # 行首缩进处理（仅当不在括号内）
-            if bracket_depth == 0:
+            # 行首缩进处理（仅当不在括号内，也不在括号里的匿名函数块内）
+            in_paren_block = bool(paren_blocks)
+            if bracket_depth == 0 and not in_paren_block:
                 indent_w, tab_used, bad_chars, indent_text = self._measure_indent(raw, line_no)
                 content_start = len(indent_text)
                 content = raw[content_start:]
@@ -320,7 +362,44 @@ class Tokenizer:
                 line_idx += 1
                 continue
 
-            if bracket_depth == 0:
+            if in_paren_block:
+                # M319：括号里的匿名函数块 —— 缩进在这里重新有意义。
+                # 每层块各自维护一个缩进栈（栈底 = 写 `函数(...)：` 那一行的
+                # 缩进宽度）；回到栈底就是块结束，交回外层（可能是外层块，
+                # 也可能只是普通的括号内续行）。
+                w = self._measure_indent(raw, line_no)[0]
+                if stripped[:1] in (")", "]", "}", ","):
+                    # 行首是闭合括号 / 逗号：这是在收匿名函数的实参，
+                    # 直接结束最内层块（不要求缩进对齐到某个具体数字）
+                    frame = paren_blocks.pop()
+                    for _ in range(max(0, len(frame) - 1)):
+                        tokens.append(Token("DEDENT", w, line_no, 1, 1, raw))
+                else:
+                    while paren_blocks:
+                        frame = paren_blocks[-1]
+                        base = frame[0]
+                        if w > frame[-1]:
+                            frame.append(w)
+                            tokens.append(Token("INDENT", w, line_no, 1, 1, raw))
+                            break
+                        if w > base:
+                            while len(frame) > 1 and w < frame[-1]:
+                                frame.pop()
+                                tokens.append(Token("DEDENT", w, line_no, 1, 1, raw))
+                            if w == frame[-1]:
+                                break
+                            raise LexIndentError(
+                                "这个缩进层级对不上前面的代码",
+                                line=line_no, col=1, source_line=raw,
+                                filename=self.filename,
+                            ).with_source(self.lines)
+                        # w <= base：这一层匿名函数块结束
+                        for _ in range(max(0, len(frame) - 1)):
+                            frame.pop()
+                            tokens.append(Token("DEDENT", w, line_no, 1, 1, raw))
+                        paren_blocks.pop()
+                        # 继续看外层块（若有）；没有就退回普通括号内续行
+            elif bracket_depth == 0:
                 # 缩进错误检测
                 if bad_chars:
                     raise bad_chars[0].with_source(self.lines)
@@ -350,7 +429,15 @@ class Tokenizer:
                     bracket_depth = max(0, bracket_depth - 1)
 
             tokens.extend(toks)
-            if bracket_depth == 0 and self._pending_triple is None:
+            opened_lambda = False
+            if (bracket_depth > 0 and self._pending_triple is None
+                    and _line_ends_lambda_colon(toks)):
+                # 括号里开始一个多语句匿名函数块：记下本行缩进作为块基准
+                base_w = self._measure_indent(raw, line_no)[0]
+                paren_blocks.append([base_w])
+                opened_lambda = True
+            if ((bracket_depth == 0 or opened_lambda or paren_blocks)
+                    and self._pending_triple is None):
                 tokens.append(Token("NEWLINE", "\n", line_no,
                                     max(1, content_start + 1), 1, raw))
 
@@ -370,7 +457,10 @@ class Tokenizer:
                              if 0 <= self._pending_line - 1 < len(self.lines)
                              else None),
                 filename=self.filename).with_source(self.lines)
-        # EOF：补齐 DEDENT
+        # EOF：补齐 DEDENT（括号里的匿名函数块先收，再收顶层缩进栈）
+        for frame in paren_blocks:
+            for _ in range(max(0, len(frame) - 1)):
+                tokens.append(Token("DEDENT", 0, n_lines, 1, 1, ""))
         for _ in range(len(indent_stack) - 1):
             tokens.append(Token("DEDENT", 0, n_lines, 1, 1, ""))
         tokens.append(Token("EOF", None, n_lines, 1, 1, ""))

@@ -44,10 +44,13 @@ _旧安装脚本后缀 = "." + "i" + "ss"
 PC项目 = Path("D:/code/基石游戏库/深渊地牢")
 WX项目 = Path("D:/code/微信小游戏/深牢余烬")
 外部项目齐 = PC项目.is_dir() and WX项目.is_dir()
+#: 外部项目联动判据**默认不跑**（用户 2026-12-19：语言测试只验语言功能，不跟维护中的项目绑死）。
+#: 仓库内最小回归常驻执行；要跑真实游戏项目联调验收时设 `JISHI_EXTERNAL_TESTS=1`。
+外部开关 = os.environ.get("JISHI_EXTERNAL_TESTS") == "1"
 
 需要外部 = pytest.mark.skipif(
-    not 外部项目齐,
-    reason="需要本机两个游戏仓库（D:/code/基石游戏库/深渊地牢 与 D:/code/微信小游戏/深牢余烬）；CI 干净 checkout 没有",
+    not (外部开关 and 外部项目齐),
+    reason="外部项目联动判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有两个游戏仓库才跑；CI 干净 checkout 没有）",
 )
 需要构建与node = pytest.mark.skipif(
     not RUST.is_file() or NODE is None,

@@ -420,15 +420,12 @@ def _检查块作用域(program, filename: str, lines) -> None:
         # 与循环体里的同名变量毫无关系。不开边界的话，参数名撞上「已退出」就误报
         # （`数据库.jsh` 的 `排序按(函数(名)：名)` 撞过）。
         if isinstance(e, A.Lambda):
-            存活, 存退 = list(活跃), set(已退出)
-            活跃.clear()
-            已退出.clear()
-            try:
-                查表达式(getattr(e, "body", None))
-            finally:
-                活跃[:] = 存活
-                已退出.clear()
-                已退出.update(存退)
+            # M319：多语句匿名函数的函数体是真正的语句块 —— 默认值在外层
+            # 求值，块体按函数边界走（与 FuncDef 同一口径）。
+            for d in (getattr(e, "defaults", None) or []):
+                if d is not None:
+                    查表达式(d)
+            走语句们(getattr(e, "body", None) or [], 边界=True)
             return
         # 🔴 **M231**：推导式是**自己的作用域**（`[行[0] 遍历 行 在 有效]`）——
         # `行` 只在那对方括号里有效，撞上外层「已退出」的 `行` 不是错。

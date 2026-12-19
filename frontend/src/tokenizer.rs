@@ -95,6 +95,53 @@ fn bracket_delta(t: &Tok) -> i64 {
     }
 }
 
+/// 这一行是不是 `函数(参数)：`（匿名函数多语句块的开头，M319）。
+///
+/// 只在 `bracket_depth > 0`（写在调用实参 / 括号里）时用 —— 顶层的
+/// `函数(x)：` 本来就走普通缩进路径。括号里默认忽略换行与缩进，只有
+/// 认出它是匿名函数块的开头才恢复缩进语义。判法与 Python 侧逐字一致。
+fn line_ends_lambda_colon(toks: &[Tok]) -> bool {
+    if toks.len() < 4 {
+        return false;
+    }
+    let last = &toks[toks.len() - 1];
+    let prev = &toks[toks.len() - 2];
+    let is_op = |t: &Tok, s: &str| {
+        t.kind == "OP" && matches!(&t.value, Value::Str(v) if v == s)
+    };
+    if !is_op(last, ":") || !is_op(prev, ")") {
+        return false;
+    }
+    let mut depth: i64 = 0;
+    let mut i = toks.len() - 2;
+    loop {
+        let t = &toks[i];
+        if t.kind == "OP" {
+            if let Value::Str(v) = &t.value {
+                match v.as_str() {
+                    ")" | "]" | "}" => depth += 1,
+                    "(" | "[" | "{" => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if i == 0 {
+            return false;
+        }
+        i -= 1;
+    }
+    if i < 1 || !is_op(&toks[i], "(") {
+        return false;
+    }
+    let kw = &toks[i - 1];
+    kw.kind == "KEYWORD" && matches!(&kw.value, Value::Str(v) if v == "函数")
+}
+
 #[derive(Debug, Clone)]
 pub struct Tok {
     pub kind: &'static str,
@@ -355,6 +402,8 @@ pub fn tokenize(text: &str, _filename: &str) -> Result<Output, LexErr> {
     let mut tokens: Vec<Tok> = Vec::new();
     let mut indent_stack: Vec<usize> = vec![0];
     let mut bracket_depth: i64 = 0;
+    //: M319：括号里写匿名函数块时的缩进栈（每层块一个列表；空 = 不在块里）
+    let mut paren_blocks: Vec<Vec<usize>> = Vec::new();
     let mut in_block_comment = false;
     let mut st = State { pending_triple: None, pending_quote: '"', pending_line: 1,
                          pending_col: 1 };
@@ -397,7 +446,8 @@ pub fn tokenize(text: &str, _filename: &str) -> Result<Output, LexErr> {
         let mut content_start = 0usize;
         let mut indent_w = 0usize;
         let mut bad_chars: Vec<LexErr> = Vec::new();
-        if bracket_depth == 0 {
+        let in_paren_block = !paren_blocks.is_empty();
+        if bracket_depth == 0 && !in_paren_block {
             let (w, bad, text_len) = measure_indent(&raw, line_idx, line_no);
             indent_w = w;
             bad_chars = bad;
@@ -421,7 +471,66 @@ pub fn tokenize(text: &str, _filename: &str) -> Result<Output, LexErr> {
         }
 
         // ---- 缩进错误与层级调整（在「空行/注释行」之后，与 Python 同序）----
-        if bracket_depth == 0 {
+        if in_paren_block {
+            // M319：括号里的匿名函数块 —— 缩进重新有意义。每层块各自维护
+            // 一个缩进栈（栈底 = 写 `函数(...)：` 那一行的缩进宽度）；回到
+            // 栈底就是块结束，交回外层（外层块或普通括号内续行）。
+            let w = measure_indent(&raw, line_idx, line_no).0;
+            let mut closer_line = false;
+            if let Some(first) = stripped.first() {
+                closer_line = matches!(*first, ')' | ']' | '}' | ',');
+            }
+            if closer_line {
+                if let Some(frame) = paren_blocks.pop() {
+                    for _ in 0..frame.len().saturating_sub(1) {
+                        tokens.push(Tok::new("DEDENT", Value::Int(w as i64),
+                                             line_no, 1, 1, Some(line_idx)));
+                    }
+                }
+            } else {
+                loop {
+                    let level = match paren_blocks.last() {
+                        Some(f) => *f.last().unwrap(),
+                        None => break,
+                    };
+                    let base = paren_blocks.last().unwrap()[0];
+                    if w > level {
+                        paren_blocks.last_mut().unwrap().push(w);
+                        tokens.push(Tok::new("INDENT", Value::Int(w as i64),
+                                             line_no, 1, 1, Some(line_idx)));
+                        break;
+                    }
+                    if w > base {
+                        loop {
+                            let top = *paren_blocks.last().unwrap().last().unwrap();
+                            if paren_blocks.last().unwrap().len() > 1 && w < top {
+                                paren_blocks.last_mut().unwrap().pop();
+                                tokens.push(Tok::new(
+                                    "DEDENT", Value::Int(w as i64),
+                                    line_no, 1, 1, Some(line_idx)));
+                            } else {
+                                break;
+                            }
+                        }
+                        if w == *paren_blocks.last().unwrap().last().unwrap() {
+                            break;
+                        }
+                        return Err(LexErr::new(
+                            "E0101", "这个缩进层级对不上前面的代码",
+                            line_no, 1, Some(line_idx)));
+                    }
+                    // w <= base：这一层匿名函数块结束
+                    let n = paren_blocks.last().unwrap().len().saturating_sub(1);
+                    for _ in 0..n {
+                        paren_blocks.last_mut().unwrap().pop();
+                        tokens.push(Tok::new("DEDENT", Value::Int(w as i64),
+                                             line_no, 1, 1, Some(line_idx)));
+                    }
+                    paren_blocks.pop();
+                    // 继续看外层块（若有）；没有就退回普通括号内续行
+                }
+            }
+        } else if bracket_depth == 0 {
             if !bad_chars.is_empty() {
                 return Err(bad_chars.remove(0));
             }
@@ -457,8 +566,16 @@ pub fn tokenize(text: &str, _filename: &str) -> Result<Output, LexErr> {
         for t in &toks {
             bracket_depth = (bracket_depth + bracket_delta(t)).max(0);
         }
+        let opened_lambda = bracket_depth > 0 && st.pending_triple.is_none()
+            && line_ends_lambda_colon(&toks);
+        if opened_lambda {
+            let base_w = measure_indent(&raw, line_idx, line_no).0;
+            paren_blocks.push(vec![base_w]);
+        }
         tokens.extend(toks);
-        if bracket_depth == 0 && st.pending_triple.is_none() {
+        if (bracket_depth == 0 || opened_lambda || !paren_blocks.is_empty())
+            && st.pending_triple.is_none()
+        {
             tokens.push(Tok::new("NEWLINE", Value::Str("\n".into()), line_no,
                                  content_start + 1, 1, Some(line_idx)));
         }
@@ -483,7 +600,12 @@ pub fn tokenize(text: &str, _filename: &str) -> Result<Output, LexErr> {
         });
     }
 
-    // ---- EOF：补齐 DEDENT ----
+    // ---- EOF：补齐 DEDENT（括号里的匿名函数块先收，再收顶层缩进栈）----
+    for frame in &paren_blocks {
+        for _ in 0..frame.len().saturating_sub(1) {
+            tokens.push(Tok::new("DEDENT", Value::Int(0), n_lines, 1, 1, None));
+        }
+    }
     for _ in 0..indent_stack.len().saturating_sub(1) {
         tokens.push(Tok::new("DEDENT", Value::Int(0), n_lines, 1, 1, None));
     }

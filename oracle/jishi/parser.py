@@ -84,6 +84,25 @@ _ENUM_HINT = """写法是：
 用的时候写 `颜色.红`；取名字和值用 `颜色.红.名字` / `颜色.红.值`；
 遍历所有成员用 `遍历 c 在 颜色.全部：`。"""
 
+#: M319：匿名函数多语句块的写法提示（报错里反复要用）
+_LAMBDA_BLOCK_HINT = """例如：
+令 平方 = 函数(x)：
+    返回 x * x
+
+只有一条表达式时也可以写成一行：
+令 平方 = 函数(x)：x * x"""
+#: M319：匿名函数块不能是空的
+_LAMBDA_EMPTY_HINT = ("至少要有一条语句；想返回空就写「返回 空」，"
+                      "只有一条表达式也可以写成一行「函数(参数)：表达式」")
+#: M319：冒号后同一行直接写了语句关键字
+_LAMBDA_INLINE_HINT = """冒号后同一行只能写一个表达式；要写多条语句或「返回」，请在冒号后换行缩进：
+令 f = 函数(x)：
+    返回 x + 1"""
+#: M319：这些关键字只能当语句，出现在匿名函数冒号后同一行要专门提示
+_LAMBDA_STMT_KW = ("返回", "令", "如果", "否则", "否则如果", "遍历", "循环",
+                   "当", "中断", "继续", "导入", "全局", "尝试", "捕获",
+                   "最终", "抛出", "用", "匹配", "情形", "枚举", "类")
+
 # M7.5 容错解析：LLM 写中文代码时 fallback 回英文的高频错误 → 中文建议。
 # 英文语句关键字 → 中文对应
 _EN_STMT_HINTS = {
@@ -108,7 +127,7 @@ _EN_BUILTIN_HINTS = {
 # 英文语法基石没有对应 → 直接给说明
 _EN_UNSUPPORTED = {
     "pass": "空代码块直接写一个冒号「:」占位，不需要 pass",
-    "lambda": "基石没有 `lambda`；匿名函数写成 `函数(参数)：表达式`（只能一行）",
+    "lambda": "基石没有 `lambda`；匿名函数写成 `函数(参数)：表达式`（单表达式）或用 `函数(参数)：` 换行缩进写代码块",
     "with": "基石暂不支持 with，可用「尝试/最终」管理资源",
     "del": "基石没有 del，变量不需要手动删除",
     "global": "基石没有 global，函数内可直接读写外层变量",
@@ -525,6 +544,12 @@ class Parser:
             # 不需要（也没有）行尾 NEWLINE
             if isinstance(stmt, (A.If, A.For, A.Loop, A.While, A.FuncDef,
                                  A.ClassDef, A.Try, A.Pass)):
+                continue
+            # M319：语句里的多语句匿名函数以 DEDENT 收尾 —— 那个 NEWLINE
+            # 已经在块体里被消费掉了，此时下一行的第一个 token 直接开始新语句，
+            # 不该再要求一条 NEWLINE（否则 `令 f = 函数(x)：…` 后面必报错）。
+            if (self.pos > 0
+                    and self.tokens[self.pos - 1].type == "DEDENT"):
                 continue
             if not self._at("NEWLINE") and self._peek().type != "EOF":
                 self._expect_newline()
@@ -1996,21 +2021,48 @@ class Parser:
         return wrap(A.List(elements=elements, line=line, col=col))
 
     def _parse_lambda(self) -> A.Node:
-        """匿名函数（M24.4）：`函数(x)：x * 2`。
+        """匿名函数：单表达式 `函数(x)：x * 2`，或 M319 多语句块。
 
-        函数体只允许**一个表达式**（自动成为返回值）——需要多行逻辑就写具名
-        函数，这样语法保持简单，也避免和「缩进块」纠缠。参数部分与具名函数
-        完全一致（默认值、类型标注都支持）。
+        `函数(参数)：` 后换行缩进 = 代码块（与具名函数同一套缩进 / `返回` 规则）；
+        冒号后同一行写表达式 = 原来的单表达式形式（完全兼容）。参数部分与具名
+        函数完全一致（默认值、类型标注都支持）。
         """
         start = self._next()                    # 消费「函数」
         params, defaults, annotations, kinds = self._parse_params()
-        self._expect_op(":")
+        self._expect_colon("函数")
         if self._at("NEWLINE") or self._at("EOF") or self._at("DEDENT"):
-            # 冒号后面直接换行：匿名函数要求写在同一行
+            if not self._at("NEWLINE"):
+                self._err(ParseBlockError,
+                          "匿名函数的代码块要换行缩进写",
+                          hint=_LAMBDA_BLOCK_HINT, tok=start)
+            self._next()  # NEWLINE
+            if not self._at("INDENT"):
+                if self._at_op(":"):
+                    t = self._next()
+                    self._err(ParseBlockError,
+                              "匿名函数的代码块不能是空的",
+                              hint=_LAMBDA_EMPTY_HINT, tok=t)
+                self._err(ParseBlockError,
+                          "匿名函数的代码块要换行缩进写",
+                          hint=_LAMBDA_BLOCK_HINT)
+            self._next()  # INDENT
+            body = self._parse_statements(until=("DEDENT",))
+            if self._at("DEDENT"):
+                self._next()
+            if not body or all(isinstance(st, A.Pass) for st in body):
+                node = body[0] if body else start
+                self._err_at(ParseBlockError,
+                             "匿名函数的代码块不能是空的",
+                             node, hint=_LAMBDA_EMPTY_HINT)
+            return A.Lambda(
+                params=params, body=body,
+                defaults=defaults, annotations=annotations, param_kind=kinds,
+                line=start.line, col=start.col)
+        if self._at("KEYWORD") and self._peek().value in _LAMBDA_STMT_KW:
+            kw = str(self._peek().value)
             self._err(ParseUnexpectedError,
-                      "匿名函数要写成一行：「函数(参数)：表达式」",
-                      tok=start,
-                      hint="需要多行代码块请用「函数 名字(参数)：」定义具名函数")
+                      f"匿名函数冒号后不能直接写语句「{kw}」",
+                      hint=_LAMBDA_INLINE_HINT)
         body_expr = self._parse_expr()
         return A.Lambda(
             params=params,

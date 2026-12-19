@@ -125,9 +125,10 @@ class FuncDef(Node):
 
 @dataclass(kw_only=True)
 class Lambda(Node):
-    """匿名函数表达式（M24.4）：`函数(x)：x * 2`。
+    """匿名函数表达式（M24.4）：`函数(x)：x * 2`；M319 起也支持多语句块。
 
-    只能写**单个表达式**作函数体（需要多行就写具名函数）。
+    `body` 是语句序列：单表达式写法是 `[Return(value=表达式)]`（parser 统一
+    包了一层 Return），多语句块是真正的语句块（`令`/`如果`/`返回`…）。
     字段与 FuncDef 对齐，好让编译器复用 `_make_code` 那套逻辑
     （闭包单元、默认值、MAKE_FUNCTION 全都一致）。
     """

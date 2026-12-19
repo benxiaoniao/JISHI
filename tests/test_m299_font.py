@@ -51,6 +51,8 @@ ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "rust" / "target" / "release" / ("jishi-rs.exe" if os.name == "nt" else "jishi-rs")
 夹具 = ROOT / "tests" / "fixtures" / "font" / "lxgw64.json"
 数据集 = Path(r"D:\code\中文字形数据集")
+#: 外部字体/数据集判据默认不跑（语言自身判据用仓库内夹具或系统字体即可）
+外部开关 = os.environ.get("JISHI_EXTERNAL_TESTS") == "1"
 
 sys.path.insert(0, str(ROOT))
 
@@ -73,7 +75,9 @@ noto衬线 = Path(r"C:\WINDOWS\Fonts\NotoSerifSC-VF.ttf")
 思源黑 = Path(r"C:\Users\benxi\AppData\Local\Microsoft\Windows\Fonts\SourceHanSansSC-Regular.otf")
 
 需要系统字体 = pytest.mark.skipif(系统字体 is None, reason="没有可用的系统 TrueType 字体")
-需要lxgw = pytest.mark.skipif(not lxgw.is_file(), reason=f"没有字体：{lxgw}（字体不进仓库）")
+需要lxgw = pytest.mark.skipif(
+    not (外部开关 and lxgw.is_file()),
+    reason=f"外部字体判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有 {lxgw} 才跑）")
 需要noto = pytest.mark.skipif(not noto无衬线.is_file(), reason=f"没有字体：{noto无衬线}")
 需要cff = pytest.mark.skipif(not 思源黑.is_file(), reason=f"没有 CFF 字体：{思源黑}")
 

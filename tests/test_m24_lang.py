@@ -409,10 +409,11 @@ def test_lambda_annotation_is_checked():
     assert "要求是「整数」" in ei.value.message
 
 
-def test_lambda_requires_single_line():
+def test_lambda_block_requires_indented_body():
+    """M319：冒号后换行但不缩进 → 报「匿名函数的代码块要换行缩进写」。"""
     with pytest.raises(JishiError) as ei:
         parse(tokenize('令 f = 函数(x)：\n', "<t>"), ["令 f = 函数(x)：", ""], "<t>")
-    assert "一行" in ei.value.message
+    assert "换行缩进" in ei.value.message
 
 
 # ---------------------------------------------------------------------------

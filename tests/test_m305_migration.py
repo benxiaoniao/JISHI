@@ -25,6 +25,7 @@ import csv
 import gzip
 import hashlib
 import json
+import os
 import re
 import struct
 from pathlib import Path
@@ -33,10 +34,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 数据集 = Path(r"D:\code\中文字形数据集")
+#: 外部项目联动判据**默认不跑**（用户 2026-12-19：语言测试别跟维护中的项目绑太紧；
+#: 默认 pytest 只验语言自身功能）。要跑真实数据集迁移验收时设 `JISHI_EXTERNAL_TESTS=1`。
+外部开关 = os.environ.get("JISHI_EXTERNAL_TESTS") == "1"
 
 pytestmark = pytest.mark.skipif(
-    not 数据集.is_dir(),
-    reason=r"没有外部的 中文字形数据集（D:\code\中文字形数据集）——字体/数据集不进仓库，CI 上 skip",
+    not (外部开关 and 数据集.is_dir()),
+    reason=r"外部项目联动判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有 D:\code\中文字形数据集 才跑）",
 )
 
 
