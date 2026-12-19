@@ -34,6 +34,7 @@
 //! 2. **错误消息中文**，风格与既有代码一致。
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::{display, err, JishiError, Val};
 
@@ -296,7 +297,7 @@ pub(crate) fn all_modules() -> &'static [(&'static str, fn() -> HashMap<String, 
 pub(crate) fn module(name: &str) -> Result<Val, JishiError> {
     for (n, build) in all_modules() {
         if *n == name {
-            return Ok(Val::Module(Box::new((*n).to_string()), Box::new(build())));
+            return Ok(Val::Module(Rc::new((*n).to_string()), Rc::new(build())));
         }
     }
     // ⚠️ 类型名要写 Python 侧那个真名（`SemanticFuncError` 的 title，

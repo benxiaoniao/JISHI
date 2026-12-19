@@ -650,7 +650,13 @@ pub(crate) enum Val {
     Instance(JInst),
     // 2026-10-05（D77 §三）：两半都**装箱**（载荷 72 字节）。
     // 📌 保留「两个字段」的形状，pattern 不用改（只是各自多一层 `Box`）。
-    Module(Box<String>, Box<HashMap<String, Val>>),
+    // 🔴 **M333：Box → Rc** —— 原来是 `Box`，`Val::clone` 会**深拷贝整张模块表**。
+    //    本地包的模块字典有几百个函数（导出全部顶层名字），于是**每次
+    //    `模块.函数(...)` 都要拷一遍整张 HashMap**（实测 231 项 ≈ 12 µs/次，
+    //    2.25 万行基准查询因此慢 1.5 倍；内置 `数据库` 只导出 21 项才没这么惨）。
+    //    换成 `Rc` 后 clone 只加引用计数；`set_attr` 用 `Rc::make_mut` 保持
+    //    「写时复制」的旧语义。
+    Module(Rc<String>, Rc<HashMap<String, Val>>),
     /// ⚠️ 第二个字段是 **`&mut dyn BuiltinHost`** 而不是 `&mut VM` ——
     /// 这样**树遍历参考执行器**（`walk.rs`）能跑**同一张**内建表
     /// （R6 主体；见 `BuiltinHost` 的文档注释）。内建只通过这个接口碰宿主，
@@ -1138,7 +1144,14 @@ struct Func {
     name: String,
     code_idx: usize,
     /// 闭包捕获的**自由变量单元**（共享，见 `JCell`）。`Rc` 克隆 = 共享同一个。
-    cells: Vec<JCell>,
+    ///
+    /// ⚠️ **M333**：从 `Vec<JCell>` 改成 `Rc<Vec<JCell>>` —— 本地包/标准库脚本模块
+    /// 展开成外壳函数后，包内函数都是它的**内层函数**，每个函数捕获几十个兄弟函数名。
+    /// 原来每次调用都要把这份 `Vec` 逐项 clone 进新帧（实测 **35 ns/项**，捕获 20 项
+    /// 就是每次调用多 700 ns）；改成共享后一次 `Rc::clone`，包内函数调用不再随
+    /// 捕获项数变慢（2.25 万行基准：本地包从慢 1.5～1.7 倍回到 ~1.0x）。
+    /// 语义不变：帧里拿到的仍是同一批 `Rc<RefCell<Cell>>`，写单元改的是单元内容。
+    cells: Rc<Vec<JCell>>,
     defaults: Option<Vec<Val>>,
     /// 身份序号（M32）：见 `NEXT_OBJ_ID`
     id: usize,
@@ -2375,7 +2388,13 @@ struct Frame {
     /// 在 Rust 上**静默给出 `空`** —— 那是「不报错的错答案」，比报错难查一百倍。
     locals_set: Vec<bool>,
     /// 本帧的单元表 = `[cellvars… , freevars…]`（共享，见 `JCell`）。
+    /// **M333**：只放 `cellvars` 这一段（本帧自有）；`freevars` 走 `free`，
+    /// 与 `Func` 共享同一份 `Rc<Vec>` —— 不再每次调用逐项 clone。
     cells: Vec<JCell>,
+    /// 本帧的 `cellvars` 个数 = `cells` 的长度；`free` 里的下标要减去它。
+    own: usize,
+    /// 闭包带来的 `freevars` 单元（与 `Func.cells` 共享，`Rc` 克隆零分配）。
+    free: Rc<Vec<JCell>>,
     /// (记录时的栈深, 继续目标, 中断目标, 登记序号)
     loops: Vec<(usize, i64, i64, i64)>,
     handlers: Vec<Handler>,
@@ -2410,6 +2429,7 @@ impl Frame {
             call_line: None, call_col: None,
             in_trace: false,
             locals: Vec::new(), locals_set: Vec::new(), cells: Vec::new(),
+            own: 0, free: Rc::new(Vec::new()),
             loops: Vec::new(), handlers: Vec::new(), handled: Vec::new(),
             pending_return: None, block_seq: 0,
             bind_buf: Vec::new(),
@@ -2610,7 +2630,10 @@ impl VM {
     fn 建主帧(&mut self, main_idx: usize) -> usize {
         let main = &self.module.codes[main_idx];
         let nlocals = main.nlocals;
-        let ncells = main.cellvars.len() + main.freevars.len();
+        // M333：单元表拆成「自有 cellvars」+「共享 freevars」两段。
+        // 主帧是最外层，理论上 `freevars` 为空；万一非空，也给独立单元（与原行为等价）。
+        let own_n = main.cellvars.len();
+        let free_n = main.freevars.len();
         let frame = Frame {
             code_idx: main_idx,
             ip: 0,
@@ -2621,7 +2644,9 @@ impl VM {
             locals: vec![Val::None_; nlocals],
             // 模块级帧没有形参，所有槽都算「没赋过值」（首次 `STORE_FAST` / `LOOP_SETUP` 才置位）
             locals_set: vec![false; nlocals],
-            cells: new_cells(ncells),
+            cells: new_cells(own_n),
+            own: own_n,
+            free: Rc::new(new_cells(free_n)),
             loops: Vec::new(),
             handlers: Vec::new(),
             handled: Vec::new(),
@@ -3649,7 +3674,7 @@ impl VM {
                     // 读的是**单元里的值**（不是单元本身 —— 那是 `LOAD_CELL`）。
                     // `set == false` = 还没赋过值：与 Python / Node 一样报
                     // 「找不到名字」，**不许静默给 `空`**（M54 补齐的漂移）。
-                    let cell = self.frames[fi].cells[ins.a as usize].clone();
+                    let cell = self.取单元(fi, ins.a as usize);
                     let c = cell.borrow();
                     if !c.set {
                         let name = cell_name(&self.module.codes[self.frames[fi].code_idx],
@@ -3666,7 +3691,7 @@ impl VM {
                     let v = self.stack.pop().unwrap_or(Val::None_);
                     // ⚠️ **改单元里的值，不是换掉单元**（M54）：闭包抓走的是同一个
                     // `Rc<RefCell<Cell>>`，整体替换就断了 —— 见 `JCell` 的说明。
-                    let cell = self.frames[fi].cells[ins.a as usize].clone();
+                    let cell = self.取单元(fi, ins.a as usize);
                     let mut c = cell.borrow_mut();
                     c.value = v;
                     c.set = true;
@@ -3677,12 +3702,20 @@ impl VM {
                     // ⚠️ 只换自有单元（cellvars）那一段；自由变量那一段是外层的，
                     //    换掉等于把外层的变量割断（编译器不会给自由变量发这条）。
                     let i = ins.a as usize;
-                    self.frames[fi].cells[i] = new_cell();
+                    let f = &mut self.frames[fi];
+                    if i < f.own {
+                        f.cells[i] = new_cell();
+                    } else {
+                        // 兜底（正常不会发生）：物化一份 free 段再换，保持「只影响本帧」
+                        let mut v = (*f.free).clone();
+                        v[i - f.own] = new_cell();
+                        f.free = Rc::new(v);
+                    }
                 }
                 op::LOAD_CELL => {
                     // 压的是**单元本身**（共享的 `Rc`），好让 `MAKE_FUNCTION` 抓走
                     // 同一个 —— 「先捕获、后赋值」才成立（嵌套递归函数就靠这个，M54）。
-                    let cell = self.frames[fi].cells[ins.a as usize].clone();
+                    let cell = self.取单元(fi, ins.a as usize);
                     self.stack.push(Val::Cell(cell));
                 }
                 op::BIN_OP => {
@@ -4059,7 +4092,7 @@ impl VM {
                         // （2026-10-11 修；C VM 一直是这个写法。）
                         Some(self.stack.drain(n - ndefaults..).collect())
                     } else { None };
-                    let cells = if ncells > 0 {
+                    let cells = Rc::new(if ncells > 0 {
                         let n = self.stack.len();
                         let c: Vec<Val> = self.stack.drain(n - ncells..).collect();
                         c.into_iter().map(|v| match v {
@@ -4067,7 +4100,7 @@ impl VM {
                             Val::Cell(rc) => rc,
                             _ => new_cell(),
                         }).collect()
-                    } else { Vec::new() };
+                    } else { Vec::new() });
                     let name = self.module.codes[code_idx].name.clone();
                     self.stack.push(Val::Func(Rc::new(Func {
                         name, code_idx, cells, defaults, id: next_obj_id(),
@@ -4630,10 +4663,25 @@ impl VM {
             f.locals.clear();
             f.locals_set.clear();
             f.cells.clear();
+            // M333：free 段与 Func 共享 —— 回收时必须松开（否则闭包被帧池吊住）
+            f.free = Rc::new(Vec::new());
+            f.own = 0;
             f.loops.clear();
             f.handlers.clear();
             f.pending_return = None;
             self.pool.push(f);
+        }
+    }
+
+    /// 取本帧第 `a` 个单元（M333）：`a < own` 是自有 `cellvars`，否则是共享的
+    /// `freevars`（`react+free` 布局与原来一致，只是 free 段不再逐项复制）。
+    #[inline]
+    fn 取单元(&self, fi: usize, a: usize) -> JCell {
+        let f = &self.frames[fi];
+        if a < f.own {
+            f.cells[a].clone()
+        } else {
+            f.free[a - f.own].clone()
         }
     }
 
@@ -4667,15 +4715,17 @@ impl VM {
         nf.call_col = if call_site.0 > 0 { Some(call_site.1) } else { None };
         nf.in_trace = in_trace;
         // 单元表布局 `[cellvars… , freevars…]`：`cellvars` 是本帧自己的（新造，
-        // **各自独立**），`freevars` 来自闭包 —— `Rc` 克隆 ⇒ **与捕获者共享**。
+        // **各自独立**），`freevars` 来自闭包 —— **M333 起直接共享 `Func.cells`**
+        // （原来逐项 `Rc` 克隆，包内函数捕获几十个名字时每次调用白花几百纳秒）。
         // ⚠️ 顺序：**先建 cells 再绑定实参** —— 形参若是单元变量，`bind_args`
         // 直接写进单元（省掉一个「按参数顺序的值表」的分配，见它的注释）。
         nf.cells.clear();
         {
             let sub = &self.module.codes[sub_idx];
-            nf.cells.extend(new_cells(sub.cellvars.len()));
+            nf.own = sub.cellvars.len();
+            nf.cells.extend(new_cells(nf.own));
         }
-        nf.cells.extend(func.cells.iter().cloned());
+        nf.free = Rc::clone(&func.cells);
         {
             let sub = &self.module.codes[sub_idx];
             bind_args(sub, args, knames, kwvals, func.defaults.as_deref(),
@@ -6660,7 +6710,7 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
                     let key = match k { Val::Str(s) => s.to_string(), o => display(o) };
                     table.insert(key, v.clone());
                 }
-                Ok(Val::Module(Box::new(name), Box::new(table)))
+                Ok(Val::Module(Rc::new(name), Rc::new(table)))
             }
             o => Err(err("类型错误",
                 format!("$造模块 的第二个参数要传字典，得到了「{}」", display(o)))),
@@ -6805,7 +6855,7 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
         }
         m.insert(
             "内建".to_string(),
-            Val::Module(Box::new("内建".to_string()), Box::new(表)),
+            Val::Module(Rc::new("内建".to_string()), Rc::new(表)),
         );
     }
     m
@@ -7395,7 +7445,11 @@ pub(crate) fn get_attr(obj: Val, attr: &str, line: i64, col: i64)
 
 pub(crate) fn set_attr(obj: Val, attr: &str, val: Val) -> Result<(), JishiError> {
     match obj {
-        Val::Module(_, mut attrs) => { attrs.insert(attr.to_string(), val); Ok(()) }
+        Val::Module(_, mut attrs) => {
+            // M333：模块表是 `Rc` 共享的 —— 写时复制，保持「只改这一份」的旧语义
+            Rc::make_mut(&mut attrs).insert(attr.to_string(), val);
+            Ok(())
+        }
         // 改的是**共享**的字段表（`Rc<RefCell<…>>`），
         // 否则 `自身.字段 = 值` 只改到一份拷贝，调用方看不见（M29）
         // M259b：`Rc::from(attr)` 与 `attr.to_string()` 一样要分配一次 ——
