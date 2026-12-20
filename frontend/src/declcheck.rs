@@ -126,7 +126,7 @@ pub fn 模块级名字(program: &Node) -> std::collections::HashSet<String> {
             _ => continue,
         };
         match n.kind {
-            "FuncDef" | "ClassDef" => {
+            "FuncDef" | "ClassDef" | "RecordDef" => {
                 名.insert(s_of(字段(n, "name")));
             }
             "Import" => {
@@ -355,6 +355,19 @@ impl 扫 {
                 self.栈.push(层::new(Kind::Class));
                 self.语句们(字段(st, "body"));
                 self.栈.pop();
+            }
+            "RecordDef" => {
+                if let J::List(fs) = 字段(st, "fields") {
+                    for f in fs {
+                        if let J::List(items) = f {
+                            if let Some(d) = items.get(1) {
+                                self.表达式(d);
+                            }
+                        }
+                    }
+                }
+                let name = s_of(字段(st, "name"));
+                self.绑定(name);
             }
             "Try" => {
                 self.语句们(字段(st, "body"));

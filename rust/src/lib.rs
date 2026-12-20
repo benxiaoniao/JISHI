@@ -191,6 +191,8 @@ enum DictKey {
     Bytes(Rc<Vec<u8>>),
     /// 图像（M298）：与 `Val::Image` 一一对应，按内容当键（`Rc` 只一层，撑不破 24 字节）。
     Image(Rc<crate::stdlib::image::Img>),
+    /// 记录（M320）：不可变值语义，按内容当键（`RecordKey` 自己实现 Hash/Eq）。
+    Record(RecordKey),
     /// **非整数浮点**（`1.5` / `±inf`）。存 `to_bits()`，`-0.0` 已归一成正零。
     ///
     /// ⚠️ **只有集合用它**（`set_key`）—— 字典**不能**：精确小数可以做字典键，
@@ -648,6 +650,10 @@ pub(crate) enum Val {
     // 停在 128 字节的主因（见 `--dump-val-size` 与 `test_m82_val_size.py`）。
     Class(Box<Class>),
     Instance(JInst),
+    /// **记录值（M320）**：固定字段、不可变、值语义（`==` 按类 + 字段值比）。
+    Record(Rc<RecordVal>),
+    /// **记录类型**（`记录 点：` 声明出来的对象）：可调用（造记录值）。
+    RecordClass(Rc<RecordClass>),
     // 2026-10-05（D77 §三）：两半都**装箱**（载荷 72 字节）。
     // 📌 保留「两个字段」的形状，pattern 不用改（只是各自多一层 `Box`）。
     // 🔴 **M333：Box → Rc** —— 原来是 `Box`，`Val::clone` 会**深拷贝整张模块表**。
@@ -835,6 +841,8 @@ fn dict_key(v: &Val) -> Option<DictKey> {
         Val::Bytes(b) => Some(DictKey::Bytes(Rc::clone(b))),
         // 图像（M298）：不可变值类型，按内容当键
         Val::Image(im) => Some(DictKey::Image(Rc::clone(im))),
+        // 记录（M320）：不可变值语义，按内容当键
+        Val::Record(r) => Some(DictKey::Record(RecordKey(Rc::clone(r)))),
         _ => None,
     }
 }
@@ -870,6 +878,8 @@ fn set_key(v: &Val) -> Option<DictKey> {
         Val::Bytes(b) => Some(DictKey::Bytes(Rc::clone(b))),
         // 图像（M298）
         Val::Image(im) => Some(DictKey::Image(Rc::clone(im))),
+        // 记录（M320）
+        Val::Record(r) => Some(DictKey::Record(RecordKey(Rc::clone(r)))),
         _ => None,
     }
 }
@@ -1081,7 +1091,8 @@ pub(crate) fn set_push(s: &mut Set, v: Val) -> Result<(), JishiError> {
                 format!("「{}」不能放进集合", display(&v)),
                 "集合的元素要是不可变的（数字、文本…）；列表和字典放不进去".to_string()))
         }
-        Val::Func(_) | Val::WalkFn(_) | Val::Class(_) | Val::Builtin(_)
+        Val::Func(_) | Val::WalkFn(_) | Val::Class(_) | Val::RecordClass(_)
+        | Val::Builtin(_)
         | Val::BoundMethod(_) | Val::UserMethod { .. } | Val::Cell(_) => {
             return Err(err("类型错误",
                 format!("「{}」不能放进集合（Rust 宿主没有可用的身份）", display(&v))))
@@ -1355,6 +1366,210 @@ pub(crate) struct Instance {
     /// `Rc<str>: Borrow<str>`，所以 `fields.get("x")` 这种按 `&str` 查的写法
     /// **不用改**（哈希与相等都走 `str` 的那份）。
     pub(crate) fields: fasthash::快表<Rc<str>, Val>,
+}
+
+// ---------------------------------------------------------------------------
+// 记录类型（M320）
+// ---------------------------------------------------------------------------
+
+/// 记录类型定义（`记录 点：`）。不可变、共享（`Rc`）。
+///
+/// `fields` 按声明顺序；`defaults` 与 `fields[n_required..]` 对齐
+/// （默认值在定义处求值一次 —— 与函数默认参数同一条规矩）。
+pub(crate) struct RecordClass {
+    pub(crate) name: Rc<str>,
+    pub(crate) fields: Rc<[Rc<str>]>,
+    pub(crate) n_required: usize,
+    pub(crate) defaults: Vec<Val>,
+}
+
+impl RecordClass {
+    pub(crate) fn index_of(&self, attr: &str) -> Option<usize> {
+        self.fields.iter().position(|f| f.as_ref() == attr)
+    }
+}
+
+/// 记录值（不可变）。`values` 与 `class.fields` 等长对齐。
+pub(crate) struct RecordVal {
+    pub(crate) class: Rc<RecordClass>,
+    pub(crate) values: Rc<[Val]>,
+}
+
+fn record_fields_text(rc: &RecordClass) -> String {
+    rc.fields.iter().map(|f| f.as_ref()).collect::<Vec<_>>().join("、")
+}
+
+fn record_display(r: &RecordVal) -> String {
+    let parts: Vec<String> = r.class.fields.iter().zip(r.values.iter())
+        .map(|(name, v)| format!("{}={}", name, py_repr(v)))
+        .collect();
+    format!("{}({})", r.class.name, parts.join(", "))
+}
+
+fn records_equal(a: &RecordVal, b: &RecordVal) -> bool {
+    Rc::ptr_eq(&a.class, &b.class) && a.values.len() == b.values.len()
+        && a.values.iter().zip(b.values.iter()).all(|(x, y)| x == y)
+}
+
+/// 数值 → 规范化十进制键 `(负号, 有效数字串, 指数)`（去掉尾随零）。
+/// 让 `1` / `1.0` / `精确("1")` 落到同一个哈希键上（与 `Val::eq` 一致）。
+fn 数值规范键(d: &Dec) -> (bool, String, i32) {
+    if d.coef.is_zero() {
+        return (false, "0".to_string(), 0);
+    }
+    let mut s = d.coef.to_string();
+    let neg = s.starts_with('-');
+    if neg {
+        s.remove(0);
+    }
+    let mut exp = d.exp;
+    while s.len() > 1 && s.ends_with('0') {
+        s.pop();
+        exp += 1;
+    }
+    (neg, s, exp)
+}
+
+fn hash_field_val<H: std::hash::Hasher>(v: &Val, h: &mut H) {
+    use std::hash::Hash;
+    match v {
+        Val::None_ => { 0u8.hash(h); }
+        Val::Bool(b) => {
+            1u8.hash(h);
+            let (neg, s, exp) = 数值规范键(&Dec { coef: BigInt::from_i128(if *b { 1 } else { 0 }), exp: 0 });
+            neg.hash(h); s.hash(h); exp.hash(h);
+        }
+        Val::Int(i) => {
+            1u8.hash(h);
+            let (neg, s, exp) = 数值规范键(&Dec { coef: BigInt::from_i128(i.get()), exp: 0 });
+            neg.hash(h); s.hash(h); exp.hash(h);
+        }
+        Val::Float(f) if f.is_finite() => {
+            1u8.hash(h);
+            let d = Dec::from_f64(*f).unwrap_or(Dec::zero());
+            let (neg, s, exp) = 数值规范键(&d);
+            neg.hash(h); s.hash(h); exp.hash(h);
+        }
+        Val::Dec(d) => {
+            1u8.hash(h);
+            let (neg, s, exp) = 数值规范键(d);
+            neg.hash(h); s.hash(h); exp.hash(h);
+        }
+        Val::Str(x) => { 2u8.hash(h); x.as_str().hash(h); }
+        Val::Bytes(b) => { 3u8.hash(h); b.hash(h); }
+        Val::Image(im) => { 4u8.hash(h); im.hash(h); }
+        Val::Record(r) => {
+            5u8.hash(h);
+            r.class.name.as_ref().hash(h);
+            for f in r.class.fields.iter() { f.as_ref().hash(h); }
+            for x in r.values.iter() { hash_field_val(x, h); }
+        }
+        _ => { 0u8.hash(h); }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct RecordKey(pub(crate) Rc<RecordVal>);
+
+impl PartialEq for RecordKey {
+    fn eq(&self, other: &Self) -> bool {
+        records_equal(&self.0, &other.0)
+    }
+}
+impl Eq for RecordKey {}
+impl std::hash::Hash for RecordKey {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        hash_field_val(&Val::Record(Rc::clone(&self.0)), h);
+    }
+}
+
+/// 构造记录值（M320）：位置参数按声明顺序 + 命名参数，可混用。
+/// 文案与 Python 侧 `runtime.make_record` 逐字一致。
+pub(crate) fn make_record(rc: &Rc<RecordClass>, args: &[Val],
+                          knames: &[String], kwvals: &[Val],
+                          line: i64, col: i64) -> Result<Val, JishiError> {
+    let n = rc.fields.len();
+    if args.len() > n {
+        return Err(err_with_hint(
+            "类型错误",
+            format!("记录「{}」只有 {} 个字段，但传了 {} 个位置参数",
+                    rc.name, n, args.len()),
+            format!("记录「{}」的字段：{}", rc.name, record_fields_text(rc))));
+    }
+    let mut 有值: Vec<bool> = vec![false; n];
+    let mut values: Vec<Val> = Vec::with_capacity(n);
+    values.resize(n, Val::None_);
+    for (i, a) in args.iter().enumerate() {
+        values[i] = a.clone();
+        有值[i] = true;
+    }
+    for (k, v) in knames.iter().zip(kwvals.iter()) {
+        let Some(i) = rc.index_of(k) else {
+            return Err(err_with_hint(
+                "类型错误",
+                format!("记录「{}」没有字段「{}」", rc.name, k),
+                format!("记录「{}」的字段：{}", rc.name, record_fields_text(rc))));
+        };
+        if 有值[i] {
+            return Err(err_with_hint(
+                "类型错误",
+                format!("字段「{}」传了两次（位置参数和命名参数）", k),
+                "每个字段只传一次：按顺序传位置参数，或者写 字段名 = 值".to_string()));
+        }
+        values[i] = v.clone();
+        有值[i] = true;
+    }
+    let mut miss: Vec<String> = Vec::new();
+    for i in 0..rc.n_required {
+        if !有值[i] {
+            miss.push(rc.fields[i].to_string());
+        }
+    }
+    if !miss.is_empty() {
+        return Err(err_with_hint(
+            "类型错误",
+            format!("记录「{}」缺少必填字段：{}", rc.name, miss.join("、")),
+            "没有默认值的字段必须传值（按顺序传，或写 字段名 = 值）".to_string()));
+    }
+    for i in rc.n_required..n {
+        if !有值[i] {
+            values[i] = rc.defaults[i - rc.n_required].clone();
+        }
+    }
+    let _ = (line, col);
+    Ok(Val::Record(Rc::new(RecordVal { class: Rc::clone(rc), values: values.into() })))
+}
+
+/// `甲.改(字段 = 新值)`（M320）：返回换了指定字段的新记录（原记录不动）。
+pub(crate) fn record_update(rec: &Rc<RecordVal>, args: &[Val],
+                            knames: &[String], kwvals: &[Val],
+                            line: i64, col: i64) -> Result<Val, JishiError> {
+    let _ = (line, col);
+    if !args.is_empty() {
+        return Err(err_with_hint(
+            "类型错误",
+            "「改」不收位置参数，要改哪个字段就写 字段名 = 新值",
+            "例如：甲.改(行 = 2)".to_string()));
+    }
+    if knames.is_empty() {
+        return Err(err_with_hint(
+            "类型错误",
+            "「改」至少要写一个字段",
+            "例如：甲.改(行 = 2)".to_string()));
+    }
+    let rc = &rec.class;
+    let mut values: Vec<Val> = rec.values.to_vec();
+    for (k, v) in knames.iter().zip(kwvals.iter()) {
+        let Some(i) = rc.index_of(k) else {
+            return Err(err_with_hint(
+                "类型错误",
+                format!("记录「{}」没有字段「{}」", rc.name, k),
+                format!("记录「{}」的字段：{}", rc.name, record_fields_text(rc))));
+        };
+        values[i] = v.clone();
+    }
+    Ok(Val::Record(Rc::new(RecordVal {
+        class: Rc::clone(rc), values: values.into() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1722,6 +1937,8 @@ pub(crate) fn type_label(v: &Val) -> String {    match v {
         // 判断会永远为假，属于「说好的能力给了错答案」。
         Val::Class(c) => format!("类 {}", c.name),
         Val::Instance(inst) => format!("{} 实例", inst.borrow().class.name),
+        Val::Record(r) => r.class.name.to_string(),
+        Val::RecordClass(_) => "记录类型".to_string(),
         // 内建函数 / 模块 / 异常类型 / 绑定方法：对齐 Python 的 `type_name`
         Val::Builtin(..) => "内建函数".to_string(),
         Val::Module(..) => "模块".to_string(),
@@ -1795,6 +2012,8 @@ pub(crate) mod op {
     // M295：`LOAD_x a + LOAD_x b + <压一条值> + SET_ITEM` 合一
     pub const SETITEM_FF: i64 = 55;
     pub const SETITEM_GG: i64 = 56;
+    /// M320：栈 [记录名, 字段名×a, 默认值×(a-b)] → 记录类型
+    pub const BUILD_RECORD: i64 = 57;
     pub const HALT: i64 = 0;
     pub const ROT_THREE: i64 = 12;
     pub const UNARY_OP: i64 = 14;
@@ -3942,6 +4161,13 @@ impl VM {
                             self.arg_buf = 参;
                             self.stack.push(Val::Instance(inst));
                         }
+                        // 记录构造（M320）：位置参数按声明顺序 + 命名参数
+                        Val::RecordClass(rc) => {
+                            let out = make_record(&rc, &参, &knames, &kwvals,
+                                                  ins.line, ins.col);
+                            self.arg_buf = 参;
+                            self.stack.push(out?);
+                        }
                         // 🔴 M215：**用户方法内联**（`Val::UserMethod`），零分配。
                         // 它与下面 `Val::Func` 那条共用同一条压帧路径 —— 方法不过是
                         // 「首参预先绑定的函数」。
@@ -3977,6 +4203,29 @@ impl VM {
                             let bm_pos = match bm.as_ref() {
                                 BoundMethod::Builtin { line, col, .. } => Some((*line, *col)),
                             };
+                            // M320：记录的「改」收命名参数 ⇒ 不走 reject_kwargs 那条路
+                            if let BoundMethod::Builtin { name, receiver, .. } = bm.as_ref() {
+                                if name == "改" {
+                                    if let Val::Record(r) = receiver.as_ref() {
+                                        let out = record_update(r, &参, &knames, &kwvals,
+                                                                0, 0);
+                                        self.arg_buf = 参;
+                                        match out {
+                                            Ok(v) => self.stack.push(v),
+                                            Err(mut e) => {
+                                                if let Some((l, c)) = bm_pos {
+                                                    if e.line.is_none() && l > 0 {
+                                                        e.line = Some(l);
+                                                        e.col = Some(c);
+                                                    }
+                                                }
+                                                return Err(e);
+                                            }
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
                             // ⚠️ **关键字参数要一起传下去**（R6.7）：`o.方法(不存在的名=1)`
                             // 的 kwargs 不许被静默丢掉（M51 修过同款）。
                             reject_kwargs("这个方法", &knames)?;
@@ -4373,6 +4622,36 @@ impl VM {
                         simple_init,
                     })));
                 }
+                // M320：栈 [记录名, 字段名×a, 默认值×(a-b)] → 记录类型
+                op::BUILD_RECORD => {
+                    let n_fields = ins.a as usize;
+                    let n_required = ins.b as usize;
+                    let dcount = n_fields.saturating_sub(n_required);
+                    let mut defaults: Vec<Val> = Vec::with_capacity(dcount);
+                    if dcount > 0 {
+                        let l = self.stack.len();
+                        defaults = self.stack.drain(l - dcount..).collect();
+                    }
+                    let mut fnames: Vec<Rc<str>> = Vec::with_capacity(n_fields);
+                    if n_fields > 0 {
+                        let l = self.stack.len();
+                        let raw: Vec<Val> = self.stack.drain(l - n_fields..).collect();
+                        for v in raw {
+                            let t = match v { Val::Str(s) => s.to_string(), o => display(&o) };
+                            fnames.push(Rc::from(t.as_str()));
+                        }
+                    }
+                    let rname = match self.stack.pop().unwrap_or(Val::None_) {
+                        Val::Str(s) => s.to_string(),
+                        o => display(&o),
+                    };
+                    self.stack.push(Val::RecordClass(Rc::new(RecordClass {
+                        name: Rc::from(rname.as_str()),
+                        fields: fnames.into(),
+                        n_required,
+                        defaults,
+                    })));
+                }
                 op::IMPORT => {
                     // 🔴 **M280**：同上，名字表加基址（包里的 `导入 数学` 靠它）
                     let name = self.module.names[nbase + ins.a as usize].clone();
@@ -4754,6 +5033,7 @@ impl VM {
             Val::UserMethod { func, instance } =>
                 self.call_frame(&func, args, Some(Val::Instance(instance))),
             Val::BoundMethod(bm) => self.call_bound((*bm).clone(), &args),
+            Val::RecordClass(rc) => make_record(&rc, &args, &[], &[], 0, 0),
             other => Err(err("类型错误",
                 format!("「{}」不能当函数调用", display(&other)))),
         }
@@ -5340,6 +5620,15 @@ fn 转储文本(v: &Val, 深度: usize, 缩进: usize) -> String {
                 .collect();
             format!("{{\n{}\n{空}}}", 行们.join(",\n"))
         }
+        Val::Record(r) => {
+            if r.values.is_empty() { return format!("{}()", r.class.name) }
+            if 深度 == 0 { return format!("{}(…)", r.class.name) }
+            let 行们: Vec<String> = r.class.fields.iter().zip(r.values.iter())
+                .map(|(name, x)| format!("{内}{}: {}", name,
+                                        转储文本(x, 深度 - 1, 缩进 + 2)))
+                .collect();
+            format!("{}(\n{}\n{空})", r.class.name, 行们.join(",\n"))
+        }
         _ => py_repr(v),
     }
 }
@@ -5389,6 +5678,8 @@ pub(crate) fn display(v: &Val) -> String {
             format!("<函数 {}>", f.name)
         },
         Val::Class(c) => format!("<类 {}>", c.name),
+        Val::Record(r) => record_display(r),
+        Val::RecordClass(c) => format!("<记录类型 {}>", c.name),
         // 自定义的「文本」方法需要 VM 才能调用，而 display 拿不到 VM——
         // 所以这里仍是落回写法；`打印`/`文本` 在**有 VM** 的地方先问「文本()」
         // （见内建「打印」与 `format_value`）。
@@ -6113,6 +6404,9 @@ fn identity_key(v: &Val) -> Result<IdKey, JishiError> {
         // 实例有了 `Rc` 身份——与 Python 侧 `_identity_snapshot` 对实例
         // 用 `id(value)` 一致（`a 是 a` 真，两个 `新建` 出来的互不相同）
         Val::Instance(i) => Ok(IdKey::Identity(Rc::as_ptr(i) as usize)),
+        // 记录（M320）：`是` 按对象身份（与 Python `id()` 一致）；`==` 按内容
+        Val::Record(r) => Ok(IdKey::Identity(Rc::as_ptr(r) as usize)),
+        Val::RecordClass(c) => Ok(IdKey::Identity(Rc::as_ptr(c) as usize)),
         // 宿主对象（计时器 / 字节缓冲 / 字体 / 张量…）：按 `Rc<NativeObj>` 的身份
         // （Python 侧是 `id()`）——`a 是 a` 真，两次 `新建` 出来的互不相同。
         //
@@ -6180,6 +6474,9 @@ impl PartialEq for Val {
             }
             // 实例没有自定义 `==`，按身份比（Python 同）
             (Val::Instance(a), Val::Instance(b)) => Rc::ptr_eq(a, b),
+            // 记录（M320）：按「同一个记录类型 + 字段值全相等」比；`是` 才看身份
+            (Val::Record(a), Val::Record(b)) => records_equal(a, b),
+            (Val::RecordClass(a), Val::RecordClass(b)) => Rc::ptr_eq(a, b),
             // 🔴 M213b（W17）：**函数值、内建、类、文件、宿主对象都按身份比**。
             // 这几支以前**统统落到 `_ => false`** —— 于是 `f == f` 给「假」，
             // 而 Python / Node 给「真」（函数是同一对象）。语料里没有「函数比函数」
@@ -6837,6 +7134,11 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
             }
             return Ok(Val::Bool(type_label(&args[0]) == 名.as_str()));
         }
+        // M320：记录类型也能当 `是实例` 的第二参（对齐 Python 侧 `JishiRecordClass`）
+        if let Val::RecordClass(rc) = &args[1] {
+            return Ok(Val::Bool(matches!(&args[0], Val::Record(r)
+                if Rc::ptr_eq(&r.class, rc))));
+        }
         let cls = match &args[1] {
             Val::Class(c) => c,
             other => return Err(err("类型错误", format!(
@@ -7382,6 +7684,27 @@ pub(crate) fn get_attr(obj: Val, attr: &str, line: i64, col: i64)
             if let Some(v) = c.class_vars.borrow().get(attr) { return Ok(v.clone()); }
             c.methods.get(attr).cloned().ok_or_else(|| err("类型错误", format!("类没有方法「{attr}」")))
         }
+        // 记录值（M320）：字段只读；`改` 是内置方法（返回新记录）
+        Val::Record(r) => {
+            if let Some(i) = r.class.index_of(attr) {
+                return Ok(r.values[i].clone());
+            }
+            if attr == "改" {
+                return Ok(Val::BoundMethod(Rc::new(BoundMethod::Builtin {
+                    name: "改".to_string(),
+                    receiver: Box::new(Val::Record(Rc::clone(&r))),
+                    line, col,
+                })));
+            }
+            Err(err_with_hint(
+                "类型错误",
+                format!("记录「{}」没有字段「{}」", r.class.name, attr),
+                format!("记录「{}」的字段：{}", r.class.name, record_fields_text(&r.class))))
+        }
+        Val::RecordClass(c) => Err(err_with_hint(
+            "类型错误",
+            format!("记录类型「{}」没有属性「{}」", c.name, attr),
+            format!("造一个记录：{}(…)，字段在记录值上读（甲.字段名）", c.name))),
         // `超()`（M56）：从**定义类的基类**起找，方法绑定**原实例**。
         // 与 Python 侧 `get_attr` 同语义（那边看 `obj.defining.base`）。
         Val::Super(sp) => {
@@ -7516,6 +7839,10 @@ pub(crate) fn set_attr(obj: Val, attr: &str, val: Val) -> Result<(), JishiError>
             c.class_vars.borrow_mut().insert(attr.to_string(), val);
             Ok(())
         }
+        Val::Record(r) => Err(err_with_hint(
+            "类型错误",
+            format!("记录「{}」不可变，不能改字段「{}」", r.class.name, attr),
+            format!("要改字段用 甲.改({} = 新值) 生成一个新记录", attr))),
         _ => Err(err("类型错误", "不能给这个对象赋值属性")),
     }
 }

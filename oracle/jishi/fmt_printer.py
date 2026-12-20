@@ -195,6 +195,14 @@ class _打印:
         self.行们.append(头 + 冒号)
         self.块(n.body, 层级 + 1)
 
+    def _RecordDef(self, n: A.RecordDef, 层级: int, 前: str) -> None:
+        self.行们.append(f"{前}记录 {n.name}{冒号}")
+        for fname, default in n.fields:
+            行 = 缩进 * (层级 + 1) + fname
+            if default is not None:
+                行 += f" = {self.表达式(default)}"
+            self.行们.append(行)
+
     def _Try(self, n: A.Try, 层级: int, 前: str) -> None:
         self.行们.append(f"{前}尝试{冒号}")
         self.块(n.body, 层级 + 1)

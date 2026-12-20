@@ -68,6 +68,21 @@ _CLASS_HINT = """类体里只放两样东西：
 类 空类：
     :"""
 
+#: 「记录」的写法提示（M320）
+_RECORD_HINT = """写法是：
+记录 点：
+    横 = 0
+    纵 = 0
+
+没有默认值的字段不写等号，而且必须排在带默认值的字段前面：
+记录 线段：
+    起点
+    终点
+    宽度 = 1
+
+用法：令 甲 = 点(1, 2)，然后 甲.横 读字段；
+记录不可变，要改字段用 甲.改(横 = 3) 得到一个新记录。"""
+
 #: 「枚举」的写法提示（M34.2）
 _ENUM_HINT = """写法是：
 枚举 颜色：
@@ -543,7 +558,7 @@ class Parser:
             # 块语句（如果/遍历/循环/当/函数/尝试）自带结构，以 DEDENT 结束，
             # 不需要（也没有）行尾 NEWLINE
             if isinstance(stmt, (A.If, A.For, A.Loop, A.While, A.FuncDef,
-                                 A.ClassDef, A.Try, A.Pass)):
+                                 A.ClassDef, A.RecordDef, A.Try, A.Pass)):
                 continue
             # M319：语句里的多语句匿名函数以 DEDENT 收尾 —— 那个 NEWLINE
             # 已经在块体里被消费掉了，此时下一行的第一个 token 直接开始新语句，
@@ -659,6 +674,10 @@ class Parser:
                     tok=t, underline=(t.col, t.col + len(_kw) - 1))
             # 容错解析（M7.5）：英文关键字/内建 → 中文建议
             self._check_en_word(t, mode="stmt")
+            # M320：`记录` 是**软关键字** —— 只在语句开头、后面紧跟一个名字时
+            # 才是记录类型声明；`令 记录 = []` / `记录.追加(…)` 照常当普通变量名。
+            if t.value == "记录" and self._peek(1).type == "NAME":
+                return self._parse_recorddef()
             # 赋值（含 a[0] = v、a.b = v） or 表达式语句
             if self._looks_like_assign():
                 return self._parse_assign(decl=False)
@@ -1256,6 +1275,82 @@ class Parser:
 
         return A.ClassDef(name=name_tok.value, base=base, body=body,
                           line=start.line, col=start.col)
+
+    # 记录类型（M320）
+    def _parse_recorddef(self) -> A.Node:
+        """`记录 点：` 换行缩进写固定字段。
+
+        每行一个字段：`字段名`（必填，没有默认值）或 `字段名 = 默认值`。
+        带默认值的字段必须排在最后（与函数参数同一条规则）。
+
+        `记录` 是**软关键字**（不是 KEYWORD）：只有走到这里、也就是「语句开头 +
+        后面紧跟一个名字」时才当声明；`令 记录 = []`、`记录.追加(…)` 照常是名字。
+        """
+        start = self._next()                    # 消费「记录」
+        name_tok = self._expect_name("记录名")
+        self._expect_colon("记录")
+        if not self._at("NEWLINE"):
+            self._err(ParseBlockError,
+                      "「记录」后面必须换行，然后缩进写字段",
+                      hint=_RECORD_HINT, tok=start)
+        self._next()                            # NEWLINE
+        if not self._at("INDENT"):
+            self._err(ParseBlockError,
+                      "「记录」需要一个代码块：换行缩进，每行写一个字段",
+                      hint=_RECORD_HINT, tok=start)
+        self._next()                            # INDENT
+        fields: list[tuple[str, "Optional[A.Node]"]] = []
+        seen: set[str] = set()
+        seen_default = False
+        while not self._at("DEDENT") and not self._at("EOF"):
+            if self._at("NEWLINE"):
+                self._next()
+                continue
+            if self._at_op(":"):
+                self._err(ParseBlockError,
+                          "「记录」里至少要写一个字段",
+                          hint=_RECORD_HINT)
+            ftok = self._expect_name("字段名")
+            fname = ftok.value
+            if fname in seen:
+                self._err(ParseUnexpectedError,
+                          f"记录「{name_tok.value}」里字段「{fname}」写重了",
+                          hint="同一个记录里每个字段只能写一次",
+                          tok=ftok)
+            seen.add(fname)
+            default = None
+            if self._at_op("="):
+                self._next()
+                if self._at("NEWLINE") or self._at("DEDENT") or self._at("EOF"):
+                    self._err(ParseUnexpectedError,
+                              f"字段「{fname}」的默认值不能空着",
+                              hint=f"写成「{fname} = 表达式」，例如 {fname} = 0",
+                              tok=ftok)
+                default = self._parse_expr()
+                seen_default = True
+            else:
+                if seen_default:
+                    self._err(ParseUnexpectedError,
+                              f"字段「{fname}」没有默认值，但前面已经有带默认值的字段了",
+                              hint="把没有默认值的字段挪到前面（和函数参数一样）",
+                              tok=ftok)
+            fields.append((fname, default))
+            if self._at("NEWLINE"):
+                self._next()
+            elif not self._at("DEDENT") and not self._at("EOF"):
+                bad = self._peek()
+                self._err(ParseUnexpectedError,
+                          f"字段「{fname}」后面多了「{_tok_text(bad)}」",
+                          hint="一行只写一个字段：字段名，或 字段名 = 默认值",
+                          tok=bad)
+        if self._at("DEDENT"):
+            self._next()
+        if not fields:
+            self._err(ParseBlockError,
+                      "「记录」里至少要写一个字段",
+                      hint=_RECORD_HINT, tok=start)
+        return A.RecordDef(name=name_tok.value, fields=fields,
+                           line=start.line, col=start.col)
 
     # 返回
     def _parse_return(self) -> A.Node:

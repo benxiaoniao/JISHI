@@ -90,6 +90,8 @@ def defined_names(program: A.Program) -> set[str]:
             names.update(p for p in node.params if p)
         elif isinstance(node, A.ClassDef):
             names.add(node.name)
+        elif isinstance(node, A.RecordDef):
+            names.add(node.name)
         elif isinstance(node, A.ExceptHandler):
             if node.name:
                 names.add(node.name)

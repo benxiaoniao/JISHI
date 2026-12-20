@@ -252,7 +252,7 @@ pub(crate) fn 顶层名字们(prog: &Node) -> Vec<String> {
                     _ => {}
                 }
             }
-            "FuncDef" | "ClassDef" => {
+            "FuncDef" | "ClassDef" | "RecordDef" => {
                 if let Some(J::Str(s)) = st.fields.iter().find(|(k, _)| *k == "name").map(|(_, v)| v) {
                     出.push(s.clone());
                 }

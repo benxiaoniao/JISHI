@@ -101,7 +101,7 @@ def _模块级名字(program: A.Program) -> set[str]:
     """
     名: set[str] = set()
     for st in program.body:
-        if isinstance(st, (A.FuncDef, A.ClassDef)):
+        if isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
             名.add(st.name)
         elif isinstance(st, A.Import):
             名.add(st.alias or st.name)
@@ -234,6 +234,11 @@ class _扫:
                     self._表达式(d)
             self._绑定(st.name)
             self._函数体(st.params, st.body)
+        elif isinstance(st, A.RecordDef):
+            for _fn, d in st.fields:
+                if d is not None:
+                    self._表达式(d)
+            self._绑定(st.name)
         elif isinstance(st, A.ClassDef):
             self._绑定(st.name)
             self.栈.append(_层(_类))

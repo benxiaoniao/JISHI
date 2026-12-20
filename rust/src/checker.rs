@@ -197,6 +197,12 @@ fn all_bindings<'a>(prog: &'a Node) -> Vec<(String, &'a Node, &'static str)> {
                     out.push((s, node, "类名"));
                 }
             }
+            "RecordDef" => {
+                if let Some(s) = node.fields.iter()
+                    .find(|(k, _)| *k == "name").and_then(|(_, v)| str_at(v)) {
+                    out.push((s, node, "记录名"));
+                }
+            }
             "Import" => {
                 let nm = node.fields.iter().find(|(k, _)| *k == "name")
                     .and_then(|(_, v)| str_at(v)).unwrap_or_default();

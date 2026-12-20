@@ -6,7 +6,7 @@ from __future__ import annotations
 import json as _py_json
 
 from ..errors import RunTypeError, RunValueError
-from ..runtime import JishiBytes, jishi_repr
+from ..runtime import JishiBytes, JishiRecord, jishi_repr
 
 __all__ = ["转文本", "解析", "读文件", "写文件", "有效"]
 
@@ -24,6 +24,16 @@ def _找字节(对象) -> None:
     elif isinstance(对象, (list, tuple, set, frozenset)):
         for x in 对象:
             _找字节(x)
+    elif isinstance(对象, JishiRecord):
+        for x in 对象.values:
+            _找字节(x)
+
+
+def _记录转字典(obj):
+    """M320：记录 → 以字段名为键的字典（按声明顺序，JSON 对象）。"""
+    if isinstance(obj, JishiRecord):
+        return {name: val for name, val in zip(obj.cls.fields, obj.values)}
+    return str(obj)
 
 
 def 转文本(对象, 缩进: int = None) -> str:
@@ -31,7 +41,7 @@ def 转文本(对象, 缩进: int = None) -> str:
     _找字节(对象)
     try:
         return _py_json.dumps(对象, ensure_ascii=False, indent=缩进,
-                              default=str)
+                              default=_记录转字典)
     except (TypeError, ValueError) as e:
         raise RunValueError(f"无法转成 JSON：{e}")
 

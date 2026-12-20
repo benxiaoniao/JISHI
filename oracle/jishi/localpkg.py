@@ -230,6 +230,12 @@ def _顶层名字(程序) -> tuple:
                 if isinstance(d, A.Node):
                     扫(d)
             return
+        if isinstance(节点, A.RecordDef):
+            定义.add(节点.name)
+            for _fn, d in 节点.fields:
+                if isinstance(d, A.Node):
+                    扫(d)
+            return
         if isinstance(节点, A.ClassDef):
             定义.add(节点.name)
             # 🔴 **D14（0.3.10 修）：基类名是「顶层立刻求值」的引用。**

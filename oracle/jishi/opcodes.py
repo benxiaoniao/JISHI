@@ -149,6 +149,9 @@ class Op:
     SETITEM_FF = 55
     #: **M295**：同上，但容器与键都是**全局名**（顶层循环里最常见）。
     SETITEM_GG = 56
+    #: **M320（记录类型）**：栈 [记录名, 字段名×a, 默认值×(a-b)] → 记录类型。
+    #: `a` = 字段总数，`b` = 必填字段数（带默认值的字段连续排在后面）。
+    BUILD_RECORD = 57
 
 
 #: 指令号 → 名字（按号排序，C 头生成依赖此顺序）
@@ -216,6 +219,7 @@ OP_ARITY = {
     Op.MATCH_EXC: 0,
     Op.END_FINALLY: 0,
     Op.BUILD_CLASS: 2,
+    Op.BUILD_RECORD: 2,
     Op.UNPACK: 1,
     Op.LIST_APPEND: 0,
     Op.BUILD_SLICE: 1,
@@ -500,6 +504,8 @@ def _operand_text(cmod: CompiledModule, op: int, value: int,
         return f"cells={value}"
     if op == Op.BUILD_LIST:
         return f"n={value}"
+    if op == Op.BUILD_RECORD:
+        return f"fields={value}" if which == 0 else f"required={value}"
     if op == Op.BUILD_DICT:
         return f"pairs={value}"
     return str(value)

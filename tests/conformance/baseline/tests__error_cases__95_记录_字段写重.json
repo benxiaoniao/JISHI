@@ -1,0 +1,158 @@
+{
+  "ast": null,
+  "bytecode": null,
+  "diagnostics": {
+    "下划线": [
+      5,
+      5
+    ],
+    "修正": null,
+    "列": 5,
+    "提示": "同一个记录里每个字段只能写一次",
+    "标题": "这里出现了意外的内容",
+    "消息": "记录「点」里字段「横」写重了",
+    "渲染": "错误 E0201：这里出现了意外的内容（记录「点」里字段「横」写重了）\n  ┌─ tests/error_cases/95_记录_字段写重.jsh:4:5\n  │\n  4 │     横 = 1\n    │     ^\n  │\n  提示：同一个记录里每个字段只能写一次",
+    "码": "E0201",
+    "行": 4,
+    "阶段": "语法"
+  },
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NAME",
+      "value": "记录",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NAME",
+      "value": "点",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "NAME",
+      "value": "横",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "NUMBER",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 4,
+      "source_line": "    横 = 1",
+      "type": "NAME",
+      "value": "横",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 4,
+      "source_line": "    横 = 1",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 4,
+      "source_line": "    横 = 1",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "    横 = 1",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:9550baaccce06c56",
+  "语料": "tests/error_cases/95_记录_字段写重.jsh"
+}

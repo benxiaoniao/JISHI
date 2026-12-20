@@ -153,6 +153,18 @@ class ClassDef(Node):
 
 
 @dataclass(kw_only=True)
+class RecordDef(Node):
+    """记录类型（M320）：`记录 点：` 换行缩进写字段。
+
+    `fields` 按声明顺序排列，每项是 `(字段名, 默认值节点或 None)`。
+    没有默认值的字段必须排在带默认值的字段前面（与函数参数同一条规则）。
+    """
+
+    name: str
+    fields: list[tuple[str, Optional[Node]]] = field(default_factory=list)
+
+
+@dataclass(kw_only=True)
 class Return(Node):
     value: Optional[Node] = None
 

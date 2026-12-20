@@ -1,0 +1,140 @@
+{
+  "ast": null,
+  "bytecode": null,
+  "diagnostics": {
+    "下划线": [
+      5,
+      6
+    ],
+    "修正": null,
+    "列": 5,
+    "提示": "把没有默认值的字段挪到前面（和函数参数一样）",
+    "标题": "这里出现了意外的内容",
+    "消息": "字段「起点」没有默认值，但前面已经有带默认值的字段了",
+    "渲染": "错误 E0201：这里出现了意外的内容（字段「起点」没有默认值，但前面已经有带默认值的字段了）\n  ┌─ tests/error_cases/96_记录_默认值顺序.jsh:4:5\n  │\n  4 │     起点\n    │     ~^\n  │\n  提示：把没有默认值的字段挪到前面（和函数参数一样）",
+    "码": "E0201",
+    "行": 4,
+    "阶段": "语法"
+  },
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 2,
+      "source_line": "记录 线段：",
+      "type": "NAME",
+      "value": "记录",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 2,
+      "source_line": "记录 线段：",
+      "type": "NAME",
+      "value": "线段",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 2,
+      "source_line": "记录 线段：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "记录 线段：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    宽度 = 1",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 3,
+      "source_line": "    宽度 = 1",
+      "type": "NAME",
+      "value": "宽度",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 3,
+      "source_line": "    宽度 = 1",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 10,
+      "line": 3,
+      "source_line": "    宽度 = 1",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    宽度 = 1",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 4,
+      "source_line": "    起点",
+      "type": "NAME",
+      "value": "起点",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "    起点",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:85f995e10f27d8fa",
+  "语料": "tests/error_cases/96_记录_默认值顺序.jsh"
+}

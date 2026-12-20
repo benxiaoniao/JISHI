@@ -975,8 +975,8 @@ fn collect_stmt_lines(v: &Json, out: &mut BTreeSet<i64>) {
 fn is_stmt_kind(kind: &str) -> bool {
     matches!(kind,
         "Assign" | "ExprStmt" | "If" | "For" | "Loop" | "While" | "Break"
-        | "Continue" | "FuncDef" | "ClassDef" | "Return" | "Raise" | "Try"
-        | "Import" | "Pass")
+        | "Continue" | "FuncDef" | "ClassDef" | "RecordDef" | "Return"
+        | "Raise" | "Try" | "Import" | "Pass")
 }
 
 /// 调试器「查看 表达式」：解析一小段表达式（**不是**一整段程序）。

@@ -212,6 +212,10 @@ def type_name(v) -> str:
         return f"类 {v.name}"
     if isinstance(v, JishiInstance):
         return f"{v.cls.name} 实例"
+    if isinstance(v, JishiRecord):
+        return v.cls.name
+    if isinstance(v, JishiRecordClass):
+        return "记录类型"
     if isinstance(v, JishiError):
         return "异常"
     # 标准库内部类型可以自带中文名（M33）：`表格._Table` 不然会漏成
@@ -1358,6 +1362,16 @@ def _dump_text(v, 深度: int, 缩进: int = 0) -> str:
             return "(…)"
         items = [内 + _dump_text(x, 深度 - 1, 缩进 + 2) for x in v]
         return "(\n" + ",\n".join(items) + "\n" + 空 + ")"
+    if isinstance(v, JishiRecord):
+        if not v.values:
+            return f"{v.cls.name}()"
+        if 深度 <= 0:
+            return f"{v.cls.name}(…)"
+        items = [
+            内 + f"{name}: " + _dump_text(x, 深度 - 1, 缩进 + 2)
+            for name, x in zip(v.cls.fields, v.values)
+        ]
+        return (f"{v.cls.name}(\n" + ",\n".join(items) + "\n" + 空 + ")")
     return jishi_repr(v)
 
 
@@ -1513,6 +1527,8 @@ def _b_isinstance(value, cls):
                 hint='判断内建类型写 `是实例(值, "字典")`（名字加引号），'
                      '或 `类型(值) == "字典"`；判断**类**直接写类名：`是实例(对象, 甲)`')
         return type_name(value) == cls
+    if isinstance(cls, JishiRecordClass):
+        return isinstance(value, JishiRecord) and value.cls is cls
     if not isinstance(cls, JishiClass):
         hint = "用法：是实例(对象, 类名)"
         # 常见误用：第二参数写成内建转换函数（整数/文本…），想判断内建类型。
@@ -2130,6 +2146,186 @@ class JishiInstance:
         return iter(result)
 
 
+# ---------------------------------------------------------------------------
+# 记录类型（M320）
+# ---------------------------------------------------------------------------
+
+class JishiRecordClass:
+    """记录类型（`记录 点：` 定义产生的对象，M320）。
+
+    固定字段、值语义。字段顺序即声明顺序；`defaults` 与 `fields[n_required:]`
+    对齐（默认值在定义处求值一次，和函数默认参数同一条规矩）。
+    """
+
+    __slots__ = ("name", "fields", "index", "n_required", "defaults")
+    _jishi_type_name = "记录类型"
+
+    def __init__(self, name: str, fields, n_required: int, defaults):
+        self.name = name
+        self.fields = tuple(fields)
+        self.index = {f: i for i, f in enumerate(self.fields)}
+        self.n_required = n_required
+        self.defaults = tuple(defaults)
+
+    def __repr__(self):
+        return f"<记录类型 {self.name}>"
+
+
+class JishiRecord:
+    """记录值（不可变）。`==` 按类 + 字段值比；`是` 按对象身份。
+
+    `values` 与 `cls.fields` 等长对齐。字段只读——要改就 `甲.改(字段 = 新值)`
+    得到一个新记录。
+    """
+
+    __slots__ = ("cls", "values")
+
+    def __init__(self, cls: JishiRecordClass, values):
+        self.cls = cls
+        self.values = tuple(values)
+
+    def __repr__(self):
+        parts = [f"{name}={jishi_repr(v)}"
+                 for name, v in zip(self.cls.fields, self.values)]
+        return f"{self.cls.name}({', '.join(parts)})"
+
+    __str__ = __repr__
+
+    def __eq__(self, other):
+        if not isinstance(other, JishiRecord) or self.cls is not other.cls:
+            return NotImplemented
+        return all(a == b for a, b in zip(self.values, other.values))
+
+    def __hash__(self):
+        return hash((self.cls.name, self.cls.fields,
+                     tuple(_record_field_hash(v) for v in self.values)))
+
+
+def _record_field_hash(v) -> int:
+    """记录做字典键时的字段哈希（与 `==` 一致；算不动的类型给常量 0）。
+
+    ⚠️ 数字统一折算成 `Decimal` 再哈希：基石的 `==` 里 `精确("0.3") == 0.3`
+    为真，若一边哈希原值、一边哈希 Decimal，相等的两个记录会落进不同桶。
+    列表/字典这些可变字段参与 `==` 但不参与哈希（常量 0），保证"相等必同哈希"。
+    """
+    if isinstance(v, JishiRecord):
+        return hash(v)
+    if v is None:
+        return hash(("空",))
+    if isinstance(v, bool):
+        return hash(("数", decimal.Decimal(int(v))))
+    if isinstance(v, int):
+        return hash(("数", decimal.Decimal(v)))
+    if isinstance(v, (float, JishiDecimal)):
+        try:
+            return hash(("数", _to_decimal(v)))
+        except JishiError:
+            # inf / nan：nan 不等于自己，给常量；inf 用自身的哈希
+            return hash(("特", v)) if isinstance(v, float) and v == v else 0
+    if isinstance(v, str):
+        return hash(("文", v))
+    if isinstance(v, JishiBytes):
+        return hash(("字节", bytes(v.value)))
+    if isinstance(v, bytes):
+        return hash(("字节", v))
+    return 0
+
+
+class _RecordUpdater:
+    """`甲.改(字段 = 新值)` 的绑定结果（M320）。"""
+
+    __slots__ = ("record", "line", "col", "filename")
+    _jishi_type_name = "方法"
+
+    def __init__(self, record, line, col, filename):
+        self.record = record
+        self.line = line
+        self.col = col
+        self.filename = filename
+
+    def __call__(self, *args, **kwargs):
+        try:
+            return record_update(self.record, list(args), kwargs,
+                                 line=self.line, col=self.col,
+                                 filename=self.filename)
+        except JishiError as e:
+            if e.filename == "<输入>" and self.filename:
+                e.filename = self.filename
+            if e.line is None and self.line is not None:
+                e.line, e.col = self.line, self.col
+            raise
+
+    def __repr__(self):
+        return "<方法 改>"
+
+
+def _记录字段列表(cls: JishiRecordClass) -> str:
+    return "、".join(cls.fields)
+
+
+def make_record(cls: JishiRecordClass, args: list, kwargs: dict, *,
+                line=None, col=None, filename="<输入>") -> JishiRecord:
+    """构造记录值（位置参数按声明顺序 + 命名参数，可混用）。"""
+    n = len(cls.fields)
+    if len(args) > n:
+        raise RunTypeError(
+            f"记录「{cls.name}」只有 {n} 个字段，但传了 {len(args)} 个位置参数",
+            line=line, col=col, filename=filename,
+            hint=f"记录「{cls.name}」的字段：{_记录字段列表(cls)}")
+    missing = object()
+    values: list = list(args) + [missing] * (n - len(args))
+    for k, v in kwargs.items():
+        i = cls.index.get(k)
+        if i is None:
+            raise RunTypeError(
+                f"记录「{cls.name}」没有字段「{k}」",
+                line=line, col=col, filename=filename,
+                hint=f"记录「{cls.name}」的字段：{_记录字段列表(cls)}")
+        if values[i] is not missing:
+            raise RunTypeError(
+                f"字段「{k}」传了两次（位置参数和命名参数）",
+                line=line, col=col, filename=filename,
+                hint="每个字段只传一次：按顺序传位置参数，或者写 字段名 = 值")
+        values[i] = v
+    miss = [cls.fields[i] for i in range(cls.n_required)
+            if values[i] is missing]
+    if miss:
+        raise RunTypeError(
+            f"记录「{cls.name}」缺少必填字段：{'、'.join(miss)}",
+            line=line, col=col, filename=filename,
+            hint="没有默认值的字段必须传值（按顺序传，或写 字段名 = 值）")
+    for i in range(cls.n_required, n):
+        if values[i] is missing:
+            values[i] = cls.defaults[i - cls.n_required]
+    return JishiRecord(cls, values)
+
+
+def record_update(rec: JishiRecord, args: list, kwargs: dict, *,
+                  line=None, col=None, filename="<输入>") -> JishiRecord:
+    """`甲.改(字段 = 新值)`：返回换了指定字段的新记录（原记录不动）。"""
+    if args:
+        raise RunTypeError(
+            "「改」不收位置参数，要改哪个字段就写 字段名 = 新值",
+            line=line, col=col, filename=filename,
+            hint="例如：甲.改(行 = 2)")
+    if not kwargs:
+        raise RunTypeError(
+            "「改」至少要写一个字段",
+            line=line, col=col, filename=filename,
+            hint="例如：甲.改(行 = 2)")
+    cls = rec.cls
+    values = list(rec.values)
+    for k, v in kwargs.items():
+        i = cls.index.get(k)
+        if i is None:
+            raise RunTypeError(
+                f"记录「{cls.name}」没有字段「{k}」",
+                line=line, col=col, filename=filename,
+                hint=f"记录「{cls.name}」的字段：{_记录字段列表(cls)}")
+        values[i] = v
+    return JishiRecord(cls, values)
+
+
 class _BoundUserMethod:
     """绑定到实例的方法：调用时把实例塞进第一个参数（「自身」）。"""
 
@@ -2271,6 +2467,21 @@ def get_attr(obj, attr, *, line=None, col=None, filename="<输入>"):
         hint = f"类「{obj.name}」的方法：{'、'.join(sorted(obj.methods))}"
         raise RunTypeError(f"「类 {obj.name}」没有方法「{attr}」",
                            line=line, col=col, filename=filename, hint=hint)
+    if isinstance(obj, JishiRecord):
+        idx = obj.cls.index.get(attr)
+        if idx is not None:
+            return obj.values[idx]
+        if attr == "改":
+            return _RecordUpdater(obj, line, col, filename)
+        raise RunTypeError(
+            f"记录「{obj.cls.name}」没有字段「{attr}」",
+            line=line, col=col, filename=filename,
+            hint=f"记录「{obj.cls.name}」的字段：{_记录字段列表(obj.cls)}")
+    if isinstance(obj, JishiRecordClass):
+        raise RunTypeError(
+            f"记录类型「{obj.name}」没有属性「{attr}」",
+            line=line, col=col, filename=filename,
+            hint=f"造一个记录：{obj.name}(…)，字段在记录值上读（甲.字段名）")
     table = method_table(obj)
     if table is not None and attr in table:
         impl = table[attr]
@@ -2309,6 +2520,11 @@ def set_attr(obj, attr, value, *, line=None, col=None,
         # 不影响已造出来的实例字段。
         obj.class_vars[attr] = value
         return
+    if isinstance(obj, JishiRecord):
+        raise RunTypeError(
+            f"记录「{obj.cls.name}」不可变，不能改字段「{attr}」",
+            line=line, col=col, filename=filename,
+            hint=f"要改字段用 甲.改({attr} = 新值) 生成一个新记录")
     raise RunTypeError(f"不能给「{obj}」的属性「{attr}」赋值",
                        line=line, col=col, filename=filename)
 
@@ -2496,6 +2712,10 @@ def call_value(fn, args, kwargs=None, *, line=None, col=None,
         # 实例化：新建 类(...) → 造实例，若定义了「初始化」则调用构造方法
         return make_instance(fn, args, kwargs or {}, line=line, col=col,
                              filename=filename)
+    if isinstance(fn, JishiRecordClass):
+        # 记录构造（M320）：位置参数按声明顺序 + 命名参数
+        return make_record(fn, args, kwargs or {}, line=line, col=col,
+                           filename=filename)
     if callable(fn):
         # ⚠️ **标准库函数的参数个数先在这里查**（R6.4）：标准库是真 Python 函数，
         # 光靠 Python 的 `TypeError` 翻不出「一共传了几个」（见 `check_stdlib_arity`）。

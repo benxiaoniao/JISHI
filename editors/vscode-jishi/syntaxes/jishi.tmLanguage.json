@@ -16,6 +16,9 @@
 			"include": "#numbers"
 		},
 		{
+			"include": "#recorddef"
+		},
+		{
 			"include": "#classdef"
 		},
 		{
@@ -113,6 +116,22 @@
 		"numbers": {
 			"name": "constant.numeric.jishi",
 			"match": "\\b(?:0[xX][0-9a-fA-F]+|\\d+\\.\\d+[eE][+-]?\\d+|\\d+\\.\\d+|\\d+)\\b"
+		},
+		"recorddef": {
+			"comment": "记录 名字: 定义行（M320 软关键字——只在语句开头「记录 名字:」时算声明，不碰普通变量名 记录）",
+			"name": "meta.record.jishi",
+			"begin": "^\\s*(?=记录\\s+[\\u4e00-\\u9fffA-Za-z_][\\u4e00-\\u9fffA-Za-z0-9_]*\\s*[：:])",
+			"end": "$",
+			"patterns": [
+				{
+					"name": "keyword.control.jishi",
+					"match": "记录"
+				},
+				{
+					"name": "entity.name.class.jishi",
+					"match": "(?<=记录\\s)[\\u4e00-\\u9fffA-Za-z0-9_]+(?=\\s*[：:])"
+				}
+			]
 		},
 		"classdef": {
 			"comment": "类 名字[ 继承 基类]: 定义行（begin 到行尾）",

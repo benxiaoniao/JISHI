@@ -547,6 +547,23 @@ fn collect_stmt(st: &J, scope: usize, c: &mut Collector, 块内: Option<usize>) 
             c.func_scopes.insert(nid(n), sub);
             collect_stmts(as_list(nf(n, "body")), sub, c, None);
         }
+        "RecordDef" => {
+            // M320：记录类型名绑定在当前作用域；默认值表达式在定义处作用域求值
+            let name = as_jstr(nf(n, "name")).to_string();
+            c.scopes[scope].bound.insert(name.clone());
+            if let Some(块号) = 块内 {
+                c.块[块号].0.insert(name);
+            }
+            for f in as_list(nf(n, "fields")) {
+                if let J::List(items) = f {
+                    if let Some(d) = items.get(1) {
+                        if !is_null(d) {
+                            collect_expr(d, scope, c);
+                        }
+                    }
+                }
+            }
+        }
         "ClassDef" => {
             let name = as_jstr(nf(n, "name")).to_string();
             c.scopes[scope].bound.insert(name.clone());
@@ -1087,6 +1104,7 @@ impl<'a> Emitter<'a> {
             }
             "FuncDef" => self.c_funcdef(n),
             "ClassDef" => self.c_classdef(n),
+            "RecordDef" => self.c_recorddef(n),
             "Return" => {
                 let v = nf(n, "value");
                 if !is_null(v) {
@@ -1415,6 +1433,35 @@ impl<'a> Emitter<'a> {
     fn c_funcdef(&mut self, n: &Node) {
         self.emit_function_object(n);
         let name = as_jstr(nf(n, "name")).to_string();
+        self.store_name(&name, Some(n));
+    }
+
+    /// M320：`记录 点：` —— 栈 [记录名, 字段名×n, 默认值×d] → BUILD_RECORD n, 必填数
+    fn c_recorddef(&mut self, n: &Node) {
+        let name = as_jstr(nf(n, "name")).to_string();
+        let ci = self.const_idx(Const::Str(name.clone()));
+        self.emit(op::LOAD_CONST, Some(n), ci, 0, 0);
+        let fields = as_list(nf(n, "fields"));
+        let mut n_required = 0i64;
+        let mut defaults: Vec<J> = Vec::new();
+        for f in fields {
+            let items = match f {
+                J::List(v) => v,
+                _ => continue,
+            };
+            let fname = items.first().map(as_jstr).unwrap_or("").to_string();
+            let ci = self.const_idx(Const::Str(fname));
+            self.emit(op::LOAD_CONST, Some(n), ci, 0, 0);
+            match items.get(1) {
+                None => n_required += 1,
+                Some(J::Null) => n_required += 1,
+                Some(d) => defaults.push(d.clone()),
+            }
+        }
+        for d in &defaults {
+            self.compile_expr(d);
+        }
+        self.emit(op::BUILD_RECORD, Some(n), fields.len() as i64, n_required, 0);
         self.store_name(&name, Some(n));
     }
 

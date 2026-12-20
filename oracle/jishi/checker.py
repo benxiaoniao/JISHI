@@ -277,6 +277,8 @@ def _所有绑定(program: A.Program) -> list[tuple[str, Any, str]]:
                 add(p, node, "形参")
         elif isinstance(node, A.ClassDef):
             add(node.name, node, "类名")
+        elif isinstance(node, A.RecordDef):
+            add(node.name, node, "记录名")
         elif isinstance(node, A.Import):
             add(node.alias or node.name, node, "导入名")
         elif isinstance(node, A.ExceptHandler):

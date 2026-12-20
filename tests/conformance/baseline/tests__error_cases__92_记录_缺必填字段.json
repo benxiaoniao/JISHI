@@ -1,0 +1,310 @@
+{
+  "ast": {
+    "body": [
+      {
+        "col": 1,
+        "fields": [
+          [
+            "横",
+            null
+          ],
+          [
+            "纵",
+            null
+          ]
+        ],
+        "line": 2,
+        "name": "点",
+        "类型": "RecordDef"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "col": 3,
+              "line": 5,
+              "value": 1,
+              "类型": "Num"
+            }
+          ],
+          "col": 2,
+          "func": {
+            "col": 1,
+            "id": "点",
+            "line": 5,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 5,
+          "类型": "Call"
+        },
+        "line": 5,
+        "类型": "ExprStmt"
+      }
+    ],
+    "col": 1,
+    "line": 1,
+    "类型": "Program"
+  },
+  "bytecode": {
+    "checksum": "d691a90b0f95c2e2932897682f982766988fe0a5dc7808f4b1f8fa7906b1a2a6",
+    "format": "jishi-bytecode",
+    "payload": {
+      "codes": [
+        {
+          "cellvars": [],
+          "firstlineno": 1,
+          "freevars": [],
+          "instrs": [
+            1,
+            0,
+            0,
+            0,
+            2,
+            1,
+            1,
+            1,
+            0,
+            0,
+            2,
+            1,
+            1,
+            2,
+            0,
+            0,
+            2,
+            1,
+            57,
+            2,
+            2,
+            0,
+            2,
+            1,
+            3,
+            0,
+            0,
+            0,
+            2,
+            1,
+            2,
+            0,
+            0,
+            0,
+            5,
+            1,
+            1,
+            3,
+            0,
+            0,
+            5,
+            3,
+            20,
+            1,
+            -1,
+            0,
+            5,
+            2,
+            38,
+            0,
+            0,
+            0,
+            5,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "<模块>",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        }
+      ],
+      "consts": [
+        {
+          "t": "str",
+          "v": "点"
+        },
+        {
+          "t": "str",
+          "v": "横"
+        },
+        {
+          "t": "str",
+          "v": "纵"
+        },
+        {
+          "t": "int",
+          "v": 1
+        }
+      ],
+      "filename": "tests/error_cases/92_记录_缺必填字段.jsh",
+      "kw_names": [],
+      "main": 0,
+      "names": [
+        "点"
+      ]
+    },
+    "version": 4
+  },
+  "diagnostics": null,
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NAME",
+      "value": "记录",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NAME",
+      "value": "点",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    横",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 3,
+      "source_line": "    横",
+      "type": "NAME",
+      "value": "横",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    横",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 4,
+      "source_line": "    纵",
+      "type": "NAME",
+      "value": "纵",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "    纵",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "点(1)",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "点(1)",
+      "type": "NAME",
+      "value": "点",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 5,
+      "source_line": "点(1)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 5,
+      "source_line": "点(1)",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 5,
+      "source_line": "点(1)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "点(1)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:cf93b218f9a36841",
+  "语料": "tests/error_cases/92_记录_缺必填字段.jsh"
+}

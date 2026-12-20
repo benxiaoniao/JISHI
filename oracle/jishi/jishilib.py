@@ -145,7 +145,7 @@ def _export_names(program) -> list:
     """
     out: list = []
     for node in program.body:
-        if isinstance(node, (A.FuncDef, A.ClassDef)):
+        if isinstance(node, (A.FuncDef, A.ClassDef, A.RecordDef)):
             name = node.name
         elif isinstance(node, A.Assign) and isinstance(node.target, A.Name):
             name = node.target.id
@@ -223,7 +223,7 @@ def 标模块体为声明(语句们) -> None:
     for st in 语句们 or []:
         if isinstance(st, A.Assign):
             st.decl = True
-        if isinstance(st, (A.FuncDef, A.ClassDef)):
+        if isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
             continue                    # 里面的函数体是「函数里」，照常查
         for f in ("body", "orelse", "finalbody"):
             v = getattr(st, f, None)

@@ -117,7 +117,7 @@ pub(crate) fn export_names(program: &Node) -> Vec<(String, String)> {
             _ => continue,
         };
         let name = match n.kind {
-            "FuncDef" | "ClassDef" => as_jstr(field(n, "name")).to_string(),
+            "FuncDef" | "ClassDef" | "RecordDef" => as_jstr(field(n, "name")).to_string(),
             "Assign" => match field(n, "target") {
                 Some(J::Node(t)) if t.kind == "Name" => {
                     as_jstr(field(t, "id")).to_string()
@@ -251,7 +251,7 @@ pub fn 标模块体为声明(语句们: &mut [J]) {
             }
             continue;                       // 表达式里不会再藏语句
         }
-        if n.kind == "FuncDef" || n.kind == "ClassDef" {
+        if n.kind == "FuncDef" || n.kind == "ClassDef" || n.kind == "RecordDef" {
             continue;                       // 里面的函数体照常查
         }
         for k in ["body", "orelse", "finalbody"] {

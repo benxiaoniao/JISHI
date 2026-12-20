@@ -33,6 +33,7 @@ fn reject_bytes(v: &Val) -> Result<(), JishiError> {
             Ok(())
         }
         Val::Set(s) => { for x in s.borrow().to_items() { reject_bytes(&x)?; } Ok(()) }
+        Val::Record(r) => { for x in r.values.iter() { reject_bytes(x)?; } Ok(()) }
         _ => Ok(()),
     }
 }
@@ -171,6 +172,35 @@ fn encode(v: &Val, indent: Option<usize>, depth: usize, out: &mut String) {
                     }
                 }
                 out.push_str(&quote(&key_text(k)));
+                out.push_str(": ");
+                encode(val, indent, inner, out);
+            }
+            if let Some(n) = indent {
+                out.push('\n');
+                out.push_str(&" ".repeat(n * depth));
+            }
+            out.push('}');
+        }
+        // M320：记录 → JSON 对象（字段名按声明顺序）
+        Val::Record(r) => {
+            let inner = depth + 1;
+            out.push('{');
+            for (i, (name, val)) in r.class.fields.iter().zip(r.values.iter()).enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                match indent {
+                    Some(n) => {
+                        out.push('\n');
+                        out.push_str(&" ".repeat(n * inner));
+                    }
+                    None => {
+                        if i > 0 {
+                            out.push(' ');
+                        }
+                    }
+                }
+                out.push_str(&quote(name));
                 out.push_str(": ");
                 encode(val, indent, inner, out);
             }

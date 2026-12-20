@@ -78,7 +78,8 @@ PROMPT = "调试 > "
 #: 没有意义的（一个语句里可能有好几个表达式、而且不一定会被求值）。
 _STMT_TYPES = (
     A.Assign, A.ExprStmt, A.If, A.For, A.Loop, A.While, A.Break, A.Continue,
-    A.FuncDef, A.ClassDef, A.Return, A.Raise, A.Try, A.Import, A.Pass,
+    A.FuncDef, A.ClassDef, A.RecordDef, A.Return, A.Raise, A.Try, A.Import,
+    A.Pass,
 )
 
 #: 能返回「继续跑」的命令 → 返回值为恢复模式；其余命令返回 None（继续待命）

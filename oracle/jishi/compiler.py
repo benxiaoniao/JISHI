@@ -198,6 +198,15 @@ def _collect_stmt(st: A.Node, scope: _Scope,
         scope.children.append(sub)
         func_scopes[id(st)] = sub
         _collect_stmts(st.body, sub, func_scopes)
+    elif isinstance(st, A.RecordDef):
+        # M320：记录类型名绑定在当前作用域；默认值在定义处求值（和函数默认值
+        # 同一条规矩），所以里面的名字算当前作用域的使用。
+        scope.bound.add(st.name)
+        if 块内 is not None:
+            块内.add(st.name)
+        for _fname, d in st.fields:
+            if d is not None:
+                _collect_expr(d, scope, func_scopes)
     elif isinstance(st, A.ClassDef):
         scope.bound.add(st.name)
         if 块内 is not None:          # 同上：块里定义的类也是块级
@@ -636,6 +645,8 @@ class _Emitter:
             self._c_funcdef(st)
         elif isinstance(st, A.ClassDef):
             self._c_classdef(st)
+        elif isinstance(st, A.RecordDef):
+            self._c_recorddef(st)
         elif isinstance(st, A.Return):
             if st.value is not None:
                 self.compile_expr(st.value)
@@ -971,6 +982,20 @@ class _Emitter:
             self.emit(O.Op.LOAD_FAST, node, slot)
             self.emit(O.Op.SET_ATTR, node, self.name_idx(node.target.id))
 
+        self.store_name(st.name, st)
+
+    # 记录类型（M320）：栈 [记录名, 字段名×n, 默认值×d] → BUILD_RECORD n, 必填数
+    def _c_recorddef(self, st: A.RecordDef):
+        self.emit(O.Op.LOAD_CONST, st, self.const_idx(st.name))
+        for fname, _d in st.fields:
+            self.emit(O.Op.LOAD_CONST, st, self.const_idx(fname))
+        n_required = 0
+        for _fname, d in st.fields:
+            if d is None:
+                n_required += 1
+            else:
+                self.compile_expr(d)
+        self.emit(O.Op.BUILD_RECORD, st, len(st.fields), n_required)
         self.store_name(st.name, st)
 
     def _c_check_annotations(self, st: A.FuncDef):
@@ -1389,7 +1414,7 @@ class _Emitter:
                     出.append(目标.id)
                 elif isinstance(目标, A.TargetList):
                     出.extend(n.id for n in getattr(目标, "names", []) or [])
-            elif isinstance(st, (A.FuncDef, A.ClassDef)):
+            elif isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
                 名 = getattr(st, "name", None)
                 if 名:
                     出.append(名)

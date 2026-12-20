@@ -381,7 +381,7 @@ def _检查块作用域(program, filename: str, lines) -> None:
                     出.append(目标.id)
                 elif isinstance(目标, A.TargetList):
                     出.extend(n.id for n in getattr(目标, "names", []) or [])
-            elif isinstance(st, (A.FuncDef, A.ClassDef)):
+            elif isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
                 名 = getattr(st, "name", None)
                 if 名:
                     出.append(名)
@@ -473,6 +473,12 @@ def _检查块作用域(program, filename: str, lines) -> None:
             已退出.update(块[1])
 
     def 走语句(st) -> None:
+        if isinstance(st, A.RecordDef):
+            # M320：记录声明只有默认值表达式要在外层求值，字段名不是使用
+            for _f, d in st.fields:
+                if d is not None:
+                    查表达式(d)
+            return
         if isinstance(st, (A.FuncDef, A.ClassDef)):
             for d in (getattr(st, "defaults", None) or []):   # 默认值在外层求值
                 查表达式(d)
@@ -665,6 +671,8 @@ class Interpreter:
             env.set(stmt.name, fn)
         elif isinstance(stmt, A.ClassDef):
             self._do_classdef(stmt, env)
+        elif isinstance(stmt, A.RecordDef):
+            self._do_recorddef(stmt, env)
         elif isinstance(stmt, A.Return):
             value = self.eval_expr(stmt.value, env) if stmt.value else None
             raise _ReturnSignal(value)
@@ -944,6 +952,19 @@ class Interpreter:
         # JishiClass 构造时自动合并基类方法（继承），子类同名覆盖
         cls = R.JishiClass(stmt.name, methods, base=base,
                            class_vars=class_vars)
+        env.set(stmt.name, cls)
+
+    def _do_recorddef(self, stmt: A.RecordDef, env: Environment) -> None:
+        # M320：默认值在定义处求值一次（与函数默认值同一条规矩）
+        defaults = []
+        n_required = 0
+        for _fname, d in stmt.fields:
+            if d is None:
+                n_required += 1
+            else:
+                defaults.append(self.eval_expr(d, env))
+        cls = R.JishiRecordClass(stmt.name, [f for f, _ in stmt.fields],
+                                 n_required, defaults)
         env.set(stmt.name, cls)
 
     # 尝试 / 捕获 / 最终：借 Python 原生 try/except/finally 的传播语义。

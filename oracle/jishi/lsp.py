@@ -131,6 +131,10 @@ def _collect_symbols(program: A.Program) -> list[dict]:
             for child in node.body:
                 walk(child, node.name)
             return
+        if isinstance(node, A.RecordDef):
+            out.append({"name": node.name, "kind": SYM_CLASS,
+                        "node": node, "container": container, "detail": "记录"})
+            return
         if isinstance(node, A.Assign):
             for n in _flatten(node.target):
                 if isinstance(n, A.Name):
@@ -1348,7 +1352,7 @@ class LspServer:
             if sym["name"] != word or sym.get("container") is not None:
                 continue
             node = sym["node"]
-            if isinstance(node, (A.FuncDef, A.ClassDef)):
+            if isinstance(node, (A.FuncDef, A.ClassDef, A.RecordDef)):
                 line_text = lines[node.line - 1] if 0 < node.line <= len(lines) else ""
                 加(node.line, _def_name_col(line_text, word, node.col - 1))
         # ② 所有引用（含解包目标里的名字）

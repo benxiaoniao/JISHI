@@ -494,6 +494,16 @@ fn collect_symbols(prog: &Node) -> Vec<Sym> {
             }
             return;
         }
+        if node.kind == "RecordDef" {
+            let name = sf(node, "name").unwrap_or_default();
+            out.push(Sym {
+                name, kind: SYM_CLASS,
+                container: container.map(|s| s.to_string()),
+                detail: "记录".to_string(),
+                line, col, params: Vec::new(), named_def: true,
+            });
+            return;
+        }
         match node.kind {
             "Assign" => {
                 if let Some(t) = node.fields.iter().find(|(k, _)| *k == "target") {

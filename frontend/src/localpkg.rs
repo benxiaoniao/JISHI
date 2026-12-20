@@ -669,6 +669,24 @@ fn 扫名字(n: &Node, 定义: &mut std::collections::HashSet<String>,
             }
             return;
         }
+        "RecordDef" => {
+            if let Some(J::Str(s)) = n.get("name") {
+                定义.insert(s.clone());
+            }
+            // M320：默认值是定义时求值的引用
+            if let Some(J::List(fs)) = n.get("fields") {
+                for f in fs {
+                    if let J::List(items) = f {
+                        if let Some(d) = items.get(1) {
+                            if let J::Node(x) = d {
+                                扫名字(x, 定义, 引用);
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
         "ClassDef" => {
             if let Some(J::Str(s)) = n.get("name") {
                 定义.insert(s.clone());

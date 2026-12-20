@@ -168,6 +168,21 @@ const CLASS_HINT: &str = "类体里只放两样东西：
 类 空类：
     :";
 
+/// M320：`记录` 的写法提示（软关键字，不是 KEYWORD）
+const RECORD_HINT: &str = "写法是：
+记录 点：
+    横 = 0
+    纵 = 0
+
+没有默认值的字段不写等号，而且必须排在带默认值的字段前面：
+记录 线段：
+    起点
+    终点
+    宽度 = 1
+
+用法：令 甲 = 点(1, 2)，然后 甲.横 读字段；
+记录不可变，要改字段用 甲.改(横 = 3) 得到一个新记录。";
+
 const ENUM_HINT: &str = "写法是：
 枚举 颜色：
     红 = 1
@@ -765,7 +780,7 @@ impl Parser {
                     stmts.push(stmt.boxed());
                     // 块语句自带结构，以 DEDENT 结束，不需要（也没有）行尾 NEWLINE
                     if matches!(kind, "If" | "For" | "Loop" | "While" | "FuncDef"
-                                | "ClassDef" | "Try" | "Pass") {
+                                | "ClassDef" | "RecordDef" | "Try" | "Pass") {
                         continue;
                     }
                     // M319：语句里的多语句匿名函数以 DEDENT 收尾 —— 那个 NEWLINE
@@ -868,6 +883,11 @@ impl Parser {
             }
             // 容错解析（M7.5）：英文关键字/内建 → 中文建议
             self.check_en_word(&t, "stmt")?;
+            // M320：`记录` 是**软关键字** —— 只在语句开头、后面紧跟一个名字时
+            // 才是记录类型声明；`令 记录 = []` / `记录.追加(…)` 照常当普通变量名。
+            if tok_is_str(&t, "记录") && self.peek(1).kind == "NAME" {
+                return Ok(Stmt::One(self.parse_recorddef()?));
+            }
             if self.looks_like_assign() {
                 return Ok(Stmt::One(self.parse_assign(false)?));
             }
@@ -1603,6 +1623,96 @@ impl Parser {
            .f("name", s(&cls_name))
            .f("base", match base { Some(x) => s(&x), None => J::Null })
            .f("body", J::List(body)))
+    }
+
+    /// `记录 点：` 换行缩进写固定字段（M320）。
+    /// 每行一个字段：`字段名`（必填）或 `字段名 = 默认值`，带默认值的排后面。
+    fn parse_recorddef(&mut self) -> R<Node> {
+        let start = self.advance();          // 消费「记录」
+        let name_tok = self.expect_name("记录名")?;
+        let rec_name = match &name_tok.value {
+            Value::Str(x) => x.clone(), _ => String::new(),
+        };
+        self.expect_colon("记录")?;
+        if !self.at("NEWLINE") {
+            return Err(self.err_tok(
+                E_BLOCK, "「记录」后面必须换行，然后缩进写字段",
+                Some(RECORD_HINT.to_string()), &start, None));
+        }
+        self.advance();                      // NEWLINE
+        if !self.at("INDENT") {
+            return Err(self.err_tok(
+                E_BLOCK, "「记录」需要一个代码块：换行缩进，每行写一个字段",
+                Some(RECORD_HINT.to_string()), &start, None));
+        }
+        self.advance();                      // INDENT
+        let mut fields: Vec<J> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut seen_default = false;
+        while !self.at("DEDENT") && !self.at("EOF") {
+            if self.at("NEWLINE") {
+                self.advance();
+                continue;
+            }
+            if self.at_op(":") {
+                return Err(self.err_here(
+                    E_BLOCK, "「记录」里至少要写一个字段",
+                    Some(RECORD_HINT.to_string())));
+            }
+            let ftok = self.expect_name("字段名")?;
+            let fname = match &ftok.value {
+                Value::Str(x) => x.clone(), _ => String::new(),
+            };
+            if seen.iter().any(|x| x == &fname) {
+                return Err(self.err_tok(
+                    E_UNEXPECTED,
+                    format!("记录「{}」里字段「{}」写重了", rec_name, fname),
+                    Some("同一个记录里每个字段只能写一次".to_string()),
+                    &ftok, None));
+            }
+            seen.push(fname.clone());
+            let mut default = J::Null;
+            if self.at_op("=") {
+                self.advance();
+                if self.at("NEWLINE") || self.at("DEDENT") || self.at("EOF") {
+                    return Err(self.err_tok(
+                        E_UNEXPECTED,
+                        format!("字段「{}」的默认值不能空着", fname),
+                        Some(format!("写成「{} = 表达式」，例如 {} = 0", fname, fname)),
+                        &ftok, None));
+                }
+                default = self.parse_expr(0, true)?;
+                seen_default = true;
+            } else if seen_default {
+                return Err(self.err_tok(
+                    E_UNEXPECTED,
+                    format!("字段「{}」没有默认值，但前面已经有带默认值的字段了", fname),
+                    Some("把没有默认值的字段挪到前面（和函数参数一样）".to_string()),
+                    &ftok, None));
+            }
+            fields.push(J::List(vec![s(&fname), default]));
+            if self.at("NEWLINE") {
+                self.advance();
+            } else if !self.at("DEDENT") && !self.at("EOF") {
+                let bad = self.cur().clone();
+                return Err(self.err_tok(
+                    E_UNEXPECTED,
+                    format!("字段「{}」后面多了「{}」", fname, tok_text(&bad)),
+                    Some("一行只写一个字段：字段名，或 字段名 = 默认值".to_string()),
+                    &bad, None));
+            }
+        }
+        if self.at("DEDENT") {
+            self.advance();
+        }
+        if fields.is_empty() {
+            return Err(self.err_tok(
+                E_BLOCK, "「记录」里至少要写一个字段",
+                Some(RECORD_HINT.to_string()), &start, None));
+        }
+        Ok(Node::new("RecordDef", start.line as i64, start.col as i64)
+           .f("name", s(&rec_name))
+           .f("fields", J::List(fields)))
     }
 
     fn parse_return(&mut self) -> R<Node> {

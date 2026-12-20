@@ -47,6 +47,7 @@ use crate::{
     set_attr, set_item, stdlib_module, truthy, type_label,
     unary_neg, unbound_hint, unbound_msg, unbound_shadow_hint, unpack_values,
     BoundMethod, BuiltinHost, Class, ExcValue, Instance, SliceVal, TraceFrame, Val,
+    RecordClass, RecordVal,
     JishiError, T_NAME, T_NOT_CALLABLE,
 };
 use std::cell::RefCell;
@@ -585,6 +586,7 @@ impl Walker {
             "Loop" => self.exec_loop(n),
             "FuncDef" => self.exec_funcdef(n).map(|_| Flow::Normal),
             "ClassDef" => self.exec_classdef(n).map(|_| Flow::Normal),
+            "RecordDef" => self.exec_recorddef(n).map(|_| Flow::Normal),
             "Return" => {
                 // `value` 是 JSON `null` 时表示裸 `返回`（前端就是这么编的）
                 let v = match n.get("value") {
@@ -852,6 +854,37 @@ impl Walker {
             simple_init: None,
         };
         self.assign_name(name, Val::Class(Box::new(cls)));
+        Ok(())
+    }
+
+    /// `记录 点：`（M320）：在**当前作用域**求值默认值，造记录类型并绑名。
+    fn exec_recorddef(&mut self, n: &Json) -> Result<(), JishiError> {
+        let name = field(n, "name")?.as_str().unwrap_or("").to_string();
+        let raw = n.get("fields").and_then(|v| v.as_array())
+            .ok_or_else(|| self.bad("RecordDef 没有 fields", n))?;
+        let mut fields: Vec<Rc<str>> = Vec::with_capacity(raw.len());
+        let mut defaults: Vec<Val> = Vec::new();
+        let mut n_required = 0usize;
+        for f in raw {
+            let pair = f.as_array()
+                .ok_or_else(|| self.bad("RecordDef 的字段不是 [名字, 默认值]", n))?;
+            if pair.len() != 2 {
+                return Err(self.bad("RecordDef 的字段不是 [名字, 默认值]", n));
+            }
+            let fname = pair[0].as_str().unwrap_or("");
+            fields.push(Rc::from(fname));
+            match &pair[1] {
+                Json::Null => n_required += 1,
+                d => defaults.push(self.eval(d)?),
+            }
+        }
+        let rc = Rc::new(RecordClass {
+            name: Rc::from(name.as_str()),
+            fields: fields.into(),
+            n_required,
+            defaults,
+        });
+        self.assign_name(name, Val::RecordClass(rc));
         Ok(())
     }
 
@@ -1440,6 +1473,12 @@ impl Walker {
             // 调用一个**类** = 造实例（`新建 甲(…)`）—— 与字节码 VM 的
             // `make_instance` 同语义：先建空对象，再调它的 `初始化`（首参是自身）。
             Val::Class(c) => self.make_instance(*c, args),
+            // M320：调用记录类型 = 构造记录值（位置参数 + 命名参数）
+            Val::RecordClass(rc) => {
+                let (line, col) = self.at(n);
+                crate::make_record(&rc, &args, &knames, &kwvals,
+                                   line.unwrap_or(0), col.unwrap_or(0))
+            }
             // 内建：走**共用**的那一张表（`new_builtins`）—— 「内建调用接上」这一步的
             // 全部意义就在这里：`长度` / `范围` / `最大` / `打印` … 都只有一份实现，
             // 字节码 VM 与树遍历执行器**不能**各写一套。
@@ -1456,6 +1495,22 @@ impl Walker {
             // 与字节码 VM 逐字同一套语义，不另写一份。
             Val::BoundMethod(bm) => {
                 let BoundMethod::Builtin { name, receiver, line, col } = (*bm).clone();
+                // M320：记录的「改」收命名参数 ⇒ 直接走共用的 record_update
+                if name == "改" {
+                    if let Val::Record(r) = receiver.as_ref() {
+                        let out = crate::record_update(r, &args, &knames, &kwvals, 0, 0);
+                        return match out {
+                            Ok(v) => Ok(v),
+                            Err(mut e) => {
+                                if e.line.is_none() && line > 0 {
+                                    e.line = Some(line);
+                                    e.col = Some(col);
+                                }
+                                Err(e)
+                            }
+                        };
+                    }
+                }
                 match call_builtin_method(self, name, *receiver, &args) {
                     Ok(v) => Ok(v),
                     Err(mut e) => {
@@ -1823,6 +1878,7 @@ impl BuiltinHost for Walker {
         match callee {
             Val::WalkFn(f) => self.call_walk_fn(f, args, &[], &[], None),
             Val::Class(c) => self.make_instance(*c, args),
+            Val::RecordClass(rc) => crate::make_record(&rc, &args, &[], &[], 0, 0),
             Val::BoundMethod(bm) => {
                 let BoundMethod::Builtin { name, receiver, line, col } = (*bm).clone();
                 match call_builtin_method(self, name, *receiver, &args) {

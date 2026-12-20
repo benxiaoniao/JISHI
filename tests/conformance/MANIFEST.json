@@ -56,7 +56,8 @@
     "BIN_GG",
     "BIN_GC",
     "SETITEM_FF",
-    "SETITEM_GG"
+    "SETITEM_GG",
+    "BUILD_RECORD"
   ],
   "格式版本": 4,
   "生成环境": {
@@ -66,7 +67,7 @@
   "类别计数": {
     "examples": 45,
     "frontend": 1,
-    "lang": 152,
+    "lang": 158,
     "stdlib": 7
   },
   "语料": [
@@ -869,6 +870,13 @@
       "路径": "tests/cases/62_多语句匿名.jsh"
     },
     {
+      "id": "tests__cases__63_记录类型",
+      "产物哈希": "sha256:579ebec7130cea95",
+      "内容哈希": "sha256:cde2fea94132b9e7",
+      "类别": "lang",
+      "路径": "tests/cases/63_记录类型.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -1499,6 +1507,41 @@
       "路径": "tests/error_cases/91_匿名函数缩进不齐.jsh"
     },
     {
+      "id": "tests__error_cases__92_记录_缺必填字段",
+      "产物哈希": "sha256:acaeeefb92cdd88c",
+      "内容哈希": "sha256:cf93b218f9a36841",
+      "类别": "lang",
+      "路径": "tests/error_cases/92_记录_缺必填字段.jsh"
+    },
+    {
+      "id": "tests__error_cases__93_记录_字段不可改",
+      "产物哈希": "sha256:0ef1f7daf23982bc",
+      "内容哈希": "sha256:ab8864a5b8ac3afc",
+      "类别": "lang",
+      "路径": "tests/error_cases/93_记录_字段不可改.jsh"
+    },
+    {
+      "id": "tests__error_cases__94_记录_位置参数太多",
+      "产物哈希": "sha256:d9afb2e232b2ddaf",
+      "内容哈希": "sha256:59dfe648ffa8b1dc",
+      "类别": "lang",
+      "路径": "tests/error_cases/94_记录_位置参数太多.jsh"
+    },
+    {
+      "id": "tests__error_cases__95_记录_字段写重",
+      "产物哈希": "sha256:e605cb952d38587b",
+      "内容哈希": "sha256:9550baaccce06c56",
+      "类别": "lang",
+      "路径": "tests/error_cases/95_记录_字段写重.jsh"
+    },
+    {
+      "id": "tests__error_cases__96_记录_默认值顺序",
+      "产物哈希": "sha256:9c61f4d1dee045d6",
+      "内容哈希": "sha256:85f995e10f27d8fa",
+      "类别": "lang",
+      "路径": "tests/error_cases/96_记录_默认值顺序.jsh"
+    },
+    {
       "id": "tests__frontend_cases__01_超范围整数",
       "产物哈希": "sha256:e5160fa113e1e00c",
       "内容哈希": "sha256:1561165ea3eb6425",
@@ -1506,5 +1549,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 205
+  "语料数": 211
 }

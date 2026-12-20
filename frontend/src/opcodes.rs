@@ -80,9 +80,11 @@ pub const BIN_GC: i64 = 54;
 // M295：`LOAD_x a + LOAD_x b + <压一条值> + SET_ITEM` 合一
 pub const SETITEM_FF: i64 = 55;
 pub const SETITEM_GG: i64 = 56;
+/// **M320（记录类型）**：栈 [记录名, 字段名×a, 默认值×(a-b)] → 记录类型。
+pub const BUILD_RECORD: i64 = 57;
 
 /// 指令号 → 名字（按号排序，与 `opcodes.OP_NAMES` 同序同内容）。
-pub const OP_NAMES: [&str; 57] = [
+pub const OP_NAMES: [&str; 58] = [
     "HALT",
     "LOAD_CONST",
     "LOAD_GLOBAL",
@@ -146,6 +148,7 @@ pub const OP_NAMES: [&str; 57] = [
     "BIN_GC",
     "SETITEM_FF",
     "SETITEM_GG",
+    "BUILD_RECORD",
 ];
 
 // ---------------------------------------------------------------------------

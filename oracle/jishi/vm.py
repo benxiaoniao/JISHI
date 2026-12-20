@@ -697,6 +697,25 @@ class VM:
                             cls_base = stack.pop()
                         stack.append(R.JishiClass(name, methods, base=cls_base))
 
+                    # === 记录类型（M320）===
+                    elif op == Op.BUILD_RECORD:
+                        n_fields = ins.a
+                        n_required = ins.b
+                        dcount = n_fields - n_required
+                        if dcount:
+                            defaults = stack[-dcount:]
+                            del stack[-dcount:]
+                        else:
+                            defaults = []
+                        if n_fields:
+                            fnames = stack[-n_fields:]
+                            del stack[-n_fields:]
+                        else:
+                            fnames = []
+                        rname = stack.pop()
+                        stack.append(R.JishiRecordClass(
+                            rname, fnames, n_required, defaults))
+
                     # === 解包（M7）===
                     elif op == Op.UNPACK:
                         n = ins.a

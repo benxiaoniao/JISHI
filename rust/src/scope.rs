@@ -173,6 +173,12 @@ pub(crate) fn defined_names(prog: &Node) -> HashSet<String> {
                 names.insert(s);
             }
         }
+        "RecordDef" => {
+            if let Some(s) = n.fields.iter()
+                .find(|(k, _)| *k == "name").and_then(|(_, v)| str_at(v)) {
+                names.insert(s);
+            }
+        }
         "ExceptHandler" => {
             if let Some(s) = n.fields.iter()
                 .find(|(k, _)| *k == "name").and_then(|(_, v)| str_at(v))
