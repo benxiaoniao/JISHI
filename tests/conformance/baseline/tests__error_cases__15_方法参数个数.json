@@ -59,7 +59,7 @@
     "类型": "Program"
   },
   "bytecode": {
-    "checksum": "05fb5b4c5ad27f9d28ccf55ab867f66760973565f8481a43706052929b7b3062",
+    "checksum": "912bb24e3b02b98a407e7b47c0e65b17afa0684eecb205c2f15cc520f2d0dba3",
     "format": "jishi-bytecode",
     "payload": {
       "codes": [
@@ -86,22 +86,10 @@
             0,
             1,
             1,
-            2,
+            59,
             0,
-            0,
-            0,
-            2,
             1,
-            25,
-            1,
-            0,
-            0,
             2,
-            2,
-            20,
-            0,
-            -1,
-            0,
             2,
             5,
             38,

@@ -1620,6 +1620,9 @@ def compile_program(program: A.Program, filename: str = "<输入>",
         # M295：设值超指令要看**融合后**的指令（值那一条常是 BIN_GC）
         for _code in cmod.codes:
             _融合设值(_code)
+        # M322：无参方法调用 `LOAD_x + GET_ATTR + CALL 0` 合一
+        for _code in cmod.codes:
+            _融合方法调用(_code)
     return cmod
 
 
@@ -1771,6 +1774,70 @@ def _融合设值(code: O.Code) -> None:
                         a.a, b.a, 0, s4.line, s4.col, stmt_line=a.stmt_line))
                     i += 4
                     continue
+        映[i] = len(新)
+        新.append(old[i])
+        i += 1
+    if len(新) == len(old):
+        return
+
+    def _映(x: int) -> int:
+        if x < 0:
+            return x
+        if x >= len(old):
+            return len(新)
+        return 映[x]
+
+    for ins in 新:
+        for f in _跳转字段.get(ins.op, ()):
+            setattr(ins, f, _映(getattr(ins, f)))
+    code.instrs = 新
+
+
+def _融合方法调用(code: O.Code) -> None:
+    """**M322**：`LOAD_x a + GET_ATTR b + CALL 0` ⇒ 一条 `CALLM_FF/GG`。
+
+    只认「**无参、无关键字**」的方法调用（`CALL a=0 b=-1`）；有实参的不融合。
+    语义与原来三条**完全等价**（结果压一个值）：
+
+    - 取属性出错 → 位置仍是原来 `GET_ATTR` 的（行, 列）—— 所以 `c` 存
+      原 `GET_ATTR` 的列，`line/col` 取 `CALL` 的（调用点）；
+    - 调用出错 / 新帧调用点 → 仍是原来 `CALL` 的（行, 列）；
+    - 接收者「一定已绑定」才融合（与 `_融合超指令` 同口径，未绑定报错不挪位）；
+    - 窗口里任何一条都不能是**跳转目标**（M295 踩过的坑，同样由绝对下标引起）；
+    - 三条必须同一行（否则报错行号会变粗）；`stmt_line` 继承第一条（调试器断点）。
+    """
+    old = code.instrs
+    if len(old) < 3:
+        return
+    目标集 = set()
+    for ins0 in old:
+        for f in _跳转字段.get(ins0.op, ()):
+            x = getattr(ins0, f)
+            if x is not None and x >= 0:
+                目标集.add(x)
+    新: list[O.Instr] = []
+    映: list[int] = [0] * len(old)
+    i = 0
+    while i < len(old):
+        if i + 2 < len(old):
+            a, b, c = old[i], old[i + 1], old[i + 2]
+            if ((a.op == O.Op.LOAD_FAST or a.op == O.Op.LOAD_GLOBAL)
+                    and b.op == O.Op.GET_ATTR
+                    and c.op == O.Op.CALL and c.a == 0 and c.b == -1
+                    and a.line == b.line == c.line
+                    and not (i in 目标集 or i + 1 in 目标集 or i + 2 in 目标集)
+                    and _查已绑定(code, old, i, a.op, a.a)):
+                映[i] = 映[i + 1] = 映[i + 2] = len(新)
+                新.append(O.Instr(
+                    O.Op.CALLM_FF if a.op == O.Op.LOAD_FAST else O.Op.CALLM_GG,
+                    a.a, b.a,
+                    # c 存原 GET_ATTR 的列（取属性报错定位用）
+                    b.col,
+                    # line/col 取 CALL 的（调用点：缺参 / 不能调用都指这里）
+                    c.line, c.col,
+                    stmt_line=a.stmt_line))
+                i += 3
+                continue
         映[i] = len(新)
         新.append(old[i])
         i += 1

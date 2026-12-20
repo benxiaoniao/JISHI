@@ -161,6 +161,11 @@ pub(crate) struct Dict {
     dead: Vec<bool>,
     /// 墓碑个数（`len()` 要减掉它）。
     holes: usize,
+    /// **M322**：整数键（整数 / 布尔 / 整数浮点归一）单独一张表 —— 表项
+    /// `(JInt, usize)` 24 字节（`DictKey` 那张是 32 字节）；`dict_int_key` 与
+    /// `dict_key` 的整数判定逐条一致，所以同一个键只会进其中一张表。
+    int_index: fasthash::快表<jint::JInt, usize>,
+    /// 其它可哈希键（空 / 文本 / 字节 / 图像 / 记录）。
     index: fasthash::快表<DictKey, usize>,
 }
 
@@ -205,6 +210,7 @@ pub(crate) type JDict = Rc<RefCell<Dict>>;
 impl Dict {
     pub(crate) fn new() -> Dict {
         Dict { items: Vec::new(), dead: Vec::new(), holes: 0,
+               int_index: fasthash::快表::default(),
                index: fasthash::快表::default() }
     }
     /// 第 `i` 项是不是墓碑。
@@ -233,6 +239,7 @@ impl Dict {
         self.items.clear();
         self.dead.clear();
         self.holes = 0;
+        self.int_index.clear();
         self.index.clear();
     }
     /// 追加一对（**不查重**，调用方保证是新的）。
@@ -774,11 +781,13 @@ pub(crate) fn dict_new(pairs: Vec<(Val, Val)>) -> Val {
         items: Vec::with_capacity(n),
         dead: Vec::new(),
         holes: 0,
+        // M322：整数键与其它键分两张表，容量都按 n 上限估；超出会自然扩容
+        int_index: fasthash::快表::with_capacity_and_hasher(n, Default::default()),
         index: fasthash::快表::with_capacity_and_hasher(n, Default::default()),
     };
     for (k, v) in pairs {
-        match dict_key(&k) {
-            Some(kk) => match d.index.entry(kk) {
+        if let Some(nk) = dict_int_key(&k) {
+            match d.int_index.entry(nk) {
                 // 重复键：**保留首次出现的位置、用最后一次的值**（Python 口径）
                 std::collections::hash_map::Entry::Occupied(e) => {
                     d.items[*e.get()].1 = v;
@@ -787,15 +796,24 @@ pub(crate) fn dict_new(pairs: Vec<(Val, Val)>) -> Val {
                     e.insert(d.items.len());
                     d.items.push((k, v));
                 }
-            },
-            None => {
-                // 不可哈希的键：线性找（这种字典很小，且极少）
-                let 旧 = d.items.iter().enumerate().find(|(_, (ek, _))| *ek == k)
-                    .map(|(i, _)| i);
-                match 旧 {
-                    Some(i) => d.items[i].1 = v,
-                    None => d.items.push((k, v)),
+            }
+        } else if let Some(kk) = dict_key(&k) {
+            match d.index.entry(kk) {
+                std::collections::hash_map::Entry::Occupied(e) => {
+                    d.items[*e.get()].1 = v;
                 }
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(d.items.len());
+                    d.items.push((k, v));
+                }
+            }
+        } else {
+            // 不可哈希的键：线性找（这种字典很小，且极少）
+            let 旧 = d.items.iter().enumerate().find(|(_, (ek, _))| *ek == k)
+                .map(|(i, _)| i);
+            match 旧 {
+                Some(i) => d.items[i].1 = v,
+                None => d.items.push((k, v)),
             }
         }
     }
@@ -807,7 +825,36 @@ pub(crate) fn dict_new(pairs: Vec<(Val, Val)>) -> Val {
 /// 于是回退到线性扫描（正确但慢，且这种键极罕见）。
 const INT_KEY_LIMIT: i128 = 1 << 53;
 
-/// 把字典键规范化成可哈希的 `DictKey`。
+/// **M322**：字典的**整数键**（单独走 `Dict::int_index`，表项 24 字节）。
+///
+/// 判定与 `dict_key` 里的 `Val::Bool` / `Val::Int` / `Val::Float` 三支**逐条一致**
+/// （`真 == 1`、`1.0 == 1` 都归到同一个整数键；超过 2^53 的整数与小数走线性扫描）。
+/// 返回 `None` 时再看 `dict_key`（文本 / 字节 / 图像 / 记录 / 空）。
+#[inline]
+fn dict_int_key(v: &Val) -> Option<jint::JInt> {
+    match v {
+        Val::Bool(b) => Some(jint::JInt::new(if *b { 1 } else { 0 })),
+        Val::Int(i) => {
+            let n = i.get();
+            if n.abs() < INT_KEY_LIMIT {
+                Some(jint::JInt::new(n))
+            } else {
+                None
+            }
+        }
+        Val::Float(f) => {
+            let f = if *f == 0.0 { 0.0 } else { *f };
+            if f.is_finite() && f.fract() == 0.0 && f.abs() < INT_KEY_LIMIT as f64 {
+                Some(jint::JInt::new(f as i128))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// 把字典键规范化成可哈希的 `DictKey`（非整数键；整数键走 `dict_int_key`）。
 ///
 /// 返回 `None` 表示「不可哈希」（精确小数 / 容器 / 实例 / 超大数值 / NaN 等），
 /// 这些键回退到**线性扫描**。覆盖的整数 / 浮点整数 / 文本 / 布尔 / 空
@@ -887,7 +934,22 @@ fn set_key(v: &Val) -> Option<DictKey> {
 /// 字典赋值：键已存在就**就地替换**（位置不变），否则追加。
 /// 与 Python 的 dict 语义一致：插入顺序保持，重复赋值不改变位置。
 pub(crate) fn dict_set(d: &mut Dict, k: Val, v: Val) {
-    if let Some(key) = dict_key(&k) {
+    if let Some(nk) = dict_int_key(&k) {
+        // M322：整数键走单独一张表（表项 24 字节）
+        match d.int_index.entry(nk) {
+            std::collections::hash_map::Entry::Occupied(e) => {
+                d.items[*e.get()].1 = v;
+            }
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let pos = d.items.len();
+                d.items.push((k, v));
+                if !d.dead.is_empty() {
+                    d.dead.push(false);
+                }
+                e.insert(pos);
+            }
+        }
+    } else if let Some(key) = dict_key(&k) {
         // 🔴 M165：走 `entry` 而不是 `get` + `insert` —— 后者**每次写要算两遍哈希**
         // （一次查「有没有」、一次插）。字典写入是热路径（基准「字典写入密集」），
         // 省下的那一遍是纯赚：命中时一遍都不用插，追加时也不用再查一遍。
@@ -921,6 +983,9 @@ pub(crate) fn dict_set(d: &mut Dict, k: Val, v: Val) {
 
 /// 字典取值：可哈希键走 O(1)，其余线性扫描。没找到返回 None。
 pub(crate) fn dict_get(d: &Dict, k: &Val) -> Option<Val> {
+    if let Some(nk) = dict_int_key(k) {
+        return d.int_index.get(&nk).map(|&pos| d.items[pos].1.clone());
+    }
     if let Some(key) = dict_key(k) {
         return d.index.get(&key).map(|&pos| d.items[pos].1.clone());
     }
@@ -934,11 +999,15 @@ pub(crate) fn dict_get(d: &Dict, k: &Val) -> Option<Val> {
 /// 与 `Set::compact` 同一套路。摊还：空洞过半才压一次 ⇒ n 次删除大约压一次。
 fn dict_compact(d: &mut Dict) {
     let mut items: Vec<(Val, Val)> = Vec::with_capacity(d.len());
+    let mut int_index: fasthash::快表<jint::JInt, usize> = fasthash::快表::with_capacity_and_hasher(
+        d.int_index.len(), Default::default());
     let mut index: fasthash::快表<DictKey, usize> = fasthash::快表::with_capacity_and_hasher(
         d.index.len(), Default::default());
     for (i, kv) in std::mem::take(&mut d.items).into_iter().enumerate() {
         if !matches!(d.dead.get(i), Some(true)) {
-            if let Some(k) = dict_key(&kv.0) {
+            if let Some(nk) = dict_int_key(&kv.0) {
+                int_index.insert(nk, items.len());
+            } else if let Some(k) = dict_key(&kv.0) {
                 index.insert(k, items.len());
             }
             items.push(kv);
@@ -948,6 +1017,7 @@ fn dict_compact(d: &mut Dict) {
     // 压完一个墓碑都没有 ⇒ `dead` 回到「未分配」，下次删除时才重新长出来
     d.dead.clear();
     d.holes = 0;
+    d.int_index = int_index;
     d.index = index;
 }
 
@@ -960,6 +1030,9 @@ pub(crate) fn dict_items(d: &Dict) -> Vec<(Val, Val)> {
 }
 
 fn dict_contains(d: &Dict, k: &Val) -> bool {
+    if let Some(nk) = dict_int_key(k) {
+        return d.int_index.contains_key(&nk);
+    }
     if let Some(key) = dict_key(k) {
         return d.index.contains_key(&key);
     }
@@ -968,16 +1041,18 @@ fn dict_contains(d: &Dict, k: &Val) -> bool {
 
 /// 删一个键，返回被删的值；没有返回 None。
 fn dict_remove(d: &mut Dict, k: &Val) -> Option<Val> {
-    let key = dict_key(k);
-    let pos = match key {
-        Some(kk) => {
-            let pos = *d.index.get(&kk)?;
-            d.index.remove(&kk);
-            pos
-        }
-        None => d.items.iter().enumerate()
+    let pos = if let Some(nk) = dict_int_key(k) {
+        let pos = *d.int_index.get(&nk)?;
+        d.int_index.remove(&nk);
+        pos
+    } else if let Some(kk) = dict_key(k) {
+        let pos = *d.index.get(&kk)?;
+        d.index.remove(&kk);
+        pos
+    } else {
+        d.items.iter().enumerate()
             .find(|(i, (ek, _))| !d.is_dead(*i) && ek == k)
-            .map(|(i, _)| i)?,
+            .map(|(i, _)| i)?
     };
     // 🔴 M216：**打墓碑，不搬移**。原来这里是
     //   `items.remove(pos)`（O(n) 搬移）+ 再遍历整个 `index` 修正下标（又一遍 O(n)），
@@ -2014,6 +2089,9 @@ pub(crate) mod op {
     pub const SETITEM_GG: i64 = 56;
     /// M320：栈 [记录名, 字段名×a, 默认值×(a-b)] → 记录类型
     pub const BUILD_RECORD: i64 = 57;
+    /// M322：`LOAD_x a + GET_ATTR b + CALL 0` 合一（`c` = 取属性列）
+    pub const CALLM_FF: i64 = 58;
+    pub const CALLM_GG: i64 = 59;
     pub const HALT: i64 = 0;
     pub const ROT_THREE: i64 = 12;
     pub const UNARY_OP: i64 = 14;
@@ -2727,6 +2805,10 @@ pub struct VM {
     /// （`Instance::版本`，任何 `set_attr` 都会 +1），而且类的 `class_vars` 是空的
     /// （一旦有类变量，「类变量优先于方法」这条规则就可能改变结果）。
     attr_cache: Vec<Option<属性缓存项>>,
+    /// **M322**：共享的「空单元表」—— `pop_frame` 回收帧时把 `free` 指回它
+    /// （原来是 `Rc::new(Vec::new())`，**每次调用一次堆分配**）。空表不可变、
+    /// 只当「没有 freevars」的占位用。
+    空单元: Rc<Vec<JCell>>,
     last_value: Val,
     output: String,
     /// 错误流缓冲（目前只有 `测试.汇总` 往里写；见 `write_stderr`）。
@@ -2795,6 +2877,7 @@ impl VM {
             frames: Vec::new(),
             arg_buf: Vec::new(),
             attr_cache: (0..属性缓存槽数).map(|_| None).collect(),
+            空单元: Rc::new(Vec::new()),
             last_value: Val::None_,
             output: String::new(),
             output_err: String::new(),
@@ -4053,6 +4136,271 @@ impl VM {
                     self.stack[len - 2] = a;
                     self.stack[len - 1] = b;
                 }
+                // **M322**：`LOAD_x a + GET_ATTR b + CALL 0` 合一的超指令（无参方法调用）。
+                // 语义与那三条完全等价：取属性报错用原 GET_ATTR 的列（`ins.c`），
+                // 调用点 / 调用报错用 CALL 的列（`ins.line` / `ins.col`）。
+                // 实例方法直接从类方法表拿 `Rc<Func>` 压帧，**不造中间 `Val::UserMethod`**。
+                op::CALLM_FF | op::CALLM_GG => {
+                    let call_line = ins.line;
+                    let call_col = ins.col;
+                    let attr_col = ins.c;
+                    let obj = if ins.op == op::CALLM_FF {
+                        let slot = ins.a as usize;
+                        let f = &self.frames[fi];
+                        if !f.locals_set.get(slot).copied().unwrap_or(false) {
+                            let code = &self.module.codes[self.frames[fi].code_idx];
+                            let name = code.local_names.get(slot).cloned()
+                                .unwrap_or_else(|| format!("?局部{slot}"));
+                            return Err(err_with_hint(
+                                T_NAME, unbound_msg(&name), unbound_hint(&name)));
+                        }
+                        f.locals[slot].clone()
+                    } else {
+                        let gi = nbase + ins.a as usize;
+                        let gn = self.module.names.get(gi).cloned().unwrap_or_default();
+                        match self.globals.get(gi).cloned().flatten() {
+                            Some(v) => v,
+                            None => return Err(err("名称错误",
+                                format!("找不到名字「{gn}」"))),
+                        }
+                    };
+                    let 名下标 = nbase + ins.b as usize;
+                    let mut 直调: Option<(Rc<Func>, JInst)> = None;
+                    let mut 属性值: Option<Val> = None;
+                    // M322：复用属性访问的内联缓存（同一指令点重复调用同一实例的
+                    // 同一个方法）。命中时只克隆 `Rc<Func>`，**不查两张哈希表、
+                    // 也不造中间 `Val::UserMethod`**。
+                    let 缓存槽 = (code_idx.wrapping_mul(0x9E37_79B1)
+                                  ^ (ip as usize)) & (属性缓存槽数 - 1);
+                    {
+                        let name = &self.module.names[名下标];
+                        match obj {
+                            Val::Instance(inst_rc) => {
+                                let 实例 = Rc::as_ptr(&inst_rc) as usize;
+                                let mut 命中函数: Option<Rc<Func>> = None;
+                                let mut 命中其它: Option<Val> = None;
+                                if let Some(项) = &self.attr_cache[缓存槽] {
+                                    if 项.实例 == 实例 {
+                                        let b = inst_rc.borrow();
+                                        if b.class.id == 项.类 && b.版本 == 项.版本
+                                            && b.class.class_vars.borrow().is_empty()
+                                        {
+                                            match &项.值 {
+                                                Val::UserMethod { func, .. } =>
+                                                    命中函数 = Some(Rc::clone(func)),
+                                                v => 命中其它 = Some(v.clone()),
+                                            }
+                                        }
+                                    }
+                                }
+                                if let Some(func) = 命中函数 {
+                                    直调 = Some((func, inst_rc));
+                                } else if let Some(v) = 命中其它 {
+                                    属性值 = Some(v);
+                                } else {
+                                    // 缓存未命中：字段 → 类变量 → 类方法（与 GET_ATTR 同序）
+                                    let mut 找到 = false;
+                                    let mut 快方法: Option<Rc<Func>> = None;
+                                    let mut 缓存项: Option<属性缓存项> = None;
+                                    {
+                                        let b = inst_rc.borrow();
+                                        if let Some(v) = b.fields.get(name.as_str()) {
+                                            属性值 = Some(v.clone());
+                                            找到 = true;
+                                            if b.class.class_vars.borrow().is_empty() {
+                                                缓存项 = Some(属性缓存项 {
+                                                    实例, 类: b.class.id, 版本: b.版本,
+                                                    值: v.clone(),
+                                                });
+                                            }
+                                        } else {
+                                            let vars = b.class.class_vars.borrow();
+                                            let 类变量空 = vars.is_empty();
+                                            if !类变量空 {
+                                                if let Some(v) = vars.get(name.as_str()) {
+                                                    属性值 = Some(v.clone());
+                                                    找到 = true;
+                                                }
+                                            }
+                                            if !找到 {
+                                                if let Some(Val::Func(fu)) =
+                                                    b.class.methods.get(name.as_str())
+                                                {
+                                                    快方法 = Some(Rc::clone(fu));
+                                                    找到 = true;
+                                                    if 类变量空 {
+                                                        缓存项 = Some(属性缓存项 {
+                                                            实例, 类: b.class.id,
+                                                            版本: b.版本,
+                                                            值: Val::UserMethod {
+                                                                func: Rc::clone(fu),
+                                                                instance: Rc::clone(&inst_rc),
+                                                            },
+                                                        });
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if let Some(项) = 缓存项 {
+                                        self.attr_cache[缓存槽] = Some(项);
+                                    }
+                                    if let Some(fu) = 快方法 {
+                                        直调 = Some((fu, inst_rc));
+                                    } else if !找到 {
+                                        match instance_attr_after_fields(&inst_rc, name) {
+                                            Ok(v) => 属性值 = Some(v),
+                                            Err(mut e) => {
+                                                if e.line.is_none() {
+                                                    e.line = Some(call_line);
+                                                    e.col = Some(attr_col);
+                                                }
+                                                return Err(e);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            other => match get_attr(other, name, call_line, attr_col) {
+                                Ok(v) => 属性值 = Some(v),
+                                Err(mut e) => {
+                                    if e.line.is_none() {
+                                        e.line = Some(call_line);
+                                        e.col = Some(attr_col);
+                                    }
+                                    return Err(e);
+                                }
+                            },
+                        }
+                    }
+                    if let Some((func, inst)) = 直调 {
+                        // 不造 `Val::UserMethod`：实参就是「实例自身」一个值。
+                        // M322：简单方法走 `push_method_frame_fast`（跳过通用绑定）。
+                        let fn_base = self.stack.len();
+                        self.push_method_frame_fast(
+                            fi, ip, &func, inst, fn_base, (call_line, call_col))?;
+                        fi = self.frames.len() - 1;
+                        code_idx = self.frames[fi].code_idx;
+                        ip = self.frames[fi].ip;
+                        base = self.frames[fi].base;
+                        instrs = 取指令(&self.module.codes[code_idx]);
+                        cbase = self.module.codes[code_idx].consts_base;
+                        nbase = self.module.codes[code_idx].names_base;
+                        kbase = self.module.codes[code_idx].kw_base;
+                        gbase = self.module.codes[code_idx].codes_base;
+                        continue;
+                    }
+                    let callee = 属性值.unwrap_or(Val::None_);
+                    let fn_base = self.stack.len();
+                    match callee {
+                        Val::Func(f) => {
+                            let r = self.push_func_frame(
+                                Some((fi, ip)), &f, &[], &[], &[],
+                                fn_base, (call_line, call_col), true);
+                            r?;
+                            fi = self.frames.len() - 1;
+                            code_idx = self.frames[fi].code_idx;
+                            ip = self.frames[fi].ip;
+                            base = self.frames[fi].base;
+                            instrs = 取指令(&self.module.codes[code_idx]);
+                            cbase = self.module.codes[code_idx].consts_base;
+                            nbase = self.module.codes[code_idx].names_base;
+                            kbase = self.module.codes[code_idx].kw_base;
+                            gbase = self.module.codes[code_idx].codes_base;
+                            continue;
+                        }
+                        Val::Builtin(bd) => {
+                            let out = (bd.f)(&[], self);
+                            self.stack.push(out?);
+                        }
+                        Val::Class(c) => {
+                            let inst = self.make_instance(*c, &[])?;
+                            self.stack.push(Val::Instance(inst));
+                        }
+                        Val::RecordClass(rc) => {
+                            let out = make_record(&rc, &[], &[], &[],
+                                                  call_line, call_col);
+                            self.stack.push(out?);
+                        }
+                        Val::UserMethod { func, instance } => {
+                            let 一参 = [Val::Instance(instance)];
+                            let r = self.push_func_frame(
+                                Some((fi, ip)), &func, &一参, &[], &[],
+                                fn_base, (call_line, call_col), false);
+                            r?;
+                            fi = self.frames.len() - 1;
+                            code_idx = self.frames[fi].code_idx;
+                            ip = self.frames[fi].ip;
+                            base = self.frames[fi].base;
+                            instrs = 取指令(&self.module.codes[code_idx]);
+                            cbase = self.module.codes[code_idx].consts_base;
+                            nbase = self.module.codes[code_idx].names_base;
+                            kbase = self.module.codes[code_idx].kw_base;
+                            gbase = self.module.codes[code_idx].codes_base;
+                            continue;
+                        }
+                        Val::BoundMethod(bm) => {
+                            let bm_pos = match bm.as_ref() {
+                                BoundMethod::Builtin { line, col, .. } => Some((*line, *col)),
+                            };
+                            if let BoundMethod::Builtin { name, receiver, .. } = bm.as_ref() {
+                                if name == "改" {
+                                    if let Val::Record(r) = receiver.as_ref() {
+                                        match record_update(r, &[], &[], &[],
+                                                            call_line, call_col) {
+                                            Ok(v) => self.stack.push(v),
+                                            Err(mut e) => {
+                                                if let Some((l, c)) = bm_pos {
+                                                    if e.line.is_none() && l > 0 {
+                                                        e.line = Some(l);
+                                                        e.col = Some(c);
+                                                    }
+                                                }
+                                                return Err(e);
+                                            }
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
+                            let bound_out = self.call_bound((*bm).clone(), &[]);
+                            match bound_out {
+                                Ok(out) => self.stack.push(out),
+                                Err(mut e) => {
+                                    if let Some((l, c)) = bm_pos {
+                                        if e.line.is_none() && l > 0 {
+                                            e.line = Some(l);
+                                            e.col = Some(c);
+                                        }
+                                    }
+                                    return Err(e);
+                                }
+                            }
+                        }
+                        Val::ExcType(t) => {
+                            self.stack.push(Val::Exc(Rc::new(ExcValue {
+                                type_name: t.to_string(),
+                                message: String::new(),
+                                code: error_code(&t).map(|s| s.to_string()),
+                                line: None,
+                                col: None,
+                                cause: None,
+                                filename: self.module.filename.clone(),
+                                hint: None,
+                                trace: Vec::new(),
+                                fix: None,
+                            })));
+                        }
+                        Val::Module(name, _) => return Err(err_with_hint(
+                            T_FUNC,
+                            format!("模块「{name}」不能直接调用，要用「{name}.函数名(...)」"),
+                            "模块名后面要接 `.函数名`；如果这个模块名原本是个内建函数（比如 `文本`），用别名导入：导入 文本 为 文本库".to_string())),
+                        other => return Err(err_with_hint(
+                            T_NOT_CALLABLE,
+                            format!("「{}」不能调用", display(&other)),
+                            "只有函数或带括号的对象才能调用".to_string())),
+                    }
+                }
                 op::CALL => {
                     let nargs = ins.a as usize;
                     let kwi = ins.b;
@@ -4937,13 +5285,75 @@ impl VM {
     /// * `locals` / `locals_set` —— 留值会危险（`locals_set` 残留 true 就等于
     ///   「读到了上一帧的残留值」），而且残留的 `Val` 可能吊着大对象；
     /// * `cells` —— 单元是 `Rc`，留着会让**早该释放的闭包**一直活着。
+    /// **M322**：无参方法调用的快速压帧（实例方法，**不造 `Val::UserMethod`**）。
+    ///
+    /// 只认「一个普通形参（自身）+ 无闭包 + 无默认值 + 无 *参数/**选项」的简单
+    /// 方法 —— 直接写 `locals[0]`，跳过通用 `bind_args` 那一串判断与临时缓冲；
+    /// 形状不满足就原样退回 `push_func_frame`（语义一字不差）。
+    #[inline]
+    fn push_method_frame_fast(&mut self, caller_fi: usize, caller_ip: usize,
+                              func: &Func, inst: JInst, fn_base: usize,
+                              call_site: (i64, i64)) -> Result<(), JishiError> {
+        let sub_idx = func.code_idx;
+        let 简单参数 = {
+            let code = &self.module.codes[sub_idx];
+            if func.defaults.is_none()
+                && func.cells.is_empty()
+                && code.params.len() == 1
+                && code.param_kind.first().copied() == Some(0)
+                && code.param_local.first().copied().unwrap_or(-1) >= 0
+                && code.param_cell.first().copied().unwrap_or(-1) < 0
+                && code.cellvars.is_empty()
+                && code.freevars.is_empty()
+            {
+                Some((code.param_local[0] as usize, code.nlocals as usize))
+            } else {
+                None
+            }
+        };
+        let Some((slot, nlocals)) = 简单参数 else {
+            let 一参 = [Val::Instance(inst)];
+            return self.push_func_frame(Some((caller_fi, caller_ip)), func,
+                                        &一参, &[], &[], fn_base, call_site, false);
+        };
+        if self.frames.len() >= MAX_FRAMES {
+            return Err(err(
+                "运行期错误",
+                "递归层数太深了，是不是函数忘了写结束条件？",
+            ));
+        }
+        let mut nf = self.pool.pop().unwrap_or_else(Frame::blank);
+        nf.code_idx = sub_idx;
+        nf.ip = 0;
+        nf.base = fn_base;
+        nf.block_seq = 0;
+        nf.pending_return = None;
+        nf.call_line = if call_site.0 > 0 { Some(call_site.0) } else { None };
+        nf.call_col = if call_site.0 > 0 { Some(call_site.1) } else { None };
+        nf.in_trace = false;
+        // cells 在回收时已清空；free 为空（func.cells 为空 ⇒ 占位空表）不动
+        nf.own = 0;
+        nf.locals.clear();
+        nf.locals.resize(nlocals, Val::None_);
+        nf.locals_set.clear();
+        nf.locals_set.resize(nlocals, false);
+        if slot < nlocals {
+            nf.locals[slot] = Val::Instance(inst);
+            nf.locals_set[slot] = true;
+        }
+        self.frames[caller_fi].ip = caller_ip;
+        self.frames.push(nf);
+        Ok(())
+    }
+
     fn pop_frame(&mut self) {
         if let Some(mut f) = self.frames.pop() {
             f.locals.clear();
             f.locals_set.clear();
             f.cells.clear();
             // M333：free 段与 Func 共享 —— 回收时必须松开（否则闭包被帧池吊住）
-            f.free = Rc::new(Vec::new());
+            // M322：指回共享空表，不再每次 `Rc::new` 堆分配
+            f.free = Rc::clone(&self.空单元);
             f.own = 0;
             f.loops.clear();
             f.handlers.clear();

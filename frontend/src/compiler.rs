@@ -2294,6 +2294,10 @@ fn compile_expanded(expanded: &Node, filename: &str) -> Module {
         for code in em.m.codes.iter_mut() {
             融合设值(code);
         }
+        // M322：无参方法调用 `LOAD_x + GET_ATTR + CALL 0` 合一（与 Python 侧同口径）
+        for code in em.m.codes.iter_mut() {
+            融合方法调用(code);
+        }
     }
     em.m
 }
@@ -2408,6 +2412,77 @@ fn 融合设值(code: &mut Code) {
                     i += 4;
                     continue;
                 }
+            }
+        }
+        映[i] = 新.len();
+        新.push(old[i].clone());
+        i += 1;
+    }
+    if 新.len() == old.len() {
+        code.instrs = old;
+        return;
+    }
+    let 尾 = 新.len();
+    let oldlen = old.len();
+    let f = |x: i64| -> i64 {
+        if x < 0 { return x; }
+        if x as usize >= oldlen { return 尾 as i64; }
+        映[x as usize] as i64
+    };
+    for ins in 新.iter_mut() {
+        for &idx in 跳转字段(ins.op) {
+            if idx == 0 { ins.a = f(ins.a); } else { ins.b = f(ins.b); }
+        }
+    }
+    code.instrs = 新;
+}
+
+/// **M322**：`LOAD_x a + GET_ATTR b + CALL 0` ⇒ 一条 `CALLM_FF/GG`。
+///
+/// 与 `compiler.py::_融合方法调用` **同口径**（两个前端产出的字节码要逐字节相同）：
+/// 只融合无参无关键字的方法调用；接收者一定已绑定；窗口内无跳转目标；同一行。
+/// `c` 存原 `GET_ATTR` 的列（取属性报错定位），`line/col` 取 `CALL` 的（调用点）。
+fn 融合方法调用(code: &mut Code) {
+    let old = std::mem::take(&mut code.instrs);
+    if old.len() < 3 {
+        code.instrs = old;
+        return;
+    }
+    let mut 目标集: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    for ins0 in &old {
+        for &idx in 跳转字段(ins0.op) {
+            let x = if idx == 0 { ins0.a } else { ins0.b };
+            if x >= 0 { 目标集.insert(x); }
+        }
+    }
+    let mut 新: Vec<Instr> = Vec::with_capacity(old.len());
+    let mut 映: Vec<usize> = vec![0; old.len()];
+    let mut i = 0usize;
+    while i < old.len() {
+        if i + 2 < old.len() {
+            let (a, b, c) = (&old[i], &old[i + 1], &old[i + 2]);
+            if (a.op == op::LOAD_FAST || a.op == op::LOAD_GLOBAL)
+                && b.op == op::GET_ATTR
+                && c.op == op::CALL && c.a == 0 && c.b == -1
+                && a.line == b.line && b.line == c.line
+                && !(目标集.contains(&(i as i64))
+                     || 目标集.contains(&((i + 1) as i64))
+                     || 目标集.contains(&((i + 2) as i64)))
+                && 查已绑定(code, &old, i, a.op, a.a)
+            {
+                映[i] = 新.len();
+                映[i + 1] = 新.len();
+                映[i + 2] = 新.len();
+                新.push(Instr {
+                    op: if a.op == op::LOAD_FAST { op::CALLM_FF } else { op::CALLM_GG },
+                    a: a.a,
+                    b: b.a,
+                    c: b.col,          // 原 GET_ATTR 的列（取属性报错定位）
+                    line: c.line, col: c.col,   // 调用点（CALL 那一条）
+                    stmt_line: a.stmt_line,
+                });
+                i += 3;
+                continue;
             }
         }
         映[i] = 新.len();

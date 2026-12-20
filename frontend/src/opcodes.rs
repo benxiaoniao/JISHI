@@ -82,9 +82,14 @@ pub const SETITEM_FF: i64 = 55;
 pub const SETITEM_GG: i64 = 56;
 /// **M320（记录类型）**：栈 [记录名, 字段名×a, 默认值×(a-b)] → 记录类型。
 pub const BUILD_RECORD: i64 = 57;
+/// **M322（无参方法调用融合）**：`LOAD_FAST a + GET_ATTR b + CALL 0` 合一。
+/// `a`=接收者局部槽，`b`=方法名下标，`c`=原 GET_ATTR 的列（报错定位用）。
+pub const CALLM_FF: i64 = 58;
+/// **M322**：同上，但接收者是全局名（`a`=全局名下标）。
+pub const CALLM_GG: i64 = 59;
 
 /// 指令号 → 名字（按号排序，与 `opcodes.OP_NAMES` 同序同内容）。
-pub const OP_NAMES: [&str; 58] = [
+pub const OP_NAMES: [&str; 60] = [
     "HALT",
     "LOAD_CONST",
     "LOAD_GLOBAL",
@@ -149,6 +154,8 @@ pub const OP_NAMES: [&str; 58] = [
     "SETITEM_FF",
     "SETITEM_GG",
     "BUILD_RECORD",
+    "CALLM_FF",
+    "CALLM_GG",
 ];
 
 // ---------------------------------------------------------------------------

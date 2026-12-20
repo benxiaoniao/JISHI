@@ -630,6 +630,36 @@ class VM:
                             frame.ip = ip
                             break
                         # 内建 / 标准库 / Python 生态：结果已压栈
+                    elif op == Op.CALLM_FF or op == Op.CALLM_GG:
+                        # **M322**：`LOAD_x a + GET_ATTR b + CALL 0` 合一的超指令
+                        # （无参方法调用）。语义与逐条执行完全等价：
+                        #   取属性报错用原 GET_ATTR 的列（ins.c），
+                        #   调用点 / 调用报错用 CALL 的列（ins.col）。
+                        if op == Op.CALLM_FF:
+                            obj = frame_locals[ins.a]
+                            if obj is _UNSET:
+                                frame.ip = ip
+                                raise self._unbound(
+                                    local_names[ins.a]
+                                    if ins.a < len(local_names) else f"${ins.a}",
+                                    ins.line, ins.col,
+                                    hint=code.local_hints.get(ins.a))
+                        else:
+                            n1 = names[nbase + ins.a]
+                            try:
+                                obj = globs[n1]
+                            except KeyError:
+                                frame.ip = ip
+                                raise R.lookup_name(n1, globs, line=ins.line,
+                                                    col=ins.col, filename=filename)
+                        m = R.get_attr(obj, names[nbase + ins.b],
+                                       line=ins.line, col=ins.c,
+                                       filename=filename)
+                        stack.append(m)
+                        ret = self._do_call(frame, len(stack) - 1, 0, (), 0, ins)
+                        if ret is None:      # 压了新帧：回外层重新同步
+                            frame.ip = ip
+                            break
                     elif op == Op.RETURN:
                         value = stack.pop()
                         nxt = self._return_via_finally(frame, value)

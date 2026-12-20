@@ -152,6 +152,13 @@ class Op:
     #: **M320（记录类型）**：栈 [记录名, 字段名×a, 默认值×(a-b)] → 记录类型。
     #: `a` = 字段总数，`b` = 必填字段数（带默认值的字段连续排在后面）。
     BUILD_RECORD = 57
+    #: **M322（无参方法调用融合）**：`LOAD_FAST a + GET_ATTR b + CALL 0` 合成一条。
+    #:
+    #: `a` = 接收者局部槽，`b` = 方法名下标，`c` = 原 `GET_ATTR` 的列（报错定位用；
+    #: 调用点列仍在 `line/col` 上）。语义与那三条**完全等价**（结果压一个值）。
+    CALLM_FF = 58
+    #: **M322**：同上，但接收者是全局名（`a` = 全局名下标）。
+    CALLM_GG = 59
 
 
 #: 指令号 → 名字（按号排序，C 头生成依赖此顺序）
@@ -182,6 +189,8 @@ OP_ARITY = {
     Op.BIN_GC: 3,      # M247：a=全局名 b=常量下标 c=二元运算      # M247：a=局部槽 b=常量下标 c=二元运算
     Op.SETITEM_FF: 2,  # M295：a=容器槽 b=键槽（值在栈顶）
     Op.SETITEM_GG: 2,  # M295：a=容器名 b=键名
+    Op.CALLM_FF: 2,    # M322：a=接收者槽 b=方法名（c 存取属性列，仅报错定位）
+    Op.CALLM_GG: 2,    # M322：a=接收者名 b=方法名
     Op.POP_TOP: 0,
     Op.DUP_TOP: 0,
     Op.ROT_TWO: 0,
@@ -498,6 +507,12 @@ def _operand_text(cmod: CompiledModule, op: int, value: int,
         if which == 0:
             return f"args={value}"
         return "无关键字" if value < 0 else f"kw={cmod.kw_names[value]}"
+    if op in (Op.CALLM_FF, Op.CALLM_GG):
+        if which == 0:
+            if op == Op.CALLM_FF:
+                return f"local[{value}]"
+            return f"name[{value}]={_name(cmod, value)!r}"
+        return f"name[{value}]={_name(cmod, value)!r}"
     if op == Op.MAKE_FUNCTION:
         if which == 0:
             return f"code#{value}"

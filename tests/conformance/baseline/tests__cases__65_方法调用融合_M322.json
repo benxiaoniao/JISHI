@@ -1,0 +1,8216 @@
+{
+  "ast": {
+    "body": [
+      {
+        "col": 1,
+        "decl": true,
+        "line": 2,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "基数",
+          "line": 2,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 8,
+          "line": 2,
+          "value": 100,
+          "类型": "Num"
+        },
+        "类型": "Assign"
+      },
+      {
+        "base": null,
+        "body": [
+          {
+            "annotations": [
+              null,
+              null
+            ],
+            "body": [
+              {
+                "col": 9,
+                "decl": false,
+                "line": 5,
+                "op": "=",
+                "target": {
+                  "attr": "值",
+                  "attr_col": 12,
+                  "attr_line": 5,
+                  "col": 11,
+                  "line": 5,
+                  "obj": {
+                    "col": 9,
+                    "id": "自己",
+                    "line": 5,
+                    "类型": "Name"
+                  },
+                  "类型": "Attr"
+                },
+                "value": {
+                  "col": 16,
+                  "id": "值",
+                  "line": 5,
+                  "类型": "Name"
+                },
+                "类型": "Assign"
+              }
+            ],
+            "col": 5,
+            "defaults": [
+              null,
+              null
+            ],
+            "line": 4,
+            "name": "初始化",
+            "param_kind": [
+              0,
+              0
+            ],
+            "params": [
+              "自己",
+              "值"
+            ],
+            "returns": null,
+            "类型": "FuncDef"
+          },
+          {
+            "annotations": [
+              null
+            ],
+            "body": [
+              {
+                "col": 9,
+                "line": 7,
+                "value": {
+                  "attr": "值",
+                  "attr_col": 15,
+                  "attr_line": 7,
+                  "col": 14,
+                  "line": 7,
+                  "obj": {
+                    "col": 12,
+                    "id": "自己",
+                    "line": 7,
+                    "类型": "Name"
+                  },
+                  "类型": "Attr"
+                },
+                "类型": "Return"
+              }
+            ],
+            "col": 5,
+            "defaults": [
+              null
+            ],
+            "line": 6,
+            "name": "取",
+            "param_kind": [
+              0
+            ],
+            "params": [
+              "自己"
+            ],
+            "returns": null,
+            "类型": "FuncDef"
+          },
+          {
+            "annotations": [
+              null
+            ],
+            "body": [
+              {
+                "col": 9,
+                "line": 9,
+                "value": {
+                  "col": 17,
+                  "left": {
+                    "attr": "值",
+                    "attr_col": 15,
+                    "attr_line": 9,
+                    "col": 14,
+                    "line": 9,
+                    "obj": {
+                      "col": 12,
+                      "id": "自己",
+                      "line": 9,
+                      "类型": "Name"
+                    },
+                    "类型": "Attr"
+                  },
+                  "line": 9,
+                  "op": "+",
+                  "right": {
+                    "col": 19,
+                    "id": "基数",
+                    "line": 9,
+                    "类型": "Name"
+                  },
+                  "类型": "BinOp"
+                },
+                "类型": "Return"
+              }
+            ],
+            "col": 5,
+            "defaults": [
+              null
+            ],
+            "line": 8,
+            "name": "带闭包",
+            "param_kind": [
+              0
+            ],
+            "params": [
+              "自己"
+            ],
+            "returns": null,
+            "类型": "FuncDef"
+          },
+          {
+            "annotations": [
+              null,
+              null
+            ],
+            "body": [
+              {
+                "col": 9,
+                "line": 11,
+                "value": {
+                  "col": 17,
+                  "left": {
+                    "attr": "值",
+                    "attr_col": 15,
+                    "attr_line": 11,
+                    "col": 14,
+                    "line": 11,
+                    "obj": {
+                      "col": 12,
+                      "id": "自己",
+                      "line": 11,
+                      "类型": "Name"
+                    },
+                    "类型": "Attr"
+                  },
+                  "line": 11,
+                  "op": "*",
+                  "right": {
+                    "col": 19,
+                    "id": "倍",
+                    "line": 11,
+                    "类型": "Name"
+                  },
+                  "类型": "BinOp"
+                },
+                "类型": "Return"
+              }
+            ],
+            "col": 5,
+            "defaults": [
+              null,
+              {
+                "col": 20,
+                "line": 10,
+                "value": 2,
+                "类型": "Num"
+              }
+            ],
+            "line": 10,
+            "name": "带默认",
+            "param_kind": [
+              0,
+              0
+            ],
+            "params": [
+              "自己",
+              "倍"
+            ],
+            "returns": null,
+            "类型": "FuncDef"
+          },
+          {
+            "annotations": [
+              null
+            ],
+            "body": [
+              {
+                "col": 9,
+                "line": 13,
+                "value": {
+                  "col": 19,
+                  "left": {
+                    "args": [],
+                    "col": 16,
+                    "func": {
+                      "attr": "取",
+                      "attr_col": 15,
+                      "attr_line": 13,
+                      "col": 14,
+                      "line": 13,
+                      "obj": {
+                        "col": 12,
+                        "id": "自己",
+                        "line": 13,
+                        "类型": "Name"
+                      },
+                      "类型": "Attr"
+                    },
+                    "keywords": [],
+                    "line": 13,
+                    "类型": "Call"
+                  },
+                  "line": 13,
+                  "op": "+",
+                  "right": {
+                    "col": 21,
+                    "line": 13,
+                    "value": 1,
+                    "类型": "Num"
+                  },
+                  "类型": "BinOp"
+                },
+                "类型": "Return"
+              }
+            ],
+            "col": 5,
+            "defaults": [
+              null
+            ],
+            "line": 12,
+            "name": "嵌套",
+            "param_kind": [
+              0
+            ],
+            "params": [
+              "自己"
+            ],
+            "returns": null,
+            "类型": "FuncDef"
+          },
+          {
+            "annotations": [],
+            "body": [
+              {
+                "col": 9,
+                "line": 15,
+                "value": {
+                  "col": 12,
+                  "line": 15,
+                  "value": 7,
+                  "类型": "Num"
+                },
+                "类型": "Return"
+              }
+            ],
+            "col": 5,
+            "defaults": [],
+            "line": 14,
+            "name": "版本",
+            "param_kind": [],
+            "params": [],
+            "returns": null,
+            "类型": "FuncDef"
+          }
+        ],
+        "col": 1,
+        "line": 3,
+        "name": "甲",
+        "类型": "ClassDef"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 16,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "a",
+          "line": 16,
+          "类型": "Name"
+        },
+        "value": {
+          "args": [
+            {
+              "col": 9,
+              "line": 16,
+              "value": 5,
+              "类型": "Num"
+            }
+          ],
+          "col": 8,
+          "func": {
+            "col": 7,
+            "id": "甲",
+            "line": 16,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 16,
+          "类型": "Call"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [],
+              "col": 7,
+              "func": {
+                "attr": "取",
+                "attr_col": 6,
+                "attr_line": 17,
+                "col": 5,
+                "line": 17,
+                "obj": {
+                  "col": 4,
+                  "id": "a",
+                  "line": 17,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 17,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 16,
+              "func": {
+                "attr": "带闭包",
+                "attr_col": 13,
+                "attr_line": 17,
+                "col": 12,
+                "line": 17,
+                "obj": {
+                  "col": 11,
+                  "id": "a",
+                  "line": 17,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 17,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 25,
+              "func": {
+                "attr": "带默认",
+                "attr_col": 22,
+                "attr_line": 17,
+                "col": 21,
+                "line": 17,
+                "obj": {
+                  "col": 20,
+                  "id": "a",
+                  "line": 17,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 17,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 33,
+              "func": {
+                "attr": "嵌套",
+                "attr_col": 31,
+                "attr_line": 17,
+                "col": 30,
+                "line": 17,
+                "obj": {
+                  "col": 29,
+                  "id": "a",
+                  "line": 17,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 17,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 41,
+              "func": {
+                "attr": "版本",
+                "attr_col": 39,
+                "attr_line": 17,
+                "col": 38,
+                "line": 17,
+                "obj": {
+                  "col": 37,
+                  "id": "甲",
+                  "line": 17,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 17,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 17,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 17,
+          "类型": "Call"
+        },
+        "line": 17,
+        "类型": "ExprStmt"
+      },
+      {
+        "annotations": [
+          null
+        ],
+        "body": [
+          {
+            "col": 5,
+            "line": 20,
+            "value": {
+              "args": [],
+              "col": 11,
+              "func": {
+                "attr": "取",
+                "attr_col": 10,
+                "attr_line": 20,
+                "col": 9,
+                "line": 20,
+                "obj": {
+                  "col": 8,
+                  "id": "x",
+                  "line": 20,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 20,
+              "类型": "Call"
+            },
+            "类型": "Return"
+          }
+        ],
+        "col": 1,
+        "defaults": [
+          null
+        ],
+        "line": 19,
+        "name": "读",
+        "param_kind": [
+          0
+        ],
+        "params": [
+          "x"
+        ],
+        "returns": null,
+        "类型": "FuncDef"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 21,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "b",
+          "line": 21,
+          "类型": "Name"
+        },
+        "value": {
+          "args": [
+            {
+              "col": 9,
+              "line": 21,
+              "value": 9,
+              "类型": "Num"
+            }
+          ],
+          "col": 8,
+          "func": {
+            "col": 7,
+            "id": "甲",
+            "line": 21,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 21,
+          "类型": "Call"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [
+                {
+                  "col": 6,
+                  "id": "a",
+                  "line": 22,
+                  "类型": "Name"
+                }
+              ],
+              "col": 5,
+              "func": {
+                "col": 4,
+                "id": "读",
+                "line": 22,
+                "类型": "Name"
+              },
+              "keywords": [],
+              "line": 22,
+              "类型": "Call"
+            },
+            {
+              "args": [
+                {
+                  "col": 12,
+                  "id": "b",
+                  "line": 22,
+                  "类型": "Name"
+                }
+              ],
+              "col": 11,
+              "func": {
+                "col": 10,
+                "id": "读",
+                "line": 22,
+                "类型": "Name"
+              },
+              "keywords": [],
+              "line": 22,
+              "类型": "Call"
+            },
+            {
+              "args": [
+                {
+                  "col": 18,
+                  "id": "a",
+                  "line": 22,
+                  "类型": "Name"
+                }
+              ],
+              "col": 17,
+              "func": {
+                "col": 16,
+                "id": "读",
+                "line": 22,
+                "类型": "Name"
+              },
+              "keywords": [],
+              "line": 22,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 22,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 22,
+          "类型": "Call"
+        },
+        "line": 22,
+        "类型": "ExprStmt"
+      },
+      {
+        "annotations": [],
+        "body": [
+          {
+            "col": 5,
+            "line": 25,
+            "value": {
+              "col": 8,
+              "line": 25,
+              "value": 42,
+              "类型": "Num"
+            },
+            "类型": "Return"
+          }
+        ],
+        "col": 1,
+        "defaults": [],
+        "line": 24,
+        "name": "常量",
+        "param_kind": [],
+        "params": [],
+        "returns": null,
+        "类型": "FuncDef"
+      },
+      {
+        "base": null,
+        "body": [
+          {
+            "annotations": [
+              null
+            ],
+            "body": [
+              {
+                "col": 9,
+                "decl": false,
+                "line": 28,
+                "op": "=",
+                "target": {
+                  "attr": "回调",
+                  "attr_col": 12,
+                  "attr_line": 28,
+                  "col": 11,
+                  "line": 28,
+                  "obj": {
+                    "col": 9,
+                    "id": "自己",
+                    "line": 28,
+                    "类型": "Name"
+                  },
+                  "类型": "Attr"
+                },
+                "value": {
+                  "col": 17,
+                  "id": "常量",
+                  "line": 28,
+                  "类型": "Name"
+                },
+                "类型": "Assign"
+              }
+            ],
+            "col": 5,
+            "defaults": [
+              null
+            ],
+            "line": 27,
+            "name": "初始化",
+            "param_kind": [
+              0
+            ],
+            "params": [
+              "自己"
+            ],
+            "returns": null,
+            "类型": "FuncDef"
+          }
+        ],
+        "col": 1,
+        "line": 26,
+        "name": "盒",
+        "类型": "ClassDef"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 29,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "盒一",
+          "line": 29,
+          "类型": "Name"
+        },
+        "value": {
+          "args": [],
+          "col": 9,
+          "func": {
+            "col": 8,
+            "id": "盒",
+            "line": 29,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 29,
+          "类型": "Call"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [],
+              "col": 9,
+              "func": {
+                "attr": "回调",
+                "attr_col": 7,
+                "attr_line": 30,
+                "col": 6,
+                "line": 30,
+                "obj": {
+                  "col": 4,
+                  "id": "盒一",
+                  "line": 30,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 30,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 30,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 30,
+          "类型": "Call"
+        },
+        "line": 30,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 32,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "表",
+          "line": 32,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 7,
+          "elements": [
+            {
+              "col": 8,
+              "line": 32,
+              "value": 3,
+              "类型": "Num"
+            },
+            {
+              "col": 11,
+              "line": 32,
+              "value": 1,
+              "类型": "Num"
+            },
+            {
+              "col": 14,
+              "line": 32,
+              "value": 2,
+              "类型": "Num"
+            }
+          ],
+          "line": 32,
+          "类型": "List"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [],
+          "col": 5,
+          "func": {
+            "attr": "排序",
+            "attr_col": 3,
+            "attr_line": 33,
+            "col": 2,
+            "line": 33,
+            "obj": {
+              "col": 1,
+              "id": "表",
+              "line": 33,
+              "类型": "Name"
+            },
+            "类型": "Attr"
+          },
+          "keywords": [],
+          "line": 33,
+          "类型": "Call"
+        },
+        "line": 33,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [],
+          "col": 5,
+          "func": {
+            "attr": "反转",
+            "attr_col": 3,
+            "attr_line": 34,
+            "col": 2,
+            "line": 34,
+            "obj": {
+              "col": 1,
+              "id": "表",
+              "line": 34,
+              "类型": "Name"
+            },
+            "类型": "Attr"
+          },
+          "keywords": [],
+          "line": 34,
+          "类型": "Call"
+        },
+        "line": 34,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "col": 4,
+              "id": "表",
+              "line": 35,
+              "类型": "Name"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 35,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 35,
+          "类型": "Call"
+        },
+        "line": 35,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [],
+              "col": 14,
+              "func": {
+                "attr": "大写",
+                "attr_col": 12,
+                "attr_line": 36,
+                "col": 11,
+                "line": 36,
+                "obj": {
+                  "col": 4,
+                  "line": 36,
+                  "value": " AbC ",
+                  "类型": "Str"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 36,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 28,
+              "func": {
+                "attr": "小写",
+                "attr_col": 26,
+                "attr_line": 36,
+                "col": 25,
+                "line": 36,
+                "obj": {
+                  "col": 18,
+                  "line": 36,
+                  "value": " AbC ",
+                  "类型": "Str"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 36,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 36,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 36,
+          "类型": "Call"
+        },
+        "line": 36,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 37,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "字",
+          "line": 37,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 7,
+          "keys": [
+            {
+              "col": 8,
+              "line": 37,
+              "value": "乙",
+              "类型": "Str"
+            },
+            {
+              "col": 16,
+              "line": 37,
+              "value": "甲",
+              "类型": "Str"
+            }
+          ],
+          "line": 37,
+          "values": [
+            {
+              "col": 13,
+              "line": 37,
+              "value": 2,
+              "类型": "Num"
+            },
+            {
+              "col": 21,
+              "line": 37,
+              "value": 1,
+              "类型": "Num"
+            }
+          ],
+          "类型": "Dict"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [],
+              "col": 7,
+              "func": {
+                "attr": "键",
+                "attr_col": 6,
+                "attr_line": 38,
+                "col": 5,
+                "line": 38,
+                "obj": {
+                  "col": 4,
+                  "id": "字",
+                  "line": 38,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 38,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 14,
+              "func": {
+                "attr": "值",
+                "attr_col": 13,
+                "attr_line": 38,
+                "col": 12,
+                "line": 38,
+                "obj": {
+                  "col": 11,
+                  "id": "字",
+                  "line": 38,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 38,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 38,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 38,
+          "类型": "Call"
+        },
+        "line": 38,
+        "类型": "ExprStmt"
+      },
+      {
+        "alias": null,
+        "col": 1,
+        "from_local": false,
+        "from_python": false,
+        "line": 39,
+        "name": "json",
+        "类型": "Import"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [
+                {
+                  "col": 13,
+                  "elements": [
+                    {
+                      "col": 14,
+                      "line": 40,
+                      "value": 1,
+                      "类型": "Num"
+                    },
+                    {
+                      "col": 17,
+                      "line": 40,
+                      "value": 2,
+                      "类型": "Num"
+                    }
+                  ],
+                  "line": 40,
+                  "类型": "List"
+                }
+              ],
+              "col": 12,
+              "func": {
+                "attr": "转文本",
+                "attr_col": 9,
+                "attr_line": 40,
+                "col": 8,
+                "line": 40,
+                "obj": {
+                  "col": 4,
+                  "id": "json",
+                  "line": 40,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 40,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 40,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 40,
+          "类型": "Call"
+        },
+        "line": 40,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 42,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "d",
+          "line": 42,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 7,
+          "keys": [],
+          "line": 42,
+          "values": [],
+          "类型": "Dict"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": false,
+        "line": 43,
+        "op": "=",
+        "target": {
+          "col": 2,
+          "index": {
+            "col": 3,
+            "line": 43,
+            "value": 1,
+            "类型": "Num"
+          },
+          "line": 43,
+          "obj": {
+            "col": 1,
+            "id": "d",
+            "line": 43,
+            "类型": "Name"
+          },
+          "类型": "Subscript"
+        },
+        "value": {
+          "col": 8,
+          "line": 43,
+          "value": "一",
+          "类型": "Str"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": false,
+        "line": 44,
+        "op": "=",
+        "target": {
+          "col": 2,
+          "index": {
+            "col": 3,
+            "line": 44,
+            "op": "-",
+            "operand": {
+              "col": 4,
+              "line": 44,
+              "value": 2,
+              "类型": "Num"
+            },
+            "类型": "UnaryOp"
+          },
+          "line": 44,
+          "obj": {
+            "col": 1,
+            "id": "d",
+            "line": 44,
+            "类型": "Name"
+          },
+          "类型": "Subscript"
+        },
+        "value": {
+          "col": 9,
+          "line": 44,
+          "value": "负",
+          "类型": "Str"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": false,
+        "line": 45,
+        "op": "=",
+        "target": {
+          "col": 2,
+          "index": {
+            "col": 3,
+            "line": 45,
+            "value": true,
+            "类型": "Num"
+          },
+          "line": 45,
+          "obj": {
+            "col": 1,
+            "id": "d",
+            "line": 45,
+            "类型": "Name"
+          },
+          "类型": "Subscript"
+        },
+        "value": {
+          "col": 8,
+          "line": 45,
+          "value": "真",
+          "类型": "Str"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": false,
+        "line": 46,
+        "op": "=",
+        "target": {
+          "col": 2,
+          "index": {
+            "col": 3,
+            "line": 46,
+            "value": 1.0,
+            "类型": "Num"
+          },
+          "line": 46,
+          "obj": {
+            "col": 1,
+            "id": "d",
+            "line": 46,
+            "类型": "Name"
+          },
+          "类型": "Subscript"
+        },
+        "value": {
+          "col": 10,
+          "line": 46,
+          "value": "浮点",
+          "类型": "Str"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": false,
+        "line": 47,
+        "op": "=",
+        "target": {
+          "col": 2,
+          "index": {
+            "col": 3,
+            "line": 47,
+            "value": 2,
+            "类型": "Num"
+          },
+          "line": 47,
+          "obj": {
+            "col": 1,
+            "id": "d",
+            "line": 47,
+            "类型": "Name"
+          },
+          "类型": "Subscript"
+        },
+        "value": {
+          "col": 8,
+          "line": 47,
+          "value": "二",
+          "类型": "Str"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [
+                {
+                  "col": 7,
+                  "id": "d",
+                  "line": 48,
+                  "类型": "Name"
+                }
+              ],
+              "col": 6,
+              "func": {
+                "col": 4,
+                "id": "长度",
+                "line": 48,
+                "类型": "Name"
+              },
+              "keywords": [],
+              "line": 48,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 14,
+              "func": {
+                "attr": "键",
+                "attr_col": 13,
+                "attr_line": 48,
+                "col": 12,
+                "line": 48,
+                "obj": {
+                  "col": 11,
+                  "id": "d",
+                  "line": 48,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 48,
+              "类型": "Call"
+            },
+            {
+              "col": 19,
+              "index": {
+                "col": 20,
+                "line": 48,
+                "value": 1,
+                "类型": "Num"
+              },
+              "line": 48,
+              "obj": {
+                "col": 18,
+                "id": "d",
+                "line": 48,
+                "类型": "Name"
+              },
+              "类型": "Subscript"
+            },
+            {
+              "col": 25,
+              "index": {
+                "col": 26,
+                "line": 48,
+                "op": "-",
+                "operand": {
+                  "col": 27,
+                  "line": 48,
+                  "value": 2,
+                  "类型": "Num"
+                },
+                "类型": "UnaryOp"
+              },
+              "line": 48,
+              "obj": {
+                "col": 24,
+                "id": "d",
+                "line": 48,
+                "类型": "Name"
+              },
+              "类型": "Subscript"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 48,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 48,
+          "类型": "Call"
+        },
+        "line": 48,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "decl": false,
+        "line": 49,
+        "op": "=",
+        "target": {
+          "col": 2,
+          "index": {
+            "col": 3,
+            "line": 49,
+            "value": 1,
+            "类型": "Num"
+          },
+          "line": 49,
+          "obj": {
+            "col": 1,
+            "id": "d",
+            "line": 49,
+            "类型": "Name"
+          },
+          "类型": "Subscript"
+        },
+        "value": {
+          "col": 8,
+          "line": 49,
+          "value": "改",
+          "类型": "Str"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [],
+              "col": 7,
+              "func": {
+                "attr": "键",
+                "attr_col": 6,
+                "attr_line": 50,
+                "col": 5,
+                "line": 50,
+                "obj": {
+                  "col": 4,
+                  "id": "d",
+                  "line": 50,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 50,
+              "类型": "Call"
+            },
+            {
+              "col": 12,
+              "index": {
+                "col": 13,
+                "line": 50,
+                "value": 1,
+                "类型": "Num"
+              },
+              "line": 50,
+              "obj": {
+                "col": 11,
+                "id": "d",
+                "line": 50,
+                "类型": "Name"
+              },
+              "类型": "Subscript"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 50,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 50,
+          "类型": "Call"
+        },
+        "line": 50,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "col": 6,
+              "line": 51,
+              "op": "-",
+              "operand": {
+                "col": 7,
+                "line": 51,
+                "value": 2,
+                "类型": "Num"
+              },
+              "类型": "UnaryOp"
+            }
+          ],
+          "col": 5,
+          "func": {
+            "attr": "弹出",
+            "attr_col": 3,
+            "attr_line": 51,
+            "col": 2,
+            "line": 51,
+            "obj": {
+              "col": 1,
+              "id": "d",
+              "line": 51,
+              "类型": "Name"
+            },
+            "类型": "Attr"
+          },
+          "keywords": [],
+          "line": 51,
+          "类型": "Call"
+        },
+        "line": 51,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "args": [],
+              "col": 7,
+              "func": {
+                "attr": "键",
+                "attr_col": 6,
+                "attr_line": 52,
+                "col": 5,
+                "line": 52,
+                "obj": {
+                  "col": 4,
+                  "id": "d",
+                  "line": 52,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 52,
+              "类型": "Call"
+            },
+            {
+              "args": [
+                {
+                  "col": 16,
+                  "line": 52,
+                  "op": "-",
+                  "operand": {
+                    "col": 17,
+                    "line": 52,
+                    "value": 2,
+                    "类型": "Num"
+                  },
+                  "类型": "UnaryOp"
+                }
+              ],
+              "col": 15,
+              "func": {
+                "attr": "包含",
+                "attr_col": 13,
+                "attr_line": 52,
+                "col": 12,
+                "line": 52,
+                "obj": {
+                  "col": 11,
+                  "id": "d",
+                  "line": 52,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 52,
+              "类型": "Call"
+            },
+            {
+              "args": [
+                {
+                  "col": 26,
+                  "line": 52,
+                  "value": 1,
+                  "类型": "Num"
+                }
+              ],
+              "col": 25,
+              "func": {
+                "attr": "包含",
+                "attr_col": 23,
+                "attr_line": 52,
+                "col": 22,
+                "line": 52,
+                "obj": {
+                  "col": 21,
+                  "id": "d",
+                  "line": 52,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 52,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 52,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 52,
+          "类型": "Call"
+        },
+        "line": 52,
+        "类型": "ExprStmt"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 53,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "e",
+          "line": 53,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 7,
+          "keys": [
+            {
+              "col": 8,
+              "line": 53,
+              "value": 1,
+              "类型": "Num"
+            },
+            {
+              "col": 16,
+              "line": 53,
+              "value": "b",
+              "类型": "Str"
+            },
+            {
+              "col": 24,
+              "line": 53,
+              "value": 3,
+              "类型": "Num"
+            }
+          ],
+          "line": 53,
+          "values": [
+            {
+              "col": 11,
+              "line": 53,
+              "value": "甲",
+              "类型": "Str"
+            },
+            {
+              "col": 21,
+              "line": 53,
+              "value": 2,
+              "类型": "Num"
+            },
+            {
+              "col": 27,
+              "line": 53,
+              "value": "丙",
+              "类型": "Str"
+            }
+          ],
+          "类型": "Dict"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 54,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "f",
+          "line": 54,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 7,
+          "keys": [
+            {
+              "col": 8,
+              "line": 54,
+              "value": "b",
+              "类型": "Str"
+            },
+            {
+              "col": 16,
+              "line": 54,
+              "value": 3,
+              "类型": "Num"
+            },
+            {
+              "col": 24,
+              "line": 54,
+              "value": 1,
+              "类型": "Num"
+            }
+          ],
+          "line": 54,
+          "values": [
+            {
+              "col": 13,
+              "line": 54,
+              "value": 2,
+              "类型": "Num"
+            },
+            {
+              "col": 19,
+              "line": 54,
+              "value": "丙",
+              "类型": "Str"
+            },
+            {
+              "col": 27,
+              "line": 54,
+              "value": "甲",
+              "类型": "Str"
+            }
+          ],
+          "类型": "Dict"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "col": 6,
+              "comparators": [
+                {
+                  "col": 9,
+                  "id": "f",
+                  "line": 55,
+                  "类型": "Name"
+                }
+              ],
+              "left": {
+                "col": 4,
+                "id": "e",
+                "line": 55,
+                "类型": "Name"
+              },
+              "line": 55,
+              "ops": [
+                "=="
+              ],
+              "类型": "Compare"
+            },
+            {
+              "args": [],
+              "col": 15,
+              "func": {
+                "attr": "键",
+                "attr_col": 14,
+                "attr_line": 55,
+                "col": 13,
+                "line": 55,
+                "obj": {
+                  "col": 12,
+                  "id": "e",
+                  "line": 55,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 55,
+              "类型": "Call"
+            },
+            {
+              "args": [],
+              "col": 22,
+              "func": {
+                "attr": "值",
+                "attr_col": 21,
+                "attr_line": 55,
+                "col": 20,
+                "line": 55,
+                "obj": {
+                  "col": 19,
+                  "id": "e",
+                  "line": 55,
+                  "类型": "Name"
+                },
+                "类型": "Attr"
+              },
+              "keywords": [],
+              "line": 55,
+              "类型": "Call"
+            }
+          ],
+          "col": 3,
+          "func": {
+            "col": 1,
+            "id": "打印",
+            "line": 55,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 55,
+          "类型": "Call"
+        },
+        "line": 55,
+        "类型": "ExprStmt"
+      }
+    ],
+    "col": 1,
+    "line": 1,
+    "类型": "Program"
+  },
+  "bytecode": {
+    "checksum": "2cc95fbd722666bb72094f5bbeff5467466d445b3b5442f8963376fd26fbf6d1",
+    "format": "jishi-bytecode",
+    "payload": {
+      "codes": [
+        {
+          "cellvars": [],
+          "firstlineno": 1,
+          "freevars": [],
+          "instrs": [
+            1,
+            0,
+            0,
+            0,
+            2,
+            8,
+            3,
+            0,
+            0,
+            0,
+            2,
+            1,
+            1,
+            1,
+            0,
+            0,
+            3,
+            1,
+            9,
+            0,
+            0,
+            0,
+            3,
+            1,
+            22,
+            1,
+            0,
+            0,
+            4,
+            5,
+            22,
+            2,
+            0,
+            0,
+            6,
+            5,
+            22,
+            3,
+            0,
+            0,
+            8,
+            5,
+            1,
+            2,
+            0,
+            0,
+            10,
+            20,
+            22,
+            4,
+            0,
+            1,
+            10,
+            5,
+            22,
+            5,
+            0,
+            0,
+            12,
+            5,
+            22,
+            6,
+            0,
+            0,
+            14,
+            5,
+            1,
+            5,
+            0,
+            0,
+            3,
+            1,
+            45,
+            6,
+            0,
+            0,
+            3,
+            1,
+            3,
+            5,
+            0,
+            0,
+            3,
+            1,
+            2,
+            5,
+            0,
+            0,
+            16,
+            7,
+            1,
+            6,
+            0,
+            0,
+            16,
+            9,
+            20,
+            1,
+            -1,
+            0,
+            16,
+            8,
+            3,
+            6,
+            0,
+            0,
+            16,
+            1,
+            2,
+            7,
+            0,
+            0,
+            17,
+            1,
+            59,
+            6,
+            4,
+            5,
+            17,
+            7,
+            59,
+            6,
+            8,
+            12,
+            17,
+            16,
+            59,
+            6,
+            9,
+            21,
+            17,
+            25,
+            59,
+            6,
+            10,
+            30,
+            17,
+            33,
+            59,
+            5,
+            11,
+            38,
+            17,
+            41,
+            20,
+            5,
+            -1,
+            0,
+            17,
+            3,
+            38,
+            0,
+            0,
+            0,
+            17,
+            1,
+            22,
+            7,
+            0,
+            0,
+            19,
+            1,
+            3,
+            13,
+            0,
+            0,
+            19,
+            1,
+            2,
+            5,
+            0,
+            0,
+            21,
+            7,
+            1,
+            7,
+            0,
+            0,
+            21,
+            9,
+            20,
+            1,
+            -1,
+            0,
+            21,
+            8,
+            3,
+            14,
+            0,
+            0,
+            21,
+            1,
+            2,
+            7,
+            0,
+            0,
+            22,
+            1,
+            2,
+            13,
+            0,
+            0,
+            22,
+            4,
+            2,
+            6,
+            0,
+            0,
+            22,
+            6,
+            20,
+            1,
+            -1,
+            0,
+            22,
+            5,
+            2,
+            13,
+            0,
+            0,
+            22,
+            10,
+            2,
+            14,
+            0,
+            0,
+            22,
+            12,
+            20,
+            1,
+            -1,
+            0,
+            22,
+            11,
+            2,
+            13,
+            0,
+            0,
+            22,
+            16,
+            2,
+            6,
+            0,
+            0,
+            22,
+            18,
+            20,
+            1,
+            -1,
+            0,
+            22,
+            17,
+            20,
+            3,
+            -1,
+            0,
+            22,
+            3,
+            38,
+            0,
+            0,
+            0,
+            22,
+            1,
+            22,
+            8,
+            0,
+            0,
+            24,
+            1,
+            3,
+            15,
+            0,
+            0,
+            24,
+            1,
+            1,
+            1,
+            0,
+            0,
+            26,
+            1,
+            9,
+            0,
+            0,
+            0,
+            26,
+            1,
+            22,
+            9,
+            0,
+            0,
+            27,
+            5,
+            1,
+            9,
+            0,
+            0,
+            26,
+            1,
+            45,
+            1,
+            0,
+            0,
+            26,
+            1,
+            3,
+            17,
+            0,
+            0,
+            26,
+            1,
+            2,
+            17,
+            0,
+            0,
+            29,
+            8,
+            20,
+            0,
+            -1,
+            0,
+            29,
+            9,
+            3,
+            18,
+            0,
+            0,
+            29,
+            1,
+            2,
+            7,
+            0,
+            0,
+            30,
+            1,
+            59,
+            18,
+            16,
+            6,
+            30,
+            9,
+            20,
+            1,
+            -1,
+            0,
+            30,
+            3,
+            38,
+            0,
+            0,
+            0,
+            30,
+            1,
+            1,
+            10,
+            0,
+            0,
+            32,
+            8,
+            1,
+            3,
+            0,
+            0,
+            32,
+            11,
+            1,
+            2,
+            0,
+            0,
+            32,
+            14,
+            23,
+            3,
+            0,
+            0,
+            32,
+            7,
+            3,
+            19,
+            0,
+            0,
+            32,
+            1,
+            59,
+            19,
+            20,
+            2,
+            33,
+            5,
+            38,
+            0,
+            0,
+            0,
+            33,
+            1,
+            59,
+            19,
+            21,
+            2,
+            34,
+            5,
+            38,
+            0,
+            0,
+            0,
+            34,
+            1,
+            2,
+            7,
+            0,
+            0,
+            35,
+            1,
+            2,
+            19,
+            0,
+            0,
+            35,
+            4,
+            20,
+            1,
+            -1,
+            0,
+            35,
+            3,
+            38,
+            0,
+            0,
+            0,
+            35,
+            1,
+            2,
+            7,
+            0,
+            0,
+            36,
+            1,
+            1,
+            11,
+            0,
+            0,
+            36,
+            4,
+            25,
+            22,
+            0,
+            0,
+            36,
+            11,
+            20,
+            0,
+            -1,
+            0,
+            36,
+            14,
+            1,
+            11,
+            0,
+            0,
+            36,
+            18,
+            25,
+            23,
+            0,
+            0,
+            36,
+            25,
+            20,
+            0,
+            -1,
+            0,
+            36,
+            28,
+            20,
+            2,
+            -1,
+            0,
+            36,
+            3,
+            38,
+            0,
+            0,
+            0,
+            36,
+            1,
+            1,
+            12,
+            0,
+            0,
+            37,
+            8,
+            1,
+            2,
+            0,
+            0,
+            37,
+            13,
+            1,
+            5,
+            0,
+            0,
+            37,
+            16,
+            1,
+            3,
+            0,
+            0,
+            37,
+            21,
+            24,
+            2,
+            0,
+            0,
+            37,
+            7,
+            3,
+            24,
+            0,
+            0,
+            37,
+            1,
+            2,
+            7,
+            0,
+            0,
+            38,
+            1,
+            59,
+            24,
+            25,
+            5,
+            38,
+            7,
+            59,
+            24,
+            2,
+            12,
+            38,
+            14,
+            20,
+            2,
+            -1,
+            0,
+            38,
+            3,
+            38,
+            0,
+            0,
+            0,
+            38,
+            1,
+            31,
+            26,
+            0,
+            -1,
+            39,
+            1,
+            3,
+            26,
+            0,
+            0,
+            39,
+            1,
+            2,
+            7,
+            0,
+            0,
+            40,
+            1,
+            2,
+            26,
+            0,
+            0,
+            40,
+            4,
+            25,
+            27,
+            0,
+            0,
+            40,
+            8,
+            1,
+            3,
+            0,
+            0,
+            40,
+            14,
+            1,
+            2,
+            0,
+            0,
+            40,
+            17,
+            23,
+            2,
+            0,
+            0,
+            40,
+            13,
+            20,
+            1,
+            -1,
+            0,
+            40,
+            12,
+            20,
+            1,
+            -1,
+            0,
+            40,
+            3,
+            38,
+            0,
+            0,
+            0,
+            40,
+            1,
+            24,
+            0,
+            0,
+            0,
+            42,
+            7,
+            3,
+            28,
+            0,
+            0,
+            42,
+            1,
+            2,
+            28,
+            0,
+            0,
+            43,
+            1,
+            1,
+            3,
+            0,
+            0,
+            43,
+            3,
+            1,
+            13,
+            0,
+            0,
+            43,
+            8,
+            28,
+            0,
+            0,
+            0,
+            43,
+            1,
+            2,
+            28,
+            0,
+            0,
+            44,
+            1,
+            1,
+            2,
+            0,
+            0,
+            44,
+            4,
+            14,
+            0,
+            0,
+            0,
+            44,
+            3,
+            1,
+            14,
+            0,
+            0,
+            44,
+            9,
+            28,
+            0,
+            0,
+            0,
+            44,
+            1,
+            2,
+            28,
+            0,
+            0,
+            45,
+            1,
+            1,
+            15,
+            0,
+            0,
+            45,
+            3,
+            1,
+            16,
+            0,
+            0,
+            45,
+            8,
+            28,
+            0,
+            0,
+            0,
+            45,
+            1,
+            2,
+            28,
+            0,
+            0,
+            46,
+            1,
+            1,
+            17,
+            0,
+            0,
+            46,
+            3,
+            1,
+            18,
+            0,
+            0,
+            46,
+            10,
+            28,
+            0,
+            0,
+            0,
+            46,
+            1,
+            2,
+            28,
+            0,
+            0,
+            47,
+            1,
+            1,
+            2,
+            0,
+            0,
+            47,
+            3,
+            1,
+            19,
+            0,
+            0,
+            47,
+            8,
+            28,
+            0,
+            0,
+            0,
+            47,
+            1,
+            2,
+            7,
+            0,
+            0,
+            48,
+            1,
+            2,
+            29,
+            0,
+            0,
+            48,
+            4,
+            2,
+            28,
+            0,
+            0,
+            48,
+            7,
+            20,
+            1,
+            -1,
+            0,
+            48,
+            6,
+            59,
+            28,
+            25,
+            12,
+            48,
+            14,
+            2,
+            28,
+            0,
+            0,
+            48,
+            18,
+            1,
+            3,
+            0,
+            0,
+            48,
+            20,
+            27,
+            0,
+            0,
+            0,
+            48,
+            19,
+            2,
+            28,
+            0,
+            0,
+            48,
+            24,
+            1,
+            2,
+            0,
+            0,
+            48,
+            27,
+            14,
+            0,
+            0,
+            0,
+            48,
+            26,
+            27,
+            0,
+            0,
+            0,
+            48,
+            25,
+            20,
+            4,
+            -1,
+            0,
+            48,
+            3,
+            38,
+            0,
+            0,
+            0,
+            48,
+            1,
+            2,
+            28,
+            0,
+            0,
+            49,
+            1,
+            1,
+            3,
+            0,
+            0,
+            49,
+            3,
+            1,
+            20,
+            0,
+            0,
+            49,
+            8,
+            28,
+            0,
+            0,
+            0,
+            49,
+            1,
+            2,
+            7,
+            0,
+            0,
+            50,
+            1,
+            59,
+            28,
+            25,
+            5,
+            50,
+            7,
+            2,
+            28,
+            0,
+            0,
+            50,
+            11,
+            1,
+            3,
+            0,
+            0,
+            50,
+            13,
+            27,
+            0,
+            0,
+            0,
+            50,
+            12,
+            20,
+            2,
+            -1,
+            0,
+            50,
+            3,
+            38,
+            0,
+            0,
+            0,
+            50,
+            1,
+            2,
+            28,
+            0,
+            0,
+            51,
+            1,
+            25,
+            30,
+            0,
+            0,
+            51,
+            2,
+            1,
+            2,
+            0,
+            0,
+            51,
+            7,
+            14,
+            0,
+            0,
+            0,
+            51,
+            6,
+            20,
+            1,
+            -1,
+            0,
+            51,
+            5,
+            38,
+            0,
+            0,
+            0,
+            51,
+            1,
+            2,
+            7,
+            0,
+            0,
+            52,
+            1,
+            59,
+            28,
+            25,
+            5,
+            52,
+            7,
+            2,
+            28,
+            0,
+            0,
+            52,
+            11,
+            25,
+            31,
+            0,
+            0,
+            52,
+            12,
+            1,
+            2,
+            0,
+            0,
+            52,
+            17,
+            14,
+            0,
+            0,
+            0,
+            52,
+            16,
+            20,
+            1,
+            -1,
+            0,
+            52,
+            15,
+            2,
+            28,
+            0,
+            0,
+            52,
+            21,
+            25,
+            31,
+            0,
+            0,
+            52,
+            22,
+            1,
+            3,
+            0,
+            0,
+            52,
+            26,
+            20,
+            1,
+            -1,
+            0,
+            52,
+            25,
+            20,
+            3,
+            -1,
+            0,
+            52,
+            3,
+            38,
+            0,
+            0,
+            0,
+            52,
+            1,
+            1,
+            3,
+            0,
+            0,
+            53,
+            8,
+            1,
+            5,
+            0,
+            0,
+            53,
+            11,
+            1,
+            21,
+            0,
+            0,
+            53,
+            16,
+            1,
+            2,
+            0,
+            0,
+            53,
+            21,
+            1,
+            10,
+            0,
+            0,
+            53,
+            24,
+            1,
+            22,
+            0,
+            0,
+            53,
+            27,
+            24,
+            3,
+            0,
+            0,
+            53,
+            7,
+            3,
+            32,
+            0,
+            0,
+            53,
+            1,
+            1,
+            21,
+            0,
+            0,
+            54,
+            8,
+            1,
+            2,
+            0,
+            0,
+            54,
+            13,
+            1,
+            10,
+            0,
+            0,
+            54,
+            16,
+            1,
+            22,
+            0,
+            0,
+            54,
+            19,
+            1,
+            3,
+            0,
+            0,
+            54,
+            24,
+            1,
+            5,
+            0,
+            0,
+            54,
+            27,
+            24,
+            3,
+            0,
+            0,
+            54,
+            7,
+            3,
+            33,
+            0,
+            0,
+            54,
+            1,
+            2,
+            7,
+            0,
+            0,
+            55,
+            1,
+            2,
+            32,
+            0,
+            0,
+            55,
+            4,
+            2,
+            33,
+            0,
+            0,
+            55,
+            9,
+            15,
+            0,
+            0,
+            0,
+            55,
+            6,
+            59,
+            32,
+            25,
+            13,
+            55,
+            15,
+            59,
+            32,
+            2,
+            20,
+            55,
+            22,
+            20,
+            3,
+            -1,
+            0,
+            55,
+            3,
+            38,
+            0,
+            0,
+            0,
+            55,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "<模块>",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 4,
+          "freevars": [],
+          "instrs": [
+            4,
+            0,
+            0,
+            0,
+            5,
+            9,
+            4,
+            1,
+            0,
+            0,
+            5,
+            16,
+            26,
+            2,
+            0,
+            0,
+            5,
+            9,
+            1,
+            1,
+            0,
+            0,
+            4,
+            5,
+            21,
+            0,
+            0,
+            0,
+            4,
+            5
+          ],
+          "local_hints": {},
+          "local_names": [
+            "自己",
+            "值"
+          ],
+          "name": "初始化",
+          "nlocals": 2,
+          "param_cell": [
+            -1,
+            -1
+          ],
+          "param_idx": [
+            1,
+            2
+          ],
+          "param_kind": [
+            0,
+            0
+          ],
+          "param_local": [
+            0,
+            1
+          ],
+          "params": [
+            "自己",
+            "值"
+          ],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 6,
+          "freevars": [],
+          "instrs": [
+            4,
+            0,
+            0,
+            0,
+            7,
+            12,
+            25,
+            2,
+            0,
+            0,
+            7,
+            14,
+            21,
+            0,
+            0,
+            0,
+            7,
+            9,
+            1,
+            1,
+            0,
+            0,
+            6,
+            5,
+            21,
+            0,
+            0,
+            0,
+            6,
+            5
+          ],
+          "local_hints": {},
+          "local_names": [
+            "自己"
+          ],
+          "name": "取",
+          "nlocals": 1,
+          "param_cell": [
+            -1
+          ],
+          "param_idx": [
+            1
+          ],
+          "param_kind": [
+            0
+          ],
+          "param_local": [
+            0
+          ],
+          "params": [
+            "自己"
+          ],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 8,
+          "freevars": [],
+          "instrs": [
+            4,
+            0,
+            0,
+            0,
+            9,
+            12,
+            25,
+            2,
+            0,
+            0,
+            9,
+            14,
+            2,
+            0,
+            0,
+            0,
+            9,
+            19,
+            13,
+            0,
+            0,
+            0,
+            9,
+            17,
+            21,
+            0,
+            0,
+            0,
+            9,
+            9,
+            1,
+            1,
+            0,
+            0,
+            8,
+            5,
+            21,
+            0,
+            0,
+            0,
+            8,
+            5
+          ],
+          "local_hints": {},
+          "local_names": [
+            "自己"
+          ],
+          "name": "带闭包",
+          "nlocals": 1,
+          "param_cell": [
+            -1
+          ],
+          "param_idx": [
+            1
+          ],
+          "param_kind": [
+            0
+          ],
+          "param_local": [
+            0
+          ],
+          "params": [
+            "自己"
+          ],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 10,
+          "freevars": [],
+          "instrs": [
+            4,
+            0,
+            0,
+            0,
+            11,
+            12,
+            25,
+            2,
+            0,
+            0,
+            11,
+            14,
+            4,
+            1,
+            0,
+            0,
+            11,
+            19,
+            13,
+            2,
+            0,
+            0,
+            11,
+            17,
+            21,
+            0,
+            0,
+            0,
+            11,
+            9,
+            1,
+            1,
+            0,
+            0,
+            10,
+            5,
+            21,
+            0,
+            0,
+            0,
+            10,
+            5
+          ],
+          "local_hints": {},
+          "local_names": [
+            "自己",
+            "倍"
+          ],
+          "name": "带默认",
+          "nlocals": 2,
+          "param_cell": [
+            -1,
+            -1
+          ],
+          "param_idx": [
+            1,
+            3
+          ],
+          "param_kind": [
+            0,
+            0
+          ],
+          "param_local": [
+            0,
+            1
+          ],
+          "params": [
+            "自己",
+            "倍"
+          ],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 12,
+          "freevars": [],
+          "instrs": [
+            58,
+            0,
+            4,
+            14,
+            13,
+            16,
+            1,
+            3,
+            0,
+            0,
+            13,
+            21,
+            13,
+            0,
+            0,
+            0,
+            13,
+            19,
+            21,
+            0,
+            0,
+            0,
+            13,
+            9,
+            1,
+            1,
+            0,
+            0,
+            12,
+            5,
+            21,
+            0,
+            0,
+            0,
+            12,
+            5
+          ],
+          "local_hints": {},
+          "local_names": [
+            "自己"
+          ],
+          "name": "嵌套",
+          "nlocals": 1,
+          "param_cell": [
+            -1
+          ],
+          "param_idx": [
+            1
+          ],
+          "param_kind": [
+            0
+          ],
+          "param_local": [
+            0
+          ],
+          "params": [
+            "自己"
+          ],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 14,
+          "freevars": [],
+          "instrs": [
+            1,
+            4,
+            0,
+            0,
+            15,
+            12,
+            21,
+            0,
+            0,
+            0,
+            15,
+            9,
+            1,
+            1,
+            0,
+            0,
+            14,
+            5,
+            21,
+            0,
+            0,
+            0,
+            14,
+            5
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "版本",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 19,
+          "freevars": [],
+          "instrs": [
+            58,
+            0,
+            4,
+            9,
+            20,
+            11,
+            21,
+            0,
+            0,
+            0,
+            20,
+            5,
+            1,
+            1,
+            0,
+            0,
+            19,
+            1,
+            21,
+            0,
+            0,
+            0,
+            19,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [
+            "x"
+          ],
+          "name": "读",
+          "nlocals": 1,
+          "param_cell": [
+            -1
+          ],
+          "param_idx": [
+            12
+          ],
+          "param_kind": [
+            0
+          ],
+          "param_local": [
+            0
+          ],
+          "params": [
+            "x"
+          ],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 24,
+          "freevars": [],
+          "instrs": [
+            1,
+            8,
+            0,
+            0,
+            25,
+            8,
+            21,
+            0,
+            0,
+            0,
+            25,
+            5,
+            1,
+            1,
+            0,
+            0,
+            24,
+            1,
+            21,
+            0,
+            0,
+            0,
+            24,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "常量",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        },
+        {
+          "cellvars": [],
+          "firstlineno": 27,
+          "freevars": [],
+          "instrs": [
+            4,
+            0,
+            0,
+            0,
+            28,
+            9,
+            2,
+            15,
+            0,
+            0,
+            28,
+            17,
+            26,
+            16,
+            0,
+            0,
+            28,
+            9,
+            1,
+            1,
+            0,
+            0,
+            27,
+            5,
+            21,
+            0,
+            0,
+            0,
+            27,
+            5
+          ],
+          "local_hints": {},
+          "local_names": [
+            "自己"
+          ],
+          "name": "初始化",
+          "nlocals": 1,
+          "param_cell": [
+            -1
+          ],
+          "param_idx": [
+            1
+          ],
+          "param_kind": [
+            0
+          ],
+          "param_local": [
+            0
+          ],
+          "params": [
+            "自己"
+          ],
+          "src_file": "",
+          "src_start": 0
+        }
+      ],
+      "consts": [
+        {
+          "t": "int",
+          "v": 100
+        },
+        {
+          "t": "none"
+        },
+        {
+          "t": "int",
+          "v": 2
+        },
+        {
+          "t": "int",
+          "v": 1
+        },
+        {
+          "t": "int",
+          "v": 7
+        },
+        {
+          "t": "str",
+          "v": "甲"
+        },
+        {
+          "t": "int",
+          "v": 5
+        },
+        {
+          "t": "int",
+          "v": 9
+        },
+        {
+          "t": "int",
+          "v": 42
+        },
+        {
+          "t": "str",
+          "v": "盒"
+        },
+        {
+          "t": "int",
+          "v": 3
+        },
+        {
+          "t": "str",
+          "v": " AbC "
+        },
+        {
+          "t": "str",
+          "v": "乙"
+        },
+        {
+          "t": "str",
+          "v": "一"
+        },
+        {
+          "t": "str",
+          "v": "负"
+        },
+        {
+          "t": "true"
+        },
+        {
+          "t": "str",
+          "v": "真"
+        },
+        {
+          "t": "float",
+          "v": 1.0
+        },
+        {
+          "t": "str",
+          "v": "浮点"
+        },
+        {
+          "t": "str",
+          "v": "二"
+        },
+        {
+          "t": "str",
+          "v": "改"
+        },
+        {
+          "t": "str",
+          "v": "b"
+        },
+        {
+          "t": "str",
+          "v": "丙"
+        }
+      ],
+      "filename": "tests/cases/65_方法调用融合_M322.jsh",
+      "kw_names": [],
+      "main": 0,
+      "names": [
+        "基数",
+        "自己",
+        "值",
+        "倍",
+        "取",
+        "甲",
+        "a",
+        "打印",
+        "带闭包",
+        "带默认",
+        "嵌套",
+        "版本",
+        "x",
+        "读",
+        "b",
+        "常量",
+        "回调",
+        "盒",
+        "盒一",
+        "表",
+        "排序",
+        "反转",
+        "大写",
+        "小写",
+        "字",
+        "键",
+        "json",
+        "转文本",
+        "d",
+        "长度",
+        "弹出",
+        "包含",
+        "e",
+        "f"
+      ]
+    },
+    "version": 4
+  },
+  "diagnostics": null,
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "令 基数 = 100",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 2,
+      "source_line": "令 基数 = 100",
+      "type": "NAME",
+      "value": "基数",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 2,
+      "source_line": "令 基数 = 100",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 2,
+      "source_line": "令 基数 = 100",
+      "type": "NUMBER",
+      "value": 100,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "令 基数 = 100",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "类 甲：",
+      "type": "KEYWORD",
+      "value": "类",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 3,
+      "source_line": "类 甲：",
+      "type": "NAME",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 3,
+      "source_line": "类 甲：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "类 甲：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "NAME",
+      "value": "初始化",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 16,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 19,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "    函数 初始化(自己, 值)：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "        自己.值 = 值",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 5,
+      "source_line": "        自己.值 = 值",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 5,
+      "source_line": "        自己.值 = 值",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 12,
+      "line": 5,
+      "source_line": "        自己.值 = 值",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 5,
+      "source_line": "        自己.值 = 值",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 16,
+      "line": 5,
+      "source_line": "        自己.值 = 值",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "        自己.值 = 值",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "DEDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "NAME",
+      "value": "取",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 6,
+      "source_line": "    函数 取(自己)：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 7,
+      "source_line": "        返回 自己.值",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 7,
+      "source_line": "        返回 自己.值",
+      "type": "KEYWORD",
+      "value": "返回",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 7,
+      "source_line": "        返回 自己.值",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 7,
+      "source_line": "        返回 自己.值",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 15,
+      "line": 7,
+      "source_line": "        返回 自己.值",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 7,
+      "source_line": "        返回 自己.值",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "DEDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "NAME",
+      "value": "带闭包",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 8,
+      "source_line": "    函数 带闭包(自己)：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "KEYWORD",
+      "value": "返回",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 15,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "OP",
+      "value": "+",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "NAME",
+      "value": "基数",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 9,
+      "source_line": "        返回 自己.值 + 基数",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "DEDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "NAME",
+      "value": "带默认",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 16,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "NAME",
+      "value": "倍",
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 19,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 20,
+      "end_col": 20,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 22,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 23,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 10,
+      "source_line": "    函数 带默认(自己, 倍 = 2)：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "KEYWORD",
+      "value": "返回",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 15,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "OP",
+      "value": "*",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 19,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "NAME",
+      "value": "倍",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 11,
+      "source_line": "        返回 自己.值 * 倍",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "DEDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "NAME",
+      "value": "嵌套",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 12,
+      "source_line": "    函数 嵌套(自己)：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "KEYWORD",
+      "value": "返回",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 15,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "NAME",
+      "value": "取",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "OP",
+      "value": "+",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 21,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 13,
+      "source_line": "        返回 自己.取() + 1",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 14,
+      "source_line": "    函数 版本()：",
+      "type": "DEDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 14,
+      "source_line": "    函数 版本()：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 14,
+      "source_line": "    函数 版本()：",
+      "type": "NAME",
+      "value": "版本",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 14,
+      "source_line": "    函数 版本()：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 14,
+      "source_line": "    函数 版本()：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 14,
+      "source_line": "    函数 版本()：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 14,
+      "source_line": "    函数 版本()：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 15,
+      "source_line": "        返回 7",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 15,
+      "source_line": "        返回 7",
+      "type": "KEYWORD",
+      "value": "返回",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 12,
+      "line": 15,
+      "source_line": "        返回 7",
+      "type": "NUMBER",
+      "value": 7,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 15,
+      "source_line": "        返回 7",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "NAME",
+      "value": "a",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 7,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "NAME",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "NUMBER",
+      "value": 5,
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 16,
+      "source_line": "令 a = 甲(5)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "a",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 6,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "取",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "a",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 15,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "带闭包",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 19,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 20,
+      "end_col": 20,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "a",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 22,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 24,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "带默认",
+      "类型": "Token"
+    },
+    {
+      "col": 25,
+      "end_col": 26,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 26,
+      "end_col": 27,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 27,
+      "end_col": 28,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 29,
+      "end_col": 29,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "a",
+      "类型": "Token"
+    },
+    {
+      "col": 30,
+      "end_col": 31,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 31,
+      "end_col": 32,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "嵌套",
+      "类型": "Token"
+    },
+    {
+      "col": 33,
+      "end_col": 34,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 34,
+      "end_col": 35,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 35,
+      "end_col": 36,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 37,
+      "end_col": 37,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 38,
+      "end_col": 39,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 39,
+      "end_col": 40,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NAME",
+      "value": "版本",
+      "类型": "Token"
+    },
+    {
+      "col": 41,
+      "end_col": 42,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 42,
+      "end_col": 43,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 43,
+      "end_col": 44,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 17,
+      "source_line": "打印(a.取(), a.带闭包(), a.带默认(), a.嵌套(), 甲.版本())",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 19,
+      "source_line": "函数 读(x)：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 19,
+      "source_line": "函数 读(x)：",
+      "type": "NAME",
+      "value": "读",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 19,
+      "source_line": "函数 读(x)：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 6,
+      "line": 19,
+      "source_line": "函数 读(x)：",
+      "type": "NAME",
+      "value": "x",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 19,
+      "source_line": "函数 读(x)：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 19,
+      "source_line": "函数 读(x)：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 19,
+      "source_line": "函数 读(x)：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "KEYWORD",
+      "value": "返回",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "NAME",
+      "value": "x",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 10,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "NAME",
+      "value": "取",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 20,
+      "source_line": "    返回 x.取()",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "NAME",
+      "value": "b",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 7,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "NAME",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "NUMBER",
+      "value": 9,
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 21,
+      "source_line": "令 b = 甲(9)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NAME",
+      "value": "读",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 6,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NAME",
+      "value": "a",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 10,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NAME",
+      "value": "读",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 12,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NAME",
+      "value": "b",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 16,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NAME",
+      "value": "读",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 18,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NAME",
+      "value": "a",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 20,
+      "end_col": 21,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 22,
+      "source_line": "打印(读(a), 读(b), 读(a))",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 24,
+      "source_line": "函数 常量()：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 24,
+      "source_line": "函数 常量()：",
+      "type": "NAME",
+      "value": "常量",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 24,
+      "source_line": "函数 常量()：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 24,
+      "source_line": "函数 常量()：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 24,
+      "source_line": "函数 常量()：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 24,
+      "source_line": "函数 常量()：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 25,
+      "source_line": "    返回 42",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 25,
+      "source_line": "    返回 42",
+      "type": "KEYWORD",
+      "value": "返回",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 25,
+      "source_line": "    返回 42",
+      "type": "NUMBER",
+      "value": 42,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 25,
+      "source_line": "    返回 42",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 26,
+      "source_line": "类 盒：",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 26,
+      "source_line": "类 盒：",
+      "type": "KEYWORD",
+      "value": "类",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 26,
+      "source_line": "类 盒：",
+      "type": "NAME",
+      "value": "盒",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 26,
+      "source_line": "类 盒：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 26,
+      "source_line": "类 盒：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "KEYWORD",
+      "value": "函数",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "NAME",
+      "value": "初始化",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 27,
+      "source_line": "    函数 初始化(自己)：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 28,
+      "source_line": "        自己.回调 = 常量",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 28,
+      "source_line": "        自己.回调 = 常量",
+      "type": "NAME",
+      "value": "自己",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 28,
+      "source_line": "        自己.回调 = 常量",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 28,
+      "source_line": "        自己.回调 = 常量",
+      "type": "NAME",
+      "value": "回调",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 28,
+      "source_line": "        自己.回调 = 常量",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 28,
+      "source_line": "        自己.回调 = 常量",
+      "type": "NAME",
+      "value": "常量",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 28,
+      "source_line": "        自己.回调 = 常量",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "NAME",
+      "value": "盒一",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "NAME",
+      "value": "盒",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 29,
+      "source_line": "令 盒一 = 盒()",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "NAME",
+      "value": "盒一",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "NAME",
+      "value": "回调",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 30,
+      "source_line": "打印(盒一.回调())",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "NAME",
+      "value": "表",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "NUMBER",
+      "value": 3,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 14,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 32,
+      "source_line": "令 表 = [3, 1, 2]",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 33,
+      "source_line": "表.排序()",
+      "type": "NAME",
+      "value": "表",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 33,
+      "source_line": "表.排序()",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 33,
+      "source_line": "表.排序()",
+      "type": "NAME",
+      "value": "排序",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 33,
+      "source_line": "表.排序()",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 33,
+      "source_line": "表.排序()",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 33,
+      "source_line": "表.排序()",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 34,
+      "source_line": "表.反转()",
+      "type": "NAME",
+      "value": "表",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 34,
+      "source_line": "表.反转()",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 34,
+      "source_line": "表.反转()",
+      "type": "NAME",
+      "value": "反转",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 34,
+      "source_line": "表.反转()",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 34,
+      "source_line": "表.反转()",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 34,
+      "source_line": "表.反转()",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 35,
+      "source_line": "打印(表)",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 35,
+      "source_line": "打印(表)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 35,
+      "source_line": "打印(表)",
+      "type": "NAME",
+      "value": "表",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 35,
+      "source_line": "打印(表)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 35,
+      "source_line": "打印(表)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 10,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "STRING",
+      "value": " AbC ",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "NAME",
+      "value": "大写",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 24,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "STRING",
+      "value": " AbC ",
+      "类型": "Token"
+    },
+    {
+      "col": 25,
+      "end_col": 26,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 26,
+      "end_col": 27,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "NAME",
+      "value": "小写",
+      "类型": "Token"
+    },
+    {
+      "col": 28,
+      "end_col": 29,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 29,
+      "end_col": 30,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 30,
+      "end_col": 31,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 36,
+      "source_line": "打印(\" AbC \".大写(), \" AbC \".小写())",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "NAME",
+      "value": "字",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "OP",
+      "value": "{",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "STRING",
+      "value": "乙",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 13,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 18,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "STRING",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 21,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 23,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "OP",
+      "value": "}",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 37,
+      "source_line": "令 字 = {\"乙\": 2, \"甲\": 1}",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "NAME",
+      "value": "字",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 6,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "NAME",
+      "value": "键",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "NAME",
+      "value": "字",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 13,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 38,
+      "source_line": "打印(字.键(), 字.值())",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 39,
+      "source_line": "导入 json",
+      "type": "KEYWORD",
+      "value": "导入",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 7,
+      "line": 39,
+      "source_line": "导入 json",
+      "type": "NAME",
+      "value": "json",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 39,
+      "source_line": "导入 json",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 7,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "NAME",
+      "value": "json",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 11,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "NAME",
+      "value": "转文本",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 14,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 17,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 19,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 20,
+      "end_col": 21,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 40,
+      "source_line": "打印(json.转文本([1, 2]))",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 42,
+      "source_line": "令 d = {}",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 42,
+      "source_line": "令 d = {}",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 42,
+      "source_line": "令 d = {}",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 42,
+      "source_line": "令 d = {}",
+      "type": "OP",
+      "value": "{",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 42,
+      "source_line": "令 d = {}",
+      "type": "OP",
+      "value": "}",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 42,
+      "source_line": "令 d = {}",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 43,
+      "source_line": "d[1] = \"一\"",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 43,
+      "source_line": "d[1] = \"一\"",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 43,
+      "source_line": "d[1] = \"一\"",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 43,
+      "source_line": "d[1] = \"一\"",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 43,
+      "source_line": "d[1] = \"一\"",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 43,
+      "source_line": "d[1] = \"一\"",
+      "type": "STRING",
+      "value": "一",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 43,
+      "source_line": "d[1] = \"一\"",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "OP",
+      "value": "-",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 11,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "STRING",
+      "value": "负",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 44,
+      "source_line": "d[-2] = \"负\"",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 45,
+      "source_line": "d[真] = \"真\"",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 45,
+      "source_line": "d[真] = \"真\"",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 45,
+      "source_line": "d[真] = \"真\"",
+      "type": "KEYWORD",
+      "value": "真",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 45,
+      "source_line": "d[真] = \"真\"",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 45,
+      "source_line": "d[真] = \"真\"",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 45,
+      "source_line": "d[真] = \"真\"",
+      "type": "STRING",
+      "value": "真",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 45,
+      "source_line": "d[真] = \"真\"",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 46,
+      "source_line": "d[1.0] = \"浮点\"",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 46,
+      "source_line": "d[1.0] = \"浮点\"",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 5,
+      "line": 46,
+      "source_line": "d[1.0] = \"浮点\"",
+      "type": "NUMBER",
+      "value": 1.0,
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 46,
+      "source_line": "d[1.0] = \"浮点\"",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 46,
+      "source_line": "d[1.0] = \"浮点\"",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 13,
+      "line": 46,
+      "source_line": "d[1.0] = \"浮点\"",
+      "type": "STRING",
+      "value": "浮点",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 46,
+      "source_line": "d[1.0] = \"浮点\"",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 47,
+      "source_line": "d[2] = \"二\"",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 47,
+      "source_line": "d[2] = \"二\"",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 47,
+      "source_line": "d[2] = \"二\"",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 47,
+      "source_line": "d[2] = \"二\"",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 47,
+      "source_line": "d[2] = \"二\"",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 47,
+      "source_line": "d[2] = \"二\"",
+      "type": "STRING",
+      "value": "二",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 47,
+      "source_line": "d[2] = \"二\"",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NAME",
+      "value": "长度",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 7,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 13,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NAME",
+      "value": "键",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 18,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 20,
+      "end_col": 20,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 22,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 23,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 24,
+      "end_col": 24,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 25,
+      "end_col": 26,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 26,
+      "end_col": 27,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "-",
+      "类型": "Token"
+    },
+    {
+      "col": 27,
+      "end_col": 27,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 28,
+      "end_col": 29,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 29,
+      "end_col": 30,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 48,
+      "source_line": "打印(长度(d), d.键(), d[1], d[-2])",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 49,
+      "source_line": "d[1] = \"改\"",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 49,
+      "source_line": "d[1] = \"改\"",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 49,
+      "source_line": "d[1] = \"改\"",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 49,
+      "source_line": "d[1] = \"改\"",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 49,
+      "source_line": "d[1] = \"改\"",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 49,
+      "source_line": "d[1] = \"改\"",
+      "type": "STRING",
+      "value": "改",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 49,
+      "source_line": "d[1] = \"改\"",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 6,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "NAME",
+      "value": "键",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 13,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 50,
+      "source_line": "打印(d.键(), d[1])",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "NAME",
+      "value": "弹出",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "OP",
+      "value": "-",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 7,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 51,
+      "source_line": "d.弹出(-2)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 6,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NAME",
+      "value": "键",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 9,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NAME",
+      "value": "包含",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": "-",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 17,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 18,
+      "end_col": 19,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 21,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NAME",
+      "value": "d",
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 23,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 23,
+      "end_col": 24,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NAME",
+      "value": "包含",
+      "类型": "Token"
+    },
+    {
+      "col": 25,
+      "end_col": 26,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 26,
+      "end_col": 26,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 27,
+      "end_col": 28,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 28,
+      "end_col": 29,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 52,
+      "source_line": "打印(d.键(), d.包含(-2), d.包含(1))",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "NAME",
+      "value": "e",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": "{",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 13,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "STRING",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 18,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "STRING",
+      "value": "b",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 20,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 21,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 23,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 24,
+      "end_col": 24,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "NUMBER",
+      "value": 3,
+      "类型": "Token"
+    },
+    {
+      "col": 25,
+      "end_col": 26,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 27,
+      "end_col": 29,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "STRING",
+      "value": "丙",
+      "类型": "Token"
+    },
+    {
+      "col": 30,
+      "end_col": 31,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "OP",
+      "value": "}",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 53,
+      "source_line": "令 e = {1: \"甲\", \"b\": 2, 3: \"丙\"}",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "NAME",
+      "value": "f",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": "{",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 10,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "STRING",
+      "value": "b",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 13,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 16,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "NUMBER",
+      "value": 3,
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 21,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "STRING",
+      "value": "丙",
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 23,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 24,
+      "end_col": 24,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 25,
+      "end_col": 26,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 27,
+      "end_col": 29,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "STRING",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 30,
+      "end_col": 31,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "OP",
+      "value": "}",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 54,
+      "source_line": "令 f = {\"b\": 2, 3: \"丙\", 1: \"甲\"}",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NAME",
+      "value": "e",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 8,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": "==",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NAME",
+      "value": "f",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 12,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NAME",
+      "value": "e",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 14,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NAME",
+      "value": "键",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 19,
+      "end_col": 19,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NAME",
+      "value": "e",
+      "类型": "Token"
+    },
+    {
+      "col": 20,
+      "end_col": 21,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 21,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 22,
+      "end_col": 23,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 23,
+      "end_col": 24,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 24,
+      "end_col": 25,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 55,
+      "source_line": "打印(e == f, e.键(), e.值())",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 55,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:de4aeca76dd3771c",
+  "语料": "tests/cases/65_方法调用融合_M322.jsh"
+}

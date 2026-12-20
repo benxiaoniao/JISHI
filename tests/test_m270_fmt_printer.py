@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 from oracle.jishi import fmt_printer                      # noqa: E402
 from oracle.jishi import formatter as _格式化器            # noqa: E402
+from oracle.jishi import opcodes as _O                     # noqa: E402
 from oracle.jishi.compiler import compile_to_json          # noqa: E402
 from oracle.jishi.parser import parse_source               # noqa: E402
 
@@ -86,7 +87,16 @@ def _语义指纹(源: str):
             码["instrs"] = 原
         else:
             # 留前 4 个（op, a, b, c），丢最后 2 个（line, col）
-            码["instrs"] = [x for i, x in enumerate(原) if i % 每组 < 4]
+            # M322：`CALLM_FF/GG` 的 `c` 存的是「原 GET_ATTR 的列」（报错定位用），
+            # 不是语义操作数 —— 格式化会重排缩进/空白，列必然变（与 line/col 同理），
+            # 所以指纹里把它归一成 0；`a`/`b` 与指令序列一个不放过。
+            出 = []
+            for k in range(0, len(原), 每组):
+                op, a, b, c = 原[k:k + 4]
+                if op in (_O.Op.CALLM_FF, _O.Op.CALLM_GG):
+                    c = 0
+                出.extend((op, a, b, c))
+            码["instrs"] = 出
         码.pop("firstlineno", None)
     body.pop("checksum", None)
     body.pop("opcode_names", None)
