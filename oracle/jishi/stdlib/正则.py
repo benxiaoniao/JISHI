@@ -14,6 +14,22 @@ def _compile(模式):
     try:
         return _py_re.compile(模式)
     except _py_re.error as e:
+        msg = str(e)
+        # M321：内联标志相关的错，与 Rust 自有引擎的文案**逐字一致**
+        # （两个宿主都写 `(?i)` / `(?m)`，报错不应该一个中文一个英文）。
+        if "global flags not at the start" in msg:
+            raise RunValueError(
+                "正则表达式写错了：全局标志（如 (?i)）只能写在表达式最开头；"
+                "只想作用一小段请写 (?i:...)")
+        if "missing -, : or )" in msg:
+            raise RunValueError("正则表达式写错了：标志组写错了：`(?i)` 或 `(?i:...)`")
+        if "missing ), unterminated subpattern" in msg:
+            raise RunValueError("正则表达式写错了：括号没有配对")
+        m = _py_re.match(r"unknown extension \?(\w)", msg)
+        if m:
+            raise RunValueError(
+                f"正则表达式写错了：不支持的标志或分组「{m.group(1)}」"
+                "（只支持标志 i、m；分组支持 `(?:`、`(?=`、`(?!`、`(?P<名>`）")
         raise RunValueError(f"正则表达式写错了：{e}")
 
 

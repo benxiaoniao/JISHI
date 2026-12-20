@@ -116,7 +116,9 @@ class _打印:
         # 🔴 **只有「声明新名字」才带 `令`**。
         #    `字典["k"] = 1` / `对象.字段 = 1` 是**对已有东西赋值**，写 `令` 是错的
         #    （解析回来会报「需要赋值符号」—— 闸门第一次跑就撞上了这条）。
-        声明 = isinstance(n.target, (A.Name, A.TargetList))
+        声明 = isinstance(n.target, A.Name) or (
+            isinstance(n.target, A.TargetList)
+            and all(isinstance(m, A.Name) for m in n.target.names))
         前缀 = "令 " if 声明 else ""
         self.行们.append(
             f"{前}{前缀}{self.表达式(n.target)} {n.op} {self.表达式(n.value)}")
@@ -323,7 +325,8 @@ class _打印:
         return (文, 原子)
 
     def _e_TargetList(self, n: A.TargetList):
-        名们 = [m.id for m in n.names]
+        名们 = [m.id if isinstance(m, A.Name) else self.表达式(m)
+                for m in n.names]
         if n.star_index is not None and 0 <= n.star_index < len(名们):
             名们[n.star_index] = "*" + 名们[n.star_index]
         return (", ".join(名们), 原子)

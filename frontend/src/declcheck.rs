@@ -293,10 +293,24 @@ impl 扫 {
                 }
                 if let J::Node(t) = 字段(st, "target") {
                     match t.kind {
-                        "Name" | "TargetList" => {
+                        "Name" => {
                             let ns: Vec<String> = 目标名(t).iter().map(|x| 名字id(x)).collect();
                             for x in ns {
                                 self.绑定(x);
+                            }
+                        }
+                        "TargetList" => {
+                            if let J::List(items) = 字段(t, "names") {
+                                for it in items.clone() {
+                                    if let J::Node(sub) = it {
+                                        if sub.kind == "Name" {
+                                            self.绑定(名字id(&sub));
+                                        } else {
+                                            // M321：下标 / 属性目标底下的表达式是读
+                                            self.表达式(&J::Node(sub));
+                                        }
+                                    }
+                                }
                             }
                         }
                         _ => self.表达式(字段(st, "target")),

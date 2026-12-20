@@ -202,9 +202,14 @@ class _扫:
             for n in _目标名字(st):
                 self._绑定(n.id)
             # 非名字目标（下标 / 属性）**不算绑定**（B3/B4 的口径）——
-            # 但它们底下的表达式要看（里面可能有匿名函数）
+            # 但它们底下的表达式要看（里面可能有匿名函数）；M321 起解包目标
+            # 列表里也可能混着下标 / 属性，逐个看。
             t = st.target
-            if not isinstance(t, (A.Name, A.TargetList)):
+            if isinstance(t, A.TargetList):
+                for sub in t.names:
+                    if not isinstance(sub, A.Name):
+                        self._表达式(sub)
+            elif not isinstance(t, A.Name):
                 self._表达式(t)
         elif isinstance(st, A.ExprStmt):
             self._表达式(st.expr)

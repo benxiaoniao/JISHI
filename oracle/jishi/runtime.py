@@ -3387,6 +3387,28 @@ def _m_list_slice(obj, args, node):
     return obj[起:止]
 
 
+def _m_list_safe_get(obj, args, node):
+    """`列表.安全取(下标, 默认=空)`（M321）：与下标读同口径，越界给默认值。
+
+    - 支持负下标（-1 是最后一个）；越界（太大 / 太小 / 空列表）**不报错**，给默认值；
+    - 非整数下标报类型错误（`真`/`假` 不算整数）；
+    - 默认值省略时是 `空`。字典对应的容错读是 `字典.获取(键, 默认)`。
+    """
+    _need_args("安全取", args, node, 1, 2)
+    idx = args[0]
+    if isinstance(idx, bool) or not isinstance(idx, int):
+        raise RunTypeError(
+            f"「安全取」的下标要整数，但传了「{type_name(idx)}」",
+            line=node.line, col=node.col,
+            hint="下标从 0 开始，负数从末尾数（-1 是最后一个）；越界时返回默认值")
+    default = args[1] if len(args) == 2 else None
+    n = len(obj)
+    j = idx + n if idx < 0 else idx
+    if 0 <= j < n:
+        return obj[j]
+    return default
+
+
 def _m_list_reduce(obj, args, node):
     """归约（M24.4）：把列表收敛成一个值。归约(函数(累计, 元素)：…, 初值)。"""
     _need_args("归约", args, node, 2, 2)
@@ -3548,6 +3570,7 @@ LIST_METHODS = {
     "排序按比较": _m_list_sort_by_cmp,
     "归约": _m_list_reduce,
     "切片": _m_list_slice,
+    "安全取": _m_list_safe_get,
 }
 
 # -- 集合方法（M24.1）-----------------------------------------------------

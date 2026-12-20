@@ -245,13 +245,14 @@ class Name(Node):
 
 @dataclass(kw_only=True)
 class TargetList(Node):
-    """解包赋值目标：令 a, b = ... 中的「a, b」（仅简单名字）。
+    """解包赋值目标：`a, b = ...` / `结果[j], 结果[j+1] = ...` 里的目标列表。
 
-    `star_index`（M25）不为 None 时表示带星号：`令 a, *余 = …`，
-    该位置的元素收集「其余」成列表，其余位置取首尾对应的单个元素。
+    M321 起 `names` 里除了 `Name` 还可以是 `Subscript` / `Attr`（下标或属性
+    目标，只用于裸 `=`，不能是复合赋值、也不能配星号）；`令 a, *余 = …`
+    仍只收简单名字，`star_index` 指出星号所在位置（None = 没有星号）。
     """
 
-    names: list[Name]
+    names: list[Node]
     star_index: Optional[int] = None
 
 

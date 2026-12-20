@@ -391,8 +391,13 @@ fn collect_stmt(st: &J, scope: usize, c: &mut Collector, 块内: Option<usize>) 
                 let tn = node_of(target).unwrap();
                 for name_node in as_list(nf(tn, "names")) {
                     if let Some(m) = node_of(name_node) {
-                        let id = as_jstr(nf(m, "id")).to_string();
-                        c.scopes[scope].bound.insert(id);
+                        if m.kind == "Name" {
+                            let id = as_jstr(nf(m, "id")).to_string();
+                            c.scopes[scope].bound.insert(id);
+                        } else {
+                            // M321：下标 / 属性目标里的名字是**读**
+                            collect_expr(name_node, scope, c);
+                        }
                     }
                 }
             } else {
@@ -1158,11 +1163,55 @@ impl<'a> Emitter<'a> {
                 let star_i = if is_null(star) { -1 } else { as_int(star) };
                 let names = as_list(nf(tn, "names"));
                 let count = names.len() as i64;
-                self.compile_expr(value);
-                self.emit(op::UNPACK, Some(n), count, star_i, 0);
-                for name_node in names {
-                    let id = as_jstr(nf(node_of(name_node).unwrap(), "id")).to_string();
-                    self.store_name(&id, Some(n));
+                let all_names = names.iter().all(|x| {
+                    matches!(node_of(x), Some(m) if m.kind == "Name")
+                });
+                if all_names {
+                    self.compile_expr(value);
+                    self.emit(op::UNPACK, Some(n), count, star_i, 0);
+                    for name_node in names {
+                        let id = as_jstr(nf(node_of(name_node).unwrap(), "id")).to_string();
+                        self.store_name(&id, Some(n));
+                    }
+                } else {
+                    // M321：下标 / 属性目标（或混着名字）——先解到临时槽，再从左到右
+                    // 逐个求值目标并写入（RHS 只求值一次，与 Python 前端同序同指令）。
+                    self.compile_expr(value);
+                    self.emit(op::UNPACK, Some(n), count, star_i, 0);
+                    let mut slots: Vec<i64> = Vec::new();
+                    for _ in names.iter() {
+                        slots.push(self.new_tmp());
+                    }
+                    for slot in &slots {
+                        self.emit(op::STORE_FAST, Some(n), *slot, 0, 0);
+                    }
+                    for (tgt, slot) in names.iter().zip(slots.into_iter()) {
+                        let m = match node_of(tgt) {
+                            Some(m) => m,
+                            None => continue,
+                        };
+                        match m.kind {
+                            "Name" => {
+                                let id = as_jstr(nf(m, "id")).to_string();
+                                self.emit(op::LOAD_FAST, Some(n), slot, 0, 0);
+                                self.store_name(&id, Some(n));
+                            }
+                            "Subscript" => {
+                                self.compile_expr(nf(m, "obj"));
+                                self.compile_expr(nf(m, "index"));
+                                self.emit(op::LOAD_FAST, Some(n), slot, 0, 0);
+                                self.emit(op::SET_ITEM, Some(n), 0, 0, 0);
+                            }
+                            "Attr" => {
+                                let attr = as_jstr(nf(m, "attr")).to_string();
+                                let name_i = self.name_idx(&attr);
+                                self.compile_expr(nf(m, "obj"));
+                                self.emit(op::LOAD_FAST, Some(n), slot, 0, 0);
+                                self.emit(op::SET_ATTR, Some(n), name_i, 0, 0);
+                            }
+                            _ => panic!("不支持的赋值目标：{}", m.kind),
+                        }
+                    }
                 }
             }
             "Name" => {

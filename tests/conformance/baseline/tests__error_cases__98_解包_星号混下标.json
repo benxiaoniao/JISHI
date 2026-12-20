@@ -1,0 +1,239 @@
+{
+  "ast": null,
+  "bytecode": null,
+  "diagnostics": {
+    "下划线": [
+      7,
+      8
+    ],
+    "修正": null,
+    "列": 7,
+    "提示": null,
+    "标题": "这里出现了意外的内容",
+    "消息": "带星号「*」的解包只支持普通变量名，不能和下标/属性目标混用",
+    "渲染": "错误 E0201：这里出现了意外的内容（带星号「*」的解包只支持普通变量名，不能和下标/属性目标混用）\n  ┌─ tests/error_cases/98_解包_星号混下标.jsh:3:7\n  │\n  3 │ 列[0], *余 = [3, 4]\n    │       ~^\n  │",
+    "码": "E0201",
+    "行": 3,
+    "阶段": "语法"
+  },
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NAME",
+      "value": "列",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "NAME",
+      "value": "列",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "NUMBER",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": "*",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "NAME",
+      "value": "余",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 13,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "NUMBER",
+      "value": 3,
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 16,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "NUMBER",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 18,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "列[0], *余 = [3, 4]",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:71e33f47e0ebfcbf",
+  "语料": "tests/error_cases/98_解包_星号混下标.jsh"
+}

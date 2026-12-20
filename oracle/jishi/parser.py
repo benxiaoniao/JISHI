@@ -15,6 +15,7 @@ from typing import Optional
 from . import ast_nodes as A
 from . import errors
 from .errors import (
+    JishiError,
     LexKeywordGlueError,
     ParseBlockError,
     ParseMissingColonError,
@@ -874,53 +875,69 @@ class Parser:
             line=line, col=col)
 
     def _try_parse_tuple_assign(self) -> Optional[A.Node]:
-        """探测「名字 , 名字 … = 表达式」；不匹配则返回 None 不消耗 token。
+        """探测「目标 , 目标 … = 表达式」；不匹配则返回 None 不消耗 token。
 
-        M25 起支持星号解包：`令 甲, *余 = [1, 2, 3]`、`令 *头, 尾 = …`。
+        目标可以是普通变量名，M321 起也可以是下标 / 属性（`结果[0], 结果[1] = …`、
+        `对象.甲, 列[0] = …`）；带星号的解包只收普通变量名。
+        走试探解析：失败就恢复 `self.pos`，让正常表达式语句路径处理。
         """
-        i = 0
-        specs: list[tuple[bool, Token]] = []      # (是否带星号, 名字 token)
+        saved = self.pos
+        start_tok = self._peek()
+        specs: list[tuple[Optional[Token], Token, A.Node]] = []  # (星号 token|None, 目标起点 token, 目标节点)
+        saw_comma = False
         while True:
-            t = self._peek(i)
-            is_star = False
-            if t.type == "OP" and t.value == "*":
-                is_star = True
-                t = self._peek(i + 1)
-                i += 1
-            if t.type != "NAME":
+            star_tok: Optional[Token] = None
+            if self._at_op("*"):
+                star_tok = self._next()
+            tgt_tok = self._peek()
+            try:
+                tgt = self._parse_postfix()
+            except JishiError:
+                self.pos = saved
                 return None
-            nxt = self._peek(i + 1)
-            if nxt.type == "OP" and nxt.value == ",":
-                specs.append((is_star, t))
-                i += 2
+            specs.append((star_tok, tgt_tok, tgt))
+            if self._at_op(","):
+                self._next()
+                saw_comma = True
                 continue
-            if nxt.type == "OP" and nxt.value == "=" and len(specs) >= 1:
-                specs.append((is_star, t))     # 最后一个名字
-                break
+            break
+        if not saw_comma or len(specs) < 2 or not self._at_op("="):
+            self.pos = saved
             return None
 
-        # 确认是解包赋值：真正消耗这些 token
-        first = specs[0][1]
-        nodes: list[A.Name] = []
+        # 确认是解包赋值：校验并真正构造 AST（此时 token 已消耗到 `=`）
+        if any(st is not None for st, _tt, _tg in specs) and any(
+                not isinstance(tg, A.Name) for _st, _tt, tg in specs):
+            star_tok = next(st for st, _tt, _tg in specs if st is not None)
+            self._err(ParseUnexpectedError,
+                      "带星号「*」的解包只支持普通变量名，不能和下标/属性目标混用",
+                      tok=star_tok)
+        nodes: list[A.Node] = []
         star_index: Optional[int] = None
-        for k, (is_star, tok) in enumerate(specs):
-            if is_star:
-                self._next()                   # 消费「*」
+        for k, (star_tok, tgt_tok, tgt) in enumerate(specs):
+            if star_tok is not None:
                 if star_index is not None:
                     self._err(ParseUnexpectedError,
-                              "解包赋值里只能有一个「*」", tok=tok)
+                              "解包赋值里只能有一个「*」", tok=star_tok)
+                if not isinstance(tgt, A.Name):
+                    self._err(ParseUnexpectedError,
+                              "星号「*」只能配普通变量名；下标或属性目标直接写完整目标就行",
+                              tok=star_tok)
                 star_index = k
-            name_tok = self._next()            # 消费名字
-            nodes.append(A.Name(id=name_tok.value, line=name_tok.line,
-                                col=name_tok.col))
-            if k < len(specs) - 1:
-                self._next()                   # 消费逗号
+            if not isinstance(tgt, (A.Name, A.Subscript, A.Attr)):
+                what = ("调用的结果" if isinstance(tgt, A.Call)
+                        else "这个表达式")
+                self._err(ParseUnexpectedError,
+                          f"不能给{what}赋值——赋值目标只能是变量名、下标或属性",
+                          hint="例如：结果[0], 结果[1] = 1, 2 或 对象.字段, 列[i] = …",
+                          tok=tgt_tok)
+            nodes.append(tgt)
         self._next()                           # 消费「=」
         value = self._parse_value_tuple()
         return A.Assign(
             target=A.TargetList(names=nodes, star_index=star_index,
-                                line=first.line, col=first.col),
-            op="=", value=value, line=first.line, col=first.col,
+                                line=start_tok.line, col=start_tok.col),
+            op="=", value=value, line=start_tok.line, col=start_tok.col,
             # 🔴 **M296**：这条是**裸**解包赋值（用户没写 `令`）——
             # 与 `令 甲, 乙 = …` 走的是两个入口。要标成 `decl=False`，
             # 否则 `declcheck` 认不出「函数里漏写 `令`」。

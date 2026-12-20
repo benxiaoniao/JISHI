@@ -1,0 +1,277 @@
+{
+  "ast": {
+    "body": [
+      {
+        "alias": null,
+        "col": 1,
+        "from_local": false,
+        "from_python": false,
+        "line": 2,
+        "name": "正则",
+        "类型": "Import"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "col": 7,
+              "line": 3,
+              "value": "a(?i)b",
+              "类型": "Str"
+            },
+            {
+              "col": 17,
+              "line": 3,
+              "value": "AB",
+              "类型": "Str"
+            }
+          ],
+          "col": 6,
+          "func": {
+            "attr": "搜索",
+            "attr_col": 4,
+            "attr_line": 3,
+            "col": 3,
+            "line": 3,
+            "obj": {
+              "col": 1,
+              "id": "正则",
+              "line": 3,
+              "类型": "Name"
+            },
+            "类型": "Attr"
+          },
+          "keywords": [],
+          "line": 3,
+          "类型": "Call"
+        },
+        "line": 3,
+        "类型": "ExprStmt"
+      }
+    ],
+    "col": 1,
+    "line": 1,
+    "类型": "Program"
+  },
+  "bytecode": {
+    "checksum": "27df5c95a68d6dfc72a34fad7e05fac7f48b39a396fd8aa9f17d446392187084",
+    "format": "jishi-bytecode",
+    "payload": {
+      "codes": [
+        {
+          "cellvars": [],
+          "firstlineno": 1,
+          "freevars": [],
+          "instrs": [
+            31,
+            0,
+            0,
+            -1,
+            2,
+            1,
+            3,
+            0,
+            0,
+            0,
+            2,
+            1,
+            2,
+            0,
+            0,
+            0,
+            3,
+            1,
+            25,
+            1,
+            0,
+            0,
+            3,
+            3,
+            1,
+            0,
+            0,
+            0,
+            3,
+            7,
+            1,
+            1,
+            0,
+            0,
+            3,
+            17,
+            20,
+            2,
+            -1,
+            0,
+            3,
+            6,
+            38,
+            0,
+            0,
+            0,
+            3,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "<模块>",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        }
+      ],
+      "consts": [
+        {
+          "t": "str",
+          "v": "a(?i)b"
+        },
+        {
+          "t": "str",
+          "v": "AB"
+        }
+      ],
+      "filename": "tests/error_cases/100_正则_全局标志不在开头.jsh",
+      "kw_names": [],
+      "main": 0,
+      "names": [
+        "正则",
+        "搜索"
+      ]
+    },
+    "version": 4
+  },
+  "diagnostics": null,
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 2,
+      "source_line": "导入 正则",
+      "type": "KEYWORD",
+      "value": "导入",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 2,
+      "source_line": "导入 正则",
+      "type": "NAME",
+      "value": "正则",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "导入 正则",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "NAME",
+      "value": "正则",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 4,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "NAME",
+      "value": "搜索",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 14,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "STRING",
+      "value": "a(?i)b",
+      "类型": "Token"
+    },
+    {
+      "col": 15,
+      "end_col": 16,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 17,
+      "end_col": 20,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "STRING",
+      "value": "AB",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 22,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "正则.搜索(\"a(?i)b\", \"AB\")",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:7b77d3fef91af662",
+  "语料": "tests/error_cases/100_正则_全局标志不在开头.jsh"
+}

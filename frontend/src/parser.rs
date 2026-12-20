@@ -1135,62 +1135,88 @@ impl Parser {
             ("target", target), ("iter", it), ("condition", condition)]))
     }
 
-    /// 探测「名字 , 名字 … = 表达式」；不匹配则返回 None 不消耗 token
+    /// 探测「目标 , 目标 … = 表达式」；不匹配则返回 None 并恢复位置。
+    ///
+    /// 目标可以是普通名字，M321 起也可以是下标 / 属性（`结果[0], 结果[1] = …`、
+    /// `对象.甲, 列[0] = …`）；带星号的解包只收普通变量名。
     fn try_parse_tuple_assign(&mut self) -> R<Option<Node>> {
-        let mut i = 0usize;
-        let mut specs: Vec<(bool, Tok)> = Vec::new();
+        let saved = self.pos;
+        let start_tok = self.cur().clone();
+        let mut specs: Vec<(Option<Tok>, Tok, J)> = Vec::new();
+        let mut saw_comma = false;
         loop {
-            let mut t = self.peek(i).clone();
-            let mut is_star = false;
-            if t.kind == "OP" && tok_is_str(&t, "*") {
-                is_star = true;
-                t = self.peek(i + 1).clone();
-                i += 1;
-            }
-            if t.kind != "NAME" {
-                return Ok(None);
-            }
-            let nxt = self.peek(i + 1).clone();
-            if nxt.kind == "OP" && tok_is_str(&nxt, ",") {
-                specs.push((is_star, t));
-                i += 2;
+            let star_tok = if self.at_op("*") { Some(self.advance()) } else { None };
+            let tgt_tok = self.cur().clone();
+            let tgt = match self.parse_postfix() {
+                Ok(t) => t,
+                Err(_) => {
+                    self.pos = saved;
+                    return Ok(None);
+                }
+            };
+            specs.push((star_tok, tgt_tok, tgt));
+            if self.at_op(",") {
+                self.advance();
+                saw_comma = true;
                 continue;
             }
-            if nxt.kind == "OP" && tok_is_str(&nxt, "=") && !specs.is_empty() {
-                specs.push((is_star, t));
-                break;
-            }
+            break;
+        }
+        if !saw_comma || specs.len() < 2 || !self.at_op("=") {
+            self.pos = saved;
             return Ok(None);
         }
 
-        let first = specs[0].1.clone();
+        // 确认是解包赋值：校验并构造 AST
+        let kind_of = |x: &J| -> &'static str {
+            match x { J::Node(n) => n.kind, _ => "" }
+        };
+        if specs.iter().any(|(st, _, _)| st.is_some())
+            && specs.iter().any(|(_, _, tg)| kind_of(tg) != "Name")
+        {
+            let st = specs.iter().find_map(|(st, _, _)| st.clone()).unwrap();
+            return Err(self.err_tok(
+                E_UNEXPECTED,
+                "带星号「*」的解包只支持普通变量名，不能和下标/属性目标混用",
+                None, &st, None));
+        }
         let mut nodes: Vec<J> = Vec::new();
         let mut star_index: Option<i64> = None;
-        for (k, (is_star, tok)) in specs.iter().enumerate() {
-            if *is_star {
-                self.advance();       // 消费「*」
+        for (k, (star_tok, tgt_tok, tgt)) in specs.into_iter().enumerate() {
+            let kind = match &tgt {
+                J::Node(n) => n.kind,
+                _ => "",
+            };
+            if let Some(st) = star_tok {
                 if star_index.is_some() {
                     return Err(self.err_tok(E_UNEXPECTED,
                                             "解包赋值里只能有一个「*」",
-                                            None, tok, None));
+                                            None, &st, None));
+                }
+                if kind != "Name" {
+                    return Err(self.err_tok(
+                        E_UNEXPECTED,
+                        "星号「*」只能配普通变量名；下标或属性目标直接写完整目标就行",
+                        None, &st, None));
                 }
                 star_index = Some(k as i64);
             }
-            let name_tok = self.advance();
-            let v = match &name_tok.value {
-                Value::Str(x) => x.clone(), _ => String::new(),
-            };
-            nodes.push(nj("Name", name_tok.line as i64, name_tok.col as i64,
-                          vec![("id", s(&v))]));
-            if k < specs.len() - 1 {
-                self.advance();       // 消费逗号
+            if !matches!(kind, "Name" | "Subscript" | "Attr") {
+                let what = if kind == "Call" { "调用的结果" } else { "这个表达式" };
+                return Err(self.err_tok(
+                    E_UNEXPECTED,
+                    format!("不能给{}赋值——赋值目标只能是变量名、下标或属性", what),
+                    Some("例如：结果[0], 结果[1] = 1, 2 或 对象.字段, 列[i] = …"
+                         .to_string()),
+                    &tgt_tok, None));
             }
+            nodes.push(tgt);
         }
         self.advance();               // 消费「=」
         let value = self.parse_value_tuple()?;
-        Ok(Some(Node::new("Assign", first.line as i64, first.col as i64)
-                .f("target", nj("TargetList", first.line as i64,
-                                first.col as i64, vec![
+        Ok(Some(Node::new("Assign", start_tok.line as i64, start_tok.col as i64)
+                .f("target", nj("TargetList", start_tok.line as i64,
+                                start_tok.col as i64, vec![
                                     ("names", J::List(nodes)),
                                     ("star_index", match star_index {
                                         Some(i) => J::Int(i), None => J::Null }),

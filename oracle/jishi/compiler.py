@@ -100,8 +100,12 @@ def _collect_stmt(st: A.Node, scope: _Scope,
             if st.op != "=":          # 复合赋值要先读旧值
                 scope.used.add(st.target.id)
         elif isinstance(st.target, A.TargetList):
-            for name_node in st.target.names:
-                scope.bound.add(name_node.id)
+            for tgt in st.target.names:
+                if isinstance(tgt, A.Name):
+                    scope.bound.add(tgt.id)
+                else:
+                    # M321：下标 / 属性目标里的名字是**读**（与下面 else 分支同理）
+                    _collect_expr(tgt, scope, func_scopes)
         else:
             # M213b（W3/W4/W21 同一根因）：非「名字」的赋值目标（下标 / 属性）
             # 里的名字是**读**，必须进 used —— 否则包模块被包成外壳函数之后，
@@ -673,11 +677,42 @@ class _Emitter:
         if isinstance(target, A.TargetList):
             # 解包赋值：令 a, b = ...（复合赋值已在 parser 报错）
             star = getattr(target, "star_index", None)
+            if all(isinstance(t, A.Name) for t in target.names):
+                self.compile_expr(st.value)
+                self.emit(O.Op.UNPACK, st, len(target.names),
+                          -1 if star is None else star)
+                for name_node in target.names:
+                    self.store_name(name_node.id, st)
+                return
+            # M321：目标是下标 / 属性（或混着名字）。先把解出来的每个值落到
+            # 隐藏临时槽，再**从左到右**逐个求值目标并写入：
+            #   RHS 只求值一次；目标里的 obj / index 在赋值那一刻才求值。
             self.compile_expr(st.value)
             self.emit(O.Op.UNPACK, st, len(target.names),
                       -1 if star is None else star)
-            for name_node in target.names:
-                self.store_name(name_node.id, st)
+            slots = []
+            for _t in target.names:
+                slots.append(self.new_tmp())
+            for slot in slots:
+                self.emit(O.Op.STORE_FAST, st, slot)
+            for tgt, slot in zip(target.names, slots):
+                if isinstance(tgt, A.Name):
+                    self.emit(O.Op.LOAD_FAST, st, slot)
+                    self.store_name(tgt.id, st)
+                elif isinstance(tgt, A.Subscript):
+                    self.compile_expr(tgt.obj)
+                    self.compile_expr(tgt.index)
+                    self.emit(O.Op.LOAD_FAST, st, slot)
+                    self.emit(O.Op.SET_ITEM, st)
+                elif isinstance(tgt, A.Attr):
+                    name_i = self.name_idx(tgt.attr)
+                    self.compile_expr(tgt.obj)
+                    self.emit(O.Op.LOAD_FAST, st, slot)
+                    self.emit(O.Op.SET_ATTR, st, name_i)
+                else:
+                    raise JishiError("不支持的赋值目标",
+                                     line=getattr(tgt, "line", st.line),
+                                     col=getattr(tgt, "col", st.col))
             return
         if isinstance(target, A.Name):
             if st.op == "=":
@@ -1413,7 +1448,8 @@ class _Emitter:
                 if isinstance(目标, A.Name):
                     出.append(目标.id)
                 elif isinstance(目标, A.TargetList):
-                    出.extend(n.id for n in getattr(目标, "names", []) or [])
+                    出.extend(n.id for n in getattr(目标, "names", []) or []
+                              if isinstance(n, A.Name))
             elif isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
                 名 = getattr(st, "name", None)
                 if 名:

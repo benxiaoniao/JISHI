@@ -12,14 +12,15 @@
 //! | 字符类 | `[abc]` `[^abc]` `[a-z]`，类内可用 `\d` `\w` `\s` |
 //! | 量词 | `*` `+` `?` `{m}` `{m,}` `{m,n}`，以及非贪婪 `*?` `+?` `??` `{m,n}?` |
 //! | 分组 | `(...)` `(?:...)` `(?P<名>...)`（名字只作文档） |
+//! | 内联标志（M321） | `(?i)` 忽略大小写、`(?m)` 多行（`^`/`$` 匹配每行）—— 可连写 `(?im)`，写在开头作用全串；`(?i:...)` / `(?-i:...)` 只作用一组 |
 //! | 前后查看 | `(?=...)` `(?!...)` |
 //! | 锚点 | `^` `$` `\A` `\Z` `\b` `\B` |
 //! | 简写类 | `\d` `\D` `\w` `\W` `\s` `\S`（都按 Unicode 判，与 Python 3 一致） |
 //! | 反向引用 | `\1`…`\9` |
 //! | 转义 | `\n` `\t` `\r` `\f` `\v` `\0` `\xHH` `\uXXXX` `\\` 等 |
 //!
-//! **不支持**（会明确报错或按字面处理，不会静默给错）：内联标志
-//! `(?i)`、`(?m)`、`(?s)`、占有量词 `*+`、条件组、`\p{...}`。
+//! **不支持**（会明确报错或按字面处理，不会静默给错）：`(?s)` / `(?x)` 等其它标志、
+//! 占有量词 `*+`、条件组、`\p{...}`。
 //!
 //! `查找全部` 的返回形状照 Python 的 `findall`：没有分组给「整个匹配」，
 //! 一个分组给「那个分组」，两个以上给元组（基石这边是列表）。
@@ -115,17 +116,20 @@ enum CItem {
 
 #[derive(Clone, Debug)]
 enum Node {
-    Char(char),
+    /// `icase` 来自内联标志 `(?i)`（解析期就烘进节点，匹配期不用带状态）
+    Char { c: char, icase: bool },
     Any,
-    Class { neg: bool, items: Vec<CItem> },
-    Start,
-    End,
+    Class { neg: bool, items: Vec<CItem>, icase: bool },
+    /// `^` —— `multiline` 来自 `(?m)`（行首也匹配）
+    Start { multiline: bool },
+    /// `$` —— `multiline` 来自 `(?m)`（行尾也匹配）
+    End { multiline: bool },
     TextStart,
     TextEnd,
     WordBoundary(bool),
     Group { idx: usize, capturing: bool, inner: Box<Node> },
     Look { neg: bool, inner: Box<Node> },
-    BackRef(usize),
+    BackRef { idx: usize, icase: bool },
     Concat(Vec<Node>),
     Alt(Vec<Node>),
     Repeat { inner: Box<Node>, min: u32, max: u32, greedy: bool },
@@ -182,6 +186,9 @@ struct Parser {
     p: Vec<char>,
     i: usize,
     ngroups: usize,
+    /// 当前生效的内联标志（M321）：`(?i)` 忽略大小写、`(?m)` 多行
+    icase: bool,
+    multiline: bool,
 }
 
 impl Parser {
@@ -191,6 +198,42 @@ impl Parser {
 
     fn bad<T>(&self, msg: &str) -> Result<T, JishiError> {
         Err(err("值错误", format!("正则表达式写错了：{msg}")))
+    }
+
+    /// 解析 `(?im-...)` 里的标志字母（停在 `:` 或 `)` 上）。
+    fn consume_flags(&mut self) -> Result<(bool, bool), JishiError> {
+        let mut ic = self.icase;
+        let mut ml = self.multiline;
+        let mut neg = false;
+        let mut saw = false;
+        while let Some(c) = self.peek() {
+            match c {
+                'i' => {
+                    saw = true;
+                    if neg { ic = false } else { ic = true }
+                    self.i += 1;
+                }
+                'm' => {
+                    saw = true;
+                    if neg { ml = false } else { ml = true }
+                    self.i += 1;
+                }
+                '-' if !neg => {
+                    neg = true;
+                    self.i += 1;
+                }
+                '-' => return self.bad("标志组里「-」写了两次"),
+                ':' | ')' => break,
+                other => {
+                    return self.bad(&format!(
+                        "不支持的标志「{other}」（只支持 i 和 m）"));
+                }
+            }
+        }
+        if !saw {
+            return self.bad("标志组里没写标志（例如 (?i) 或 (?im:...)）");
+        }
+        Ok((ic, ml))
     }
 
     fn alt(&mut self) -> Result<Node, JishiError> {
@@ -343,9 +386,45 @@ impl Parser {
                             }
                             self.i += 1;
                         }
+                        Some(fc) if fc == 'i' || fc == 'm' || fc == '-' => {
+                            // M321：内联标志。`(?i:...)` 只作用这一组；
+                            // 独立的 `(?i)` 只能写在最开头（compile() 已剥掉），
+                            // 写在中途与 Python 3.11+ 一样报错。
+                            let (on_i, on_m) = self.consume_flags()?;
+                            match self.peek() {
+                                Some(':') => {
+                                    self.i += 1;
+                                    let save_i = self.icase;
+                                    let save_m = self.multiline;
+                                    self.icase = on_i;
+                                    self.multiline = on_m;
+                                    let inner = self.alt()?;
+                                    self.icase = save_i;
+                                    self.multiline = save_m;
+                                    if self.peek() != Some(')') {
+                                        return self.bad("括号没有配对");
+                                    }
+                                    self.i += 1;
+                                    return Ok(inner);
+                                }
+                                Some(')') => {
+                                    return self.bad(
+                                        "全局标志（如 (?i)）只能写在表达式最开头；\
+                                         只想作用一小段请写 (?i:...)");
+                                }
+                                _ => return self.bad("标志组写错了：`(?i)` 或 `(?i:...)`"),
+                            }
+                        }
                         other => {
+                            if let Some(oc) = other {
+                                if oc.is_ascii_alphabetic() {
+                                    return self.bad(&format!(
+                                        "不支持的标志或分组「{oc}」（只支持标志 i、m；\
+                                         分组支持 `(?:`、`(?=`、`(?!`、`(?P<名>`）"));
+                                }
+                            }
                             return self.bad(&format!(
-                                "不支持的分组写法 `(?{}`（目前只支持 `(?:`、`(?=`、`(?!`、`(?P<名>`)",
+                                "不支持的分组写法 `(?{}`（目前只支持 `(?:`、`(?=`、`(?!`、`(?P<名>`、`(?i)`、`(?m)`）",
                                 other.unwrap_or(' ')
                             ))
                         }
@@ -373,16 +452,16 @@ impl Parser {
             }
             '^' => {
                 self.i += 1;
-                Ok(Node::Start)
+                Ok(Node::Start { multiline: self.multiline })
             }
             '$' => {
                 self.i += 1;
-                Ok(Node::End)
+                Ok(Node::End { multiline: self.multiline })
             }
             '\\' => self.escape_atom(),
             _ => {
                 self.i += 1;
-                Ok(Node::Char(c))
+                Ok(Node::Char { c, icase: self.icase })
             }
         }
     }
@@ -434,7 +513,7 @@ impl Parser {
         if items.is_empty() {
             return self.bad("字符类里什么都没有");
         }
-        Ok(Node::Class { neg, items })
+        Ok(Node::Class { neg, items, icase: self.icase })
     }
 
     fn class_item(&mut self) -> Result<CItem, JishiError> {
@@ -506,13 +585,14 @@ impl Parser {
             None => return self.bad("反斜杠后面没有东西"),
         };
         self.i += 1;
+        let ic = self.icase;
         Ok(match e {
-            'd' => Node::Class { neg: false, items: vec![CItem::Digit(false)] },
-            'D' => Node::Class { neg: false, items: vec![CItem::Digit(true)] },
-            'w' => Node::Class { neg: false, items: vec![CItem::Word(false)] },
-            'W' => Node::Class { neg: false, items: vec![CItem::Word(true)] },
-            's' => Node::Class { neg: false, items: vec![CItem::Space(false)] },
-            'S' => Node::Class { neg: false, items: vec![CItem::Space(true)] },
+            'd' => Node::Class { neg: false, items: vec![CItem::Digit(false)], icase: ic },
+            'D' => Node::Class { neg: false, items: vec![CItem::Digit(true)], icase: ic },
+            'w' => Node::Class { neg: false, items: vec![CItem::Word(false)], icase: ic },
+            'W' => Node::Class { neg: false, items: vec![CItem::Word(true)], icase: ic },
+            's' => Node::Class { neg: false, items: vec![CItem::Space(false)], icase: ic },
+            'S' => Node::Class { neg: false, items: vec![CItem::Space(true)], icase: ic },
             'b' => Node::WordBoundary(true),
             'B' => Node::WordBoundary(false),
             'A' => Node::TextStart,
@@ -534,15 +614,64 @@ impl Parser {
                 if n > self.ngroups {
                     return self.bad(&format!("引用了不存在的分组 `\\{n}`"));
                 }
-                Node::BackRef(n)
+                Node::BackRef { idx: n, icase: ic }
             }
-            other => Node::Char(self.decode_escape_char(other)?),
+            other => Node::Char { c: self.decode_escape_char(other)?, icase: ic },
         })
     }
 }
 
 fn compile(pattern: &str) -> Result<Prog, JishiError> {
-    let mut p = Parser { p: pattern.chars().collect(), i: 0, ngroups: 0 };
+    let chars: Vec<char> = pattern.chars().collect();
+    // M321：剥掉表达式开头的全局内联标志 `(?i)` / `(?m)` / `(?im)`（可连写多个）。
+    // 作用范围是整个表达式；只作用一小段用作用域形式 `(?i:...)`（atom 里解析）。
+    let mut start = 0usize;
+    let mut icase = false;
+    let mut multiline = false;
+    loop {
+        if chars.get(start) != Some(&'(') || chars.get(start + 1) != Some(&'?') {
+            break;
+        }
+        let mut j = start + 2;
+        let mut saw = false;
+        let mut neg = false;
+        let (mut ic, mut ml) = (icase, multiline);
+        let mut closed = false;
+        while j < chars.len() {
+            match chars[j] {
+                'i' => {
+                    saw = true;
+                    if neg { ic = false } else { ic = true }
+                    j += 1;
+                }
+                'm' => {
+                    saw = true;
+                    if neg { ml = false } else { ml = true }
+                    j += 1;
+                }
+                '-' if !neg => {
+                    neg = true;
+                    saw = true;
+                    j += 1;
+                }
+                ')' if saw => {
+                    closed = true;
+                    break;
+                }
+                _ => break,
+            }
+        }
+        if closed {
+            icase = ic;
+            multiline = ml;
+            start = j + 1;
+            continue;
+        }
+        break;
+    }
+    let mut p = Parser {
+        p: chars[start..].to_vec(), i: 0, ngroups: 0, icase, multiline,
+    };
     let root = p.alt()?;
     if p.i < p.p.len() {
         return Err(err(
@@ -557,6 +686,25 @@ fn compile(pattern: &str) -> Result<Prog, JishiError> {
 // 匹配（回溯 + 续延）
 // ---------------------------------------------------------------------------
 
+fn eq_ci(a: char, b: char) -> bool {
+    a == b || a.to_lowercase().eq(b.to_lowercase())
+}
+
+fn in_range_ci(c: char, a: char, b: char) -> bool {
+    if a <= c && c <= b {
+        return true;
+    }
+    if c.is_ascii_alphabetic() {
+        let lo = c.to_ascii_lowercase();
+        let hi = c.to_ascii_uppercase();
+        return (a <= lo && lo <= b) || (a <= hi && hi <= b);
+    }
+    let lo: Vec<char> = c.to_lowercase().collect();
+    let hi: Vec<char> = c.to_uppercase().collect();
+    (lo.len() == 1 && a <= lo[0] && lo[0] <= b)
+        || (hi.len() == 1 && a <= hi[0] && hi[0] <= b)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn match_one(
     node: &Node,
@@ -570,8 +718,12 @@ fn match_one(
         return false;
     }
     match node {
-        Node::Char(c) => {
-            if inp.get(pos) == Some(c) {
+        Node::Char { c, icase } => {
+            let hit = match inp.get(pos) {
+                Some(ch) => *ch == *c || (*icase && eq_ci(*ch, *c)),
+                None => false,
+            };
+            if hit {
                 k(pos + 1, caps)
             } else {
                 false
@@ -584,7 +736,7 @@ fn match_one(
                 false
             }
         }
-        Node::Class { neg, items } => {
+        Node::Class { neg, items, icase } => {
             let c = match inp.get(pos) {
                 Some(c) => *c,
                 None => return false,
@@ -592,8 +744,10 @@ fn match_one(
             let mut hit = false;
             for it in items {
                 hit = match it {
-                    CItem::Ch(x) => c == *x,
-                    CItem::Range(a, b) => *a <= c && c <= *b,
+                    CItem::Ch(x) => c == *x || (*icase && eq_ci(c, *x)),
+                    CItem::Range(a, b) => {
+                        if *icase { in_range_ci(c, *a, *b) } else { *a <= c && c <= *b }
+                    }
                     CItem::Digit(n) => is_digit(c) != *n,
                     CItem::Word(n) => is_word(c) != *n,
                     CItem::Space(n) => is_space(c) != *n,
@@ -608,16 +762,23 @@ fn match_one(
                 false
             }
         }
-        Node::Start => {
-            if pos == 0 {
+        Node::Start { multiline } => {
+            // `(?m)`：行首（开头或紧跟 `\n` 之后）也匹配
+            let ok = pos == 0 || (*multiline && pos > 0 && inp[pos - 1] == '\n');
+            if ok {
                 k(pos, caps)
             } else {
                 false
             }
         }
-        Node::End => {
-            // Python 的 `$` 也匹配「末尾那个换行符之前」
-            if pos == inp.len() || (pos + 1 == inp.len() && inp[pos] == '\n') {
+        Node::End { multiline } => {
+            // Python 的 `$` 也匹配「末尾那个换行符之前」；`(?m)` 下匹配任意 `\n` 之前
+            let ok = if *multiline {
+                pos == inp.len() || inp[pos] == '\n'
+            } else {
+                pos == inp.len() || (pos + 1 == inp.len() && inp[pos] == '\n')
+            };
+            if ok {
                 k(pos, caps)
             } else {
                 false
@@ -678,10 +839,13 @@ fn match_one(
                 false
             }
         }
-        Node::BackRef(n) => match caps.get(*n).copied().flatten() {
+        Node::BackRef { idx: n, icase } => match caps.get(*n).copied().flatten() {
             Some((a, b)) => {
                 let text: Vec<char> = inp[a..b].to_vec();
-                if pos + text.len() <= inp.len() && inp[pos..pos + text.len()] == text[..] {
+                let hit = pos + text.len() <= inp.len() && inp[pos..pos + text.len()]
+                    .iter().zip(text.iter())
+                    .all(|(x, y)| x == y || (*icase && eq_ci(*x, *y)));
+                if hit {
                     k(pos + text.len(), caps)
                 } else {
                     false

@@ -380,7 +380,8 @@ def _检查块作用域(program, filename: str, lines) -> None:
                 if isinstance(目标, A.Name):
                     出.append(目标.id)
                 elif isinstance(目标, A.TargetList):
-                    出.extend(n.id for n in getattr(目标, "names", []) or [])
+                    出.extend(n.id for n in getattr(目标, "names", []) or []
+                              if isinstance(n, A.Name))
             elif isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
                 名 = getattr(st, "name", None)
                 if 名:
@@ -728,8 +729,25 @@ class Interpreter:
                 value, len(target.names),
                 getattr(target, "star_index", None),
                 line=stmt.line, col=stmt.col, filename=self.filename)
-            for name_node, v in zip(target.names, values):
-                env.set(name_node.id, v)
+            # M321：按**从左到右**顺序写目标；下标/属性目标的 obj / index
+            # 到赋值那一刻才求值（与字节码 VM 的临时槽路径同序）。
+            for tgt, v in zip(target.names, values):
+                if isinstance(tgt, A.Name):
+                    env.set(tgt.id, v)
+                elif isinstance(tgt, A.Subscript):
+                    obj = self.eval_expr(tgt.obj, env)
+                    index = self.eval_expr(tgt.index, env)
+                    R.set_item(obj, index, v, line=stmt.line, col=stmt.col,
+                               filename=self.filename)
+                elif isinstance(tgt, A.Attr):
+                    obj = self.eval_expr(tgt.obj, env)
+                    R.set_attr(obj, tgt.attr, v, line=stmt.line,
+                               col=stmt.col, filename=self.filename)
+                else:
+                    raise RunError("不支持的赋值目标",
+                                   line=getattr(tgt, "line", stmt.line),
+                                   col=getattr(tgt, "col", stmt.col),
+                                   filename=self.filename)
             return
         if isinstance(target, A.Name):
             name = target.id

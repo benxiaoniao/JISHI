@@ -67,7 +67,7 @@
   "类别计数": {
     "examples": 45,
     "frontend": 1,
-    "lang": 158,
+    "lang": 165,
     "stdlib": 7
   },
   "语料": [
@@ -877,6 +877,13 @@
       "路径": "tests/cases/63_记录类型.jsh"
     },
     {
+      "id": "tests__cases__64_语言补缺_M321",
+      "产物哈希": "sha256:6e4f6e7cf45917c9",
+      "内容哈希": "sha256:01a1fa4979670425",
+      "类别": "lang",
+      "路径": "tests/cases/64_语言补缺_M321.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -938,6 +945,27 @@
       "内容哈希": "sha256:a34aff59da179627",
       "类别": "lang",
       "路径": "tests/error_cases/09_块缺失.jsh"
+    },
+    {
+      "id": "tests__error_cases__100_正则_全局标志不在开头",
+      "产物哈希": "sha256:251983aaf5a28faa",
+      "内容哈希": "sha256:7b77d3fef91af662",
+      "类别": "lang",
+      "路径": "tests/error_cases/100_正则_全局标志不在开头.jsh"
+    },
+    {
+      "id": "tests__error_cases__101_正则_未知标志",
+      "产物哈希": "sha256:92d4cc30ad25ec8e",
+      "内容哈希": "sha256:ec1a9dfec9e3788b",
+      "类别": "lang",
+      "路径": "tests/error_cases/101_正则_未知标志.jsh"
+    },
+    {
+      "id": "tests__error_cases__102_解包_复杂目标数目不对",
+      "产物哈希": "sha256:d4135df7cb6687d8",
+      "内容哈希": "sha256:5bdb855b199741a9",
+      "类别": "lang",
+      "路径": "tests/error_cases/102_解包_复杂目标数目不对.jsh"
     },
     {
       "id": "tests__error_cases__10_函数参数个数",
@@ -1542,6 +1570,27 @@
       "路径": "tests/error_cases/96_记录_默认值顺序.jsh"
     },
     {
+      "id": "tests__error_cases__97_解包_目标不能调用",
+      "产物哈希": "sha256:59fee3525c73c9a0",
+      "内容哈希": "sha256:093e7907cfd7cb22",
+      "类别": "lang",
+      "路径": "tests/error_cases/97_解包_目标不能调用.jsh"
+    },
+    {
+      "id": "tests__error_cases__98_解包_星号混下标",
+      "产物哈希": "sha256:91df1fa5c26d5711",
+      "内容哈希": "sha256:71e33f47e0ebfcbf",
+      "类别": "lang",
+      "路径": "tests/error_cases/98_解包_星号混下标.jsh"
+    },
+    {
+      "id": "tests__error_cases__99_安全取_下标要整数",
+      "产物哈希": "sha256:2e969b7ef3ae9759",
+      "内容哈希": "sha256:5b73cc245622e69d",
+      "类别": "lang",
+      "路径": "tests/error_cases/99_安全取_下标要整数.jsh"
+    },
+    {
       "id": "tests__frontend_cases__01_超范围整数",
       "产物哈希": "sha256:e5160fa113e1e00c",
       "内容哈希": "sha256:1561165ea3eb6425",
@@ -1549,5 +1598,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 211
+  "语料数": 218
 }

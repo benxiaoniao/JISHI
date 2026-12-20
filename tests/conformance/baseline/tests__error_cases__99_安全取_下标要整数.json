@@ -1,0 +1,340 @@
+{
+  "ast": {
+    "body": [
+      {
+        "col": 1,
+        "decl": true,
+        "line": 2,
+        "op": "=",
+        "target": {
+          "col": 3,
+          "id": "列",
+          "line": 2,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 7,
+          "elements": [
+            {
+              "col": 8,
+              "line": 2,
+              "value": 1,
+              "类型": "Num"
+            },
+            {
+              "col": 11,
+              "line": 2,
+              "value": 2,
+              "类型": "Num"
+            }
+          ],
+          "line": 2,
+          "类型": "List"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "expr": {
+          "args": [
+            {
+              "col": 7,
+              "line": 3,
+              "value": "x",
+              "类型": "Str"
+            }
+          ],
+          "col": 6,
+          "func": {
+            "attr": "安全取",
+            "attr_col": 3,
+            "attr_line": 3,
+            "col": 2,
+            "line": 3,
+            "obj": {
+              "col": 1,
+              "id": "列",
+              "line": 3,
+              "类型": "Name"
+            },
+            "类型": "Attr"
+          },
+          "keywords": [],
+          "line": 3,
+          "类型": "Call"
+        },
+        "line": 3,
+        "类型": "ExprStmt"
+      }
+    ],
+    "col": 1,
+    "line": 1,
+    "类型": "Program"
+  },
+  "bytecode": {
+    "checksum": "3d78ee0189beea73e1725d62fc0fcd8b8482fc4e39448284b8274a0c03fe9115",
+    "format": "jishi-bytecode",
+    "payload": {
+      "codes": [
+        {
+          "cellvars": [],
+          "firstlineno": 1,
+          "freevars": [],
+          "instrs": [
+            1,
+            0,
+            0,
+            0,
+            2,
+            8,
+            1,
+            1,
+            0,
+            0,
+            2,
+            11,
+            23,
+            2,
+            0,
+            0,
+            2,
+            7,
+            3,
+            0,
+            0,
+            0,
+            2,
+            1,
+            2,
+            0,
+            0,
+            0,
+            3,
+            1,
+            25,
+            1,
+            0,
+            0,
+            3,
+            2,
+            1,
+            2,
+            0,
+            0,
+            3,
+            7,
+            20,
+            1,
+            -1,
+            0,
+            3,
+            6,
+            38,
+            0,
+            0,
+            0,
+            3,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "<模块>",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        }
+      ],
+      "consts": [
+        {
+          "t": "int",
+          "v": 1
+        },
+        {
+          "t": "int",
+          "v": 2
+        },
+        {
+          "t": "str",
+          "v": "x"
+        }
+      ],
+      "filename": "tests/error_cases/99_安全取_下标要整数.jsh",
+      "kw_names": [],
+      "main": 0,
+      "names": [
+        "列",
+        "安全取"
+      ]
+    },
+    "version": 4
+  },
+  "diagnostics": null,
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NAME",
+      "value": "列",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": "[",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NUMBER",
+      "value": 2,
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "OP",
+      "value": "]",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "令 列 = [1, 2]",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "列.安全取(\"x\")",
+      "type": "NAME",
+      "value": "列",
+      "类型": "Token"
+    },
+    {
+      "col": 2,
+      "end_col": 3,
+      "line": 3,
+      "source_line": "列.安全取(\"x\")",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 5,
+      "line": 3,
+      "source_line": "列.安全取(\"x\")",
+      "type": "NAME",
+      "value": "安全取",
+      "类型": "Token"
+    },
+    {
+      "col": 6,
+      "end_col": 7,
+      "line": 3,
+      "source_line": "列.安全取(\"x\")",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 9,
+      "line": 3,
+      "source_line": "列.安全取(\"x\")",
+      "type": "STRING",
+      "value": "x",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 3,
+      "source_line": "列.安全取(\"x\")",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "列.安全取(\"x\")",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:5b73cc245622e69d",
+  "语料": "tests/error_cases/99_安全取_下标要整数.jsh"
+}

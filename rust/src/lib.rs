@@ -8130,7 +8130,7 @@ fn need_span(lo: usize, hi: usize) -> String {
 // 加/删方法只改这里一处，别在下面的 `match` 里偷偷多写一个分支。
 const LIST_METHOD_NAMES: &[&str] = &[
     "追加", "插入", "移除", "弹出", "排序", "反转", "清空", "索引", "计数", "包含",
-    "映射", "过滤", "排序按", "排序按比较", "归约", "切片",
+    "映射", "过滤", "排序按", "排序按比较", "归约", "切片", "安全取",
 ];
 const DICT_METHOD_NAMES: &[&str] = &[
     "获取", "键", "值", "包含", "更新", "合并", "弹出", "清空",
@@ -8989,6 +8989,29 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
             // M297 / B10：`列表` 补 `切片` —— 口径与 `甲[起:止]` **完全一致**
             // （含负数下标、越界夹到边界）。做法是**直接构造一个切片对象走同一条
             // 取值路径**，而不是另写一份截取逻辑：同一个含义在语言里不该有两种算法。
+            // M321：`列表.安全取(下标, 默认=空)` —— 与下标读同口径，越界给默认值
+            (Val::List(l), "安全取") => {
+                need_args(&name, args, 1, 2)?;
+                let default = if args.len() == 2 { args[1].clone() } else { Val::None_ };
+                let idx = match &args[0] {
+                    Val::Int(i) => i.get(),
+                    other => {
+                        let hint = "下标从 0 开始，负数从末尾数（-1 是最后一个）；越界时返回默认值";
+                        return Err(err_with_hint(
+                            "类型错误",
+                            format!("「安全取」的下标要整数，但传了「{}」", type_label(other)),
+                            hint.to_string()));
+                    }
+                };
+                let l = l.borrow();
+                let n = l.len() as i128;
+                let j = if idx < 0 { idx + n } else { idx };
+                if j >= 0 && j < n {
+                    Ok(l[j as usize].clone())
+                } else {
+                    Ok(default)
+                }
+            }
             (Val::List(l), "切片") => {
                 need_args(&name, args, 0, 2)?;
                 let 数 = |v: &Val| -> Result<Option<i128>, JishiError> {
