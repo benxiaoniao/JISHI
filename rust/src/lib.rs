@@ -3384,7 +3384,10 @@ impl VM {
                 }
             }
             let r = 码.and_then(|c| {
-                crate::jit::编译(&c.instrs, &module.consts, 抬头, 回跳, &提示, &内联表)
+                crate::jit::编译(
+                    &c.instrs, &module.consts, &module.names, c.names_base,
+                    抬头, 回跳, &提示, &内联表,
+                )
             });
             if self.jit.调试么() {
                 let 名 = 码.map(|c| c.name.as_str()).unwrap_or("?");
@@ -3423,7 +3426,7 @@ impl VM {
             return Ok(None);
         }
 
-        let (槽们, 槽型, 出口, 中断口, 是遍历, 调用点) = match self.jit.取(code_idx, 抬头) {
+        let (槽们, 槽型, 出口, 中断口, 是遍历, 调用点, 内置点) = match self.jit.取(code_idx, 抬头) {
             Some(Some(x)) => (
                 x.槽们().to_vec(),
                 x.槽型().to_vec(),
@@ -3431,6 +3434,7 @@ impl VM {
                 x.中断口(),
                 x.是遍历(),
                 x.调用点().to_vec(),
+                x.内置点().to_vec(),
             ),
             _ => return Ok(None),
         };
@@ -3455,7 +3459,26 @@ impl VM {
             }
         }
 
-        // —— 2a. 槽的类型守卫（最多 4 个，便宜）——
+        // **M323**：内建 `长度` 的单态守卫 —— 那个全局槽必须还是内建 `长度`
+        // 本身（`init_globals` 把内建预填进全局槽；用户一旦写 `长度 = ...` /
+        // `函数 长度(...)` 就把它换掉，机器码里的取长度就错了）。
+        for 槽号 in &内置点 {
+            let 仍是长度 = matches!(
+                self.globals.get(*槽号).and_then(|x| x.as_ref()),
+                Some(Val::Builtin(b)) if b.name == "长度"
+            );
+            if !仍是长度 {
+                if self.jit.调试么() {
+                    eprintln!(
+                        "[jit] 抬头 {抬头}：内建 `长度` 被换掉了（全局槽 {槽号}），这个循环以后走解释器"
+                    );
+                }
+                self.jit.封存(code_idx, 回跳);
+                return Ok(None);
+            }
+        }
+
+        // —— 2a. 槽的类型守卫（最多 7 个，便宜）——
         let mut 值: Vec<i64> = Vec::with_capacity(槽们.len());
         // **M294**：引用表 + 保活。
         //
@@ -3616,22 +3639,29 @@ impl VM {
         //
         // ⚠️ 快照要在**进机器码之前**取：`列表.追加` 是真改那个数组的，
         // 去优化时得截回去（解释器会把整个循环重跑一遍）。
-        let (果, 快照) = {
+        let (果, 快照, 写快照) = {
             let 已 = match self.jit.取(code_idx, 抬头) {
                 Some(Some(x)) => x,
                 _ => return Ok(None),
             };
             let 快照 = 已.快照追加(&引用);
-            (已.跑(&mut 值, &元素, &引用), 快照)
+            let 写快照 = 已.快照写入(&引用);
+            (已.跑(&mut 值, &元素, &引用), 快照, 写快照)
         };
 
         match 果 {
             crate::jit::结果::去优化 => {
-                if !快照.is_empty() {
-                    // 🔴 **不截回就是静默多出来**：这一轮已经 push 进去的元素
-                    // 还留在列表里，而解释器要从抬头把整个循环再跑一遍。
+                if !快照.is_empty() || !写快照.is_empty() {
+                    // 🔴 **不恢复就是静默多出来 / 被算两遍**：这一轮已经改过的
+                    // 列表还留着改后的样子，而解释器要从抬头把整个循环再跑一遍。
+                    // 下标写是就地的 ⇒ 用整份快照恢复（M323）；追加只需截回长度。
                     if let Some(Some(已)) = self.jit.取(code_idx, 抬头) {
-                        已.回滚追加(&引用, &快照);
+                        if !写快照.is_empty() {
+                            已.回滚写入(&引用, &写快照);
+                        }
+                        if !快照.is_empty() {
+                            已.回滚追加(&引用, &快照);
+                        }
                     }
                 }
                 // 溢出 / 除零 / `MIN / -1`：`值` 没被写回 ⇒ 局部变量还是进 JIT
