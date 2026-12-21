@@ -3389,6 +3389,12 @@ impl VM {
                     抬头, 回跳, &提示, &内联表,
                 )
             });
+            if std::env::var_os("JISHI_JIT_DUMP_ARM").is_some() && r.is_some() {
+                if let Some(c) = 码 {
+                    // **M324**：ARM 探针的「哪段代码 ↔ 哪份字节」对应表（`tools/arm_jit_emu.py` 用）。
+                    eprintln!("[jit-arm-id]\t{code_idx}\t{抬头}\t{}", c.name);
+                }
+            }
             if self.jit.调试么() {
                 let 名 = 码.map(|c| c.name.as_str()).unwrap_or("?");
                 eprintln!(
@@ -3639,6 +3645,7 @@ impl VM {
         //
         // ⚠️ 快照要在**进机器码之前**取：`列表.追加` 是真改那个数组的，
         // 去优化时得截回去（解释器会把整个循环重跑一遍）。
+        let 记轨迹 = std::env::var_os("JISHI_JIT_EMU_TRACE").is_some();
         let (果, 快照, 写快照) = {
             let 已 = match self.jit.取(code_idx, 抬头) {
                 Some(Some(x)) => x,
@@ -3646,7 +3653,32 @@ impl VM {
             };
             let 快照 = 已.快照追加(&引用);
             let 写快照 = 已.快照写入(&引用);
-            (已.跑(&mut 值, &元素, &引用), 快照, 写快照)
+            if 记轨迹 {
+                let 型: String = 槽型.iter().map(|t| match t {
+                    crate::jit::类型::整数 => "I",
+                    crate::jit::类型::浮点 => "F",
+                    crate::jit::类型::引用 => "R",
+                    crate::jit::类型::占位 => "P",
+                }).collect();
+                let 值串: Vec<String> = 值.iter().map(|v| v.to_string()).collect();
+                let 元串: Vec<String> = 元素.iter().map(|v| v.to_string()).collect();
+                let 引串: Vec<String> = 引用.iter().map(|x| x.句柄值().to_string()).collect();
+                let 列串: Vec<String> = 引用.iter().map(|x| x.列表文本()).collect();
+                eprintln!("[jit-emu] RUN\t{}\t{}\t{}\t{}\t{}\t{}\t{}", code_idx, 抬头, 型,
+                          值串.join(","), 元串.join(","), 引串.join(","), 列串.join("\t"));
+            }
+            let 果 = 已.跑(&mut 值, &元素, &引用);
+            if 记轨迹 {
+                let 码 = match 果 {
+                    crate::jit::结果::跑完 => 0,
+                    crate::jit::结果::中断 => 2,
+                    crate::jit::结果::去优化 => 1,
+                };
+                let 值串: Vec<String> = 值.iter().map(|v| v.to_string()).collect();
+                let 列串: Vec<String> = 引用.iter().map(|x| x.列表文本()).collect();
+                eprintln!("[jit-emu] RESULT\t{}\t{}\t{}", 码, 值串.join(","), 列串.join("\t"));
+            }
+            (果, 快照, 写快照)
         };
 
         match 果 {

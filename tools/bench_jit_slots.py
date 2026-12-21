@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""JIT 引用槽（M294 原型 → M323 二期）的 A/B 基准。
+"""JIT 引用槽（M294 原型 → M323 二期 → M324 AArch64）的 A/B 基准。
 
-    python tools/bench_jit_slots.py              # 每档 5 轮取最小
+    python tools/bench_jit_slots.py              # 每档 3 轮取最小
     python tools/bench_jit_slots.py --轮数 9
     python tools/bench_jit_slots.py --只看 下标
+    python tools/bench_jit_slots.py --轮数 1 --闸门 15 --要求arm64   # M324 的 arm64 CI 闸门
 
 ## 它回答的问题
 
@@ -200,10 +201,25 @@ def _取小(源: str, 开: bool, 轮数: int) -> float:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="JIT 引用槽 A/B（M294 / M323）")
+    ap = argparse.ArgumentParser(description="JIT 引用槽 A/B（M294 / M323 / M324）")
     ap.add_argument("--轮数", type=int, default=3, help="每档跑几轮，取最小（默认 3）")
     ap.add_argument("--只看", default=None, help="只跑名字里含这个串的场景")
+    # **M324**：把「闸门」变成可执行的退出码 —— macOS CI（arm64）那一档靠它验
+    # 「AArch64 后端与 x86-64 同口径过闸」；以前只打印 ✅/❌、退出码恒 0。
+    ap.add_argument("--闸门", type=float, default=None,
+                    help="所有场景净收益必须 ≥ 这个百分比，否则退出码 1（M324 arm64 CI 用 15）")
+    ap.add_argument("--要求arm64", action="store_true",
+                    help="要求本机是 arm64/aarch64（macos runner 哪天变回 x64 要立刻红，不能假装验过）")
     a = ap.parse_args()
+
+    if a.要求arm64:
+        import platform
+        m = platform.machine().lower()
+        if m not in ("arm64", "aarch64"):
+            print(f"❌ 本机架构是 {m}，不是 arm64 —— M324 的 arm64 闸门在 x64 上不算数"
+                  f"（换显式 arm64 runner/真机，别在发布说明里宣称「arm64 同速」）",
+                  file=sys.stderr)
+            return 1
 
     if not EXE.is_file():
         print(f"没有 {EXE}（先 cargo build --release）")
@@ -228,6 +244,14 @@ def main() -> int:
         for 开 in (False, True):
             t1 = _取小(小, 开, a.轮数)
             t2 = _取小(大, 开, a.轮数)
+            # 🔴 **M324**：JIT 那一档的循环本身只有几十毫秒（`长度` 3M 圈 ~30ms），
+            # 一次进程启动抖动就能让 2n 看起来比 n 还快 —— 重采样几轮取更小的
+            # 那一侧（min 只会往下走，噪声会被抹平；共享 CI runner 上尤其要这样）。
+            再试 = 0
+            while t2 <= t1 and 再试 < 4:
+                t1 = min(t1, _取小(小, 开, a.轮数))
+                t2 = min(t2, _取小(大, 开, a.轮数))
+                再试 += 1
             if t2 <= t1:
                 raise SystemExit(
                     f"「{名}」JIT={'开' if 开 else '关'}：2n 那档没比 n 慢"
@@ -241,15 +265,27 @@ def main() -> int:
         结果.append((名, 比))
         print(f"{名:<9}{规模:>11,}{整1 * 1000:>9.0f}ms{整2 * 1000:>8.0f}ms"
               f"{比:>7.1f}x{出[True] * 1e9:>9.2f}")
+    未过 = []
     if 结果:
         print("-" * 59)
         for 名, 比 in 结果:
             收益 = (1 - 1 / 比) * 100
+            if 收益 < 15:
+                未过.append((名, 收益))
             print(f"{名:<9}净收益 {收益:>6.1f}%   闸门（≥15%）"
                   f"{'✅ 过' if 收益 >= 15 else '❌ 不过'}")
         print("\n⚠️ 左两列是**整轮**时间（含启动，看着差不多是正常的）；"
               "倍数与净收益按**斜率**算。")
     print("\n⚠️ 口径是「同一程序、同一起始状态，只差机器码」—— 不是整程序加速比。")
+    if a.闸门 is not None:
+        低于 = [(名, (1 - 1 / 比) * 100) for 名, 比 in 结果]
+        坏 = [(名, 收益) for 名, 收益 in 低于 if 收益 < a.闸门]
+        if 坏:
+            print(f"\n❌ 闸门未过：{[(n, round(v, 1)) for n, v in 坏]} 净收益低于 {a.闸门:.0f}%",
+                  file=sys.stderr)
+            return 1
+        print(f"\n✅ 闸门过：{len(结果)} 个场景净收益都 ≥{a.闸门:.0f}%"
+              f"（本机 {__import__('platform').machine()}）")
     return 0
 
 

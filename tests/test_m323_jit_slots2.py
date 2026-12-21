@@ -21,7 +21,7 @@ D146 §6 自己列了接着要啃的三件：
 
 * **语义**：开关 JIT 两次，标准输出 / 标准错误 / 退出码**逐字节相同**；
   含写后去优化回滚、越界报错、内建被遮蔽、方法不在白名单等。
-* **真的编了 / 真的快了**（x86-64）：读 `JISHI_JIT=调试` 的决策行 + 墙上时间。
+* **真的编了 / 真的快了**（x86-64 / aarch64，M324 起两个后端都有）：读 `JISHI_JIT=调试` 的决策行 + 墙上时间。
 """
 
 import os
@@ -34,10 +34,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "rust" / "target" / "release" / ("jishi-rs.exe" if os.name == "nt" else "jishi-rs")
 
-是x86 = platform.machine().lower() in ("amd64", "x86_64")
-需要x86 = pytest.mark.skipif(
-    not 是x86 or not EXE.is_file(),
-    reason="M323 的引用槽二期只有 x86-64 后端（ARM 上这些循环照旧走解释器）",
+是jit后端 = platform.machine().lower() in ("amd64", "x86_64", "arm64", "aarch64")
+需要jit = pytest.mark.skipif(
+    not 是jit后端 or not EXE.is_file(),
+    reason="需要 x86-64 或 aarch64 的 release 构建（M324 起 ARM 后端也有引用槽二期）",
 )
 需要exe = pytest.mark.skipif(
     not EXE.is_file(), reason="没有 rust/target/release（先 cargo build --release）"
@@ -415,10 +415,10 @@ def test_语义矩阵两版逐字节相同(名: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# ② 真的编了 / 真的去优化了（x86-64）
+# ② 真的编了 / 真的去优化了（x86-64 / aarch64）
 # ---------------------------------------------------------------------------
 
-@需要x86
+@需要jit
 def test_下标写与长度与计数都真的编了() -> None:
     for 名 in ("下标写_通用", "下标写_SETITEM_FF", "下标写_SETITEM_GG"):
         _, _, 错 = _跑(程序们[名], 开=True, 调试=True)
@@ -432,7 +432,7 @@ def test_下标写与长度与计数都真的编了() -> None:
         assert "编好了" in 错, f"「{名}」没进 JIT：\n{错[-1200:]}"
 
 
-@需要x86
+@需要jit
 def test_七槽真的编了_八槽安静退回() -> None:
     _, 出, 错 = _跑(程序们["七槽"], 开=True, 调试=True)
     assert "编好了（7 个槽" in 错, f"六七个槽没编：\n{错[-1200:]}"
@@ -443,7 +443,7 @@ def test_七槽真的编了_八槽安静退回() -> None:
     assert 出2.strip() == "120000", 出2
 
 
-@需要x86
+@需要jit
 def test_写后去优化要恢复快照() -> None:
     """🔴 下标写是就地改：去优化 + 已写 = 必须把列表恢复成进循环前的样子。
 
@@ -454,7 +454,7 @@ def test_写后去优化要恢复快照() -> None:
     assert 出.strip() == "1500.0 [1000, 1000, 1000]", f"下标写没回滚干净：{出!r}"
 
 
-@需要x86
+@需要jit
 def test_越界写报错也去优化了() -> None:
     """越界写不自己报错，先返回去优化、由解释器重跑后给原来的报错。"""
     _, 出, 错 = _跑(程序们["越界写报错"], 开=True, 调试=True)
@@ -464,7 +464,7 @@ def test_越界写报错也去优化了() -> None:
     assert 出 == "", f"越界了不该有输出：{出!r}"
 
 
-@需要x86
+@需要jit
 def test_内建长度被换掉后走解释器() -> None:
     _, 出, 错 = _跑(程序们["长度编译后被换掉"], 开=True, 调试=True)
     assert "编好了" in 错, f"第一次调用该编上：\n{错[-1200:]}"
@@ -472,7 +472,7 @@ def test_内建长度被换掉后走解释器() -> None:
     assert 出 == "9000\n126000\n", 出
 
 
-@需要x86
+@需要jit
 def test_非白名单方法与遮蔽长度都安静退回() -> None:
     _, 出, 错 = _跑(程序们["非白名单方法"], 开=True, 调试=True)
     assert "不认识的方法" in 错, 错[-1200:]
@@ -482,7 +482,7 @@ def test_非白名单方法与遮蔽长度都安静退回() -> None:
     assert 出2.strip() == "126000", 出2
 
 
-@需要x86
+@需要jit
 @pytest.mark.计时
 def test_闸门_新场景净收益都过十五个百分点() -> None:
     """M323 的验收句：新增场景**净收益 ≥15%**（同一程序 A/B，只差 `JISHI_JIT`）。

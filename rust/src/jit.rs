@@ -1633,6 +1633,18 @@ impl 引用项 {
     pub fn 新(句柄: *const std::cell::RefCell<Vec<Val>>) -> Self {
         引用项 { 句柄 }
     }
+    /// **M324 调试探针**（`JISHI_JIT_EMU_TRACE`）：把这项指着的列表按显示口径打出来。
+    /// 只给「本地用模拟器对拍 ARM 机器码」的诊断用，正常路径不调。
+    pub fn 列表文本(&self) -> String {
+        // SAFETY: 同 `读元素整数`（句柄由宿主在整轮 `跑` 期间保活）。
+        let v = unsafe { (*self.句柄).borrow() };
+        let items: Vec<String> = v.iter().map(crate::py_repr).collect();
+        format!("[{}]", items.join(", "))
+    }
+    /// 句柄数值（调试探针用）：对拍时只把它当引用表项的身份。
+    pub fn 句柄值(&self) -> usize {
+        self.句柄 as usize
+    }
 }
 
 /// 读 `容器[索引]`，要求元素是 `i64` 范围内的整数（M294）。
@@ -2008,6 +2020,17 @@ pub fn 编译(
     //
     // 正常情况下没人会设这个变量；它只在判据里出现，零运行时开销（一次 getenv）。
     if std::env::var("JISHI_JIT_DUMP_ARM").is_ok() {
+        // **M324**：把六个帮手的地址也打出来 —— `tools/arm_jit_emu.py`
+        // （本地用 unicorn 模拟 ARM64 机器码的对拍工具）靠它给 `blr` 装桩。
+        eprintln!(
+            "[jit-arm-助]\t读元素整数={:#x}\t追加元素={:#x}\t写元素={:#x}\t取长度列表={:#x}\t计数元素={:#x}\t索引元素={:#x}",
+            读元素整数 as usize,
+            追加元素 as usize,
+            写元素 as usize,
+            取长度列表 as usize,
+            计数元素 as usize,
+            索引元素 as usize,
+        );
         match aarch64::生成(&方案) {
             Some(码) => {
                 let 十六: Vec<String> = 码.iter().map(|b| format!("{b:02X}")).collect();
