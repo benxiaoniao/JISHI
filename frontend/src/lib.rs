@@ -33,6 +33,7 @@
 
 pub mod compiler;
 pub mod declcheck;  // M296/B2：函数里漏写 `令` 的检查（`jishi/declcheck.py` 的镜像）
+pub mod jbc;        // M325：JBC v1 二进制字节码（与 `jishi/jbc.py` 镜像）
 pub mod jishilib;
 pub mod localpkg;   // M145：本地包（`.jishi/packages/*`）的编译期展开
 pub mod opcodes;

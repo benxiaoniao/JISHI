@@ -154,12 +154,17 @@ def 文本字节(值) -> JishiBytes:
     return JishiBytes(值.encode("utf-8"))
 
 
-def 字节文本(值) -> str:
+def 字节文本(值, 容错=False) -> str:
     """把字节按 UTF-8 还原成文本。
 
-    解不出合法 UTF-8（比如截断了一半的中文）时**明确报错**，不返回乱码。
+    默认**严格**：解不出合法 UTF-8（比如截断了一半的中文）时**明确报错**，不返回乱码。
+    给 `容错=真` 时把非法字节替换成 `U+FFFD`（`�`，M325）—— 与 Rust 的
+    `from_utf8_lossy` 同一口径（按 Unicode「最长合法前缀」逐段替换，两宿主逐字节一致）。
+    读源码 / 日志这类「宁可坏一个字也别整份拿不到」的场合用它。
     """
     raw = _to_bytes(值, "字节文本")
+    if 容错:
+        return raw.decode("utf-8", "replace")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:

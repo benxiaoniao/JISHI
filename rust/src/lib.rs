@@ -10097,6 +10097,23 @@ pub fn load_module(json_text: &str) -> Result<VM, String> {
     解析字节码(json_text).map(VM::new)
 }
 
+/// 按字节加载字节码（M325）：以 `JBC` 开头走 JBC v1 二进制解码，其余按 UTF-8
+/// 文本当 JSON 字节码。
+///
+/// JBC 先解成前端 `Module` 再送回 `解析字节码` —— 两种格式共用**一条运行期
+/// 装载路径**（结构自检、`instrs_rc`、表基址都在那一处），不会一份校验另一份漏。
+pub fn load_module_bytes(data: &[u8]) -> Result<VM, String> {
+    if data.starts_with(b"JBC") {
+        let m = jishi_frontend::jbc::loads_jbc(data)?;
+        let json = jishi_frontend::serialize::dump_json(&m);
+        return 解析字节码(&json).map(VM::new);
+    }
+    let text = std::str::from_utf8(data).map_err(|_| {
+        "这些字节不是 UTF-8 文本，也不是 JBC 字节码（魔数应为 JBC1）".to_string()
+    })?;
+    load_module(text)
+}
+
 /// 字节码 JSON → **执行期的 `Module`**（M237：运行期加载包要它，而不只是 VM）。
 ///
 /// 与 `load_module` 是同一套解析与结构自检 —— 拆出来只是为了让「追加模块」

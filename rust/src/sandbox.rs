@@ -330,6 +330,17 @@ pub fn timeout_error(timeout: f64) -> JishiError {
 /// 源码 → 字节码 JSON。解析错按**同一个出口**变成 `JishiError`
 /// （`fix` / `underline` / `hint` 都带上 —— 少了它们 `--json-errors` 就比 Python 短）。
 pub fn compile_source(text: &str, filename: &str) -> Result<String, JishiError> {
+    compile_module(text, filename).map(|m| jishi_frontend::serialize::dump_json(&m))
+}
+
+/// 源码 → 前端 [`Module`]（M325：`--dump-bytecode --二进制` 要直接拿 Module 编 JBC）。
+///
+/// 与 [`compile_source`] 是同一套编译步骤（解析 / 漏写令 / 本地包展开 / 编译 /
+/// 编译期错检查），只是**不立刻序列化**。
+pub fn compile_module(
+    text: &str,
+    filename: &str,
+) -> Result<jishi_frontend::compiler::Module, JishiError> {
     let prog = jishi_frontend::parser::parse(text, filename)
         .map_err(|e| parse_err_to_jishi(&e))?;
     // 🔴 **M296 / B2**：函数里漏写 `令` —— 编译前先查（在展开之前）。
@@ -363,7 +374,7 @@ pub fn compile_source(text: &str, filename: &str) -> Result<String, JishiError> 
             cause: None,
         });
     }
-    Ok(jishi_frontend::serialize::dump_json(&m))
+    Ok(m)
 }
 
 /// `frontend::parser::ParseErr` → 宿主错误（字段一个不落）。

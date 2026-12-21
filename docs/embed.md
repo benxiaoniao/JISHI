@@ -6,27 +6,33 @@
 ## 1. 架构总览
 
 ```
-基石源码 ──(编译前端)──> JSON 字节码（M13.1）──┬─> Python VM（jishi/vm.py）
-                                              ├─> Rust VM（rust/，发行版）
-                                              └─> Rust 树遍历（`--walk`，判据基准）
+基石源码 ──(编译前端)──> 字节码 ──┬─> Python VM（jishi/vm.py）
+  JSON（M13.1）/ JBC v1（M325）   ├─> Rust VM（rust/，发行版）
+                                  └─> Rust 树遍历（`--walk`，判据基准）
 
 > 🔴 **M287：C VM（`jsvm.dll`）已退役** —— `cvm/` 与 `jsvm.dll` 都已删除。
 > 要**同进程嵌入**，用 **`jishi_embed`（Rust cdylib）**，见 `docs/嵌入指南.md` ②。
 > 本文件下面讲 C 宿主的那一节保留**只作历史**。
 ```
 
-字节码格式（M13.1）是唯一契约：
+字节码格式是唯一契约，同一份 `CompiledModule` 有两种编码（字段一一对应）：
 
-- **format** = `jishi-bytecode`，**version** = 1，附 `sha256` 校验和；
-- **opcode_names**：指令号 → 名字表（48 条指令）；
-- **payload**：常量池（只含标量：文本/整数/浮点/空/布尔）、名字表、
-  关键字名表、代码对象数组（每条指令 6 个 int32：op/a/b/c/line/col）。
+- **JSON 文本（M13.1，默认）**：`format = jishi-bytecode`、`version = 4`（M231 起；
+  2=M25 `param_kind`、3=R6.6 `local_hints`）、`opcode_names`（**60** 条指令）、
+  `payload`（常量池只含标量、名字表、关键字名表、`codes` 数组，每条指令 6 个字段
+  `op/a/b/c/line/col`），`checksum` = sha256(payload 规范 JSON)；
+- **JBC v1 二进制（M325，自举地基）**：魔数 `JBC1` + 版本 + 载荷长 + flags/保留头，
+  小端载荷 + 尾部 32 字节 sha256(载荷)。完整规范与损坏矩阵见
+  **[`docs/字节码格式.md`](字节码格式.md)**。
 
-产出一份字节码：
+产出一份字节码（默认 JSON；加 `--二进制` 出 JBC v1）：
 
 ```bash
 jishi 你的脚本.jsh --dump-bytecode > 脚本.json
+jishi 你的脚本.jsh --dump-bytecode --二进制 > 脚本.jbc
 ```
+
+`--load-bytecode` 按魔数**自动识别**两种格式（文件与 `--stdin` 都按字节读）。
 
 > 🔴 **历史章节（M287 已退役）**：C 宿主那一套（`jsvm.h` / `jsvm.dll`）已随 C VM 删除；
 > 同进程嵌入请走 `jishi_embed`（Rust）。以下保留只为解释当年的设计。
@@ -78,9 +84,10 @@ C 宿主的约束：常量池里的**字符串可以用 `jsvm_str_new` 直接建
 
 ## 4. Rust 宿主（M13.3）
 
-Rust 宿主同样消费 JSON 字节码，自行解析后解释执行（零第三方依赖，
+Rust 宿主消费字节码（JSON 文本或 JBC v1 二进制，`--load-bytecode` 按魔数自动认），
+自行解析后解释执行（零第三方依赖，
 `rust/Cargo.toml` 的 `[dependencies]` 是空的），`rust/` 目录提供
-`jishi-ffi` crate。
+`jishi-ffi` crate。JBC v1 规范见 [`docs/字节码格式.md`](字节码格式.md)。
 
 ### 构建与运行
 

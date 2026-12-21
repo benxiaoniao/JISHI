@@ -277,8 +277,13 @@ pub(crate) fn module() -> HashMap<String, Val> {
             }
         },
         "字节文本" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
-            need_range("字节文本", args, 1, 1)?;
+            need_range("字节文本", args, 1, 2)?;
             let bs = to_bytes("字节文本", &args[0])?;
+            // M325：容错=真 ⇒ 非法序列换成 U+FFFD（与 Python `decode('utf-8','replace')`
+            // 逐字节一致：两边都按 Unicode「最长合法前缀」替换，已对拍）。
+            if matches!(args.get(1), Some(Val::Bool(true))) {
+                return Ok(Val::Str(String::from_utf8_lossy(&bs).into_owned().into()));
+            }
             String::from_utf8(bs).map(|s| Val::Str(s.into())).map_err(|_| {
                 err(
                     "值错误",

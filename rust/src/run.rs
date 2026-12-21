@@ -5,8 +5,8 @@
 //! | 开关 | 说明 |
 //! |---|---|
 //! | `<文件>` / `--stdin` | 跑一段**源码**（位置参数从 R7.4 起是源码，不再是字节码） |
-//! | `--load-bytecode` | 输入的是**字节码 JSON**（配合 `<文件>` / `--stdin`） |
-//! | `--dump-bytecode` | 把源码编译成字节码 JSON 打印出来（与 `--load-bytecode` 互为往返） |
+//! | `--load-bytecode` | 输入的是**字节码 JSON 或 JBC 二进制**（配合 `<文件>` / `--stdin`，按魔数自动识别；M325） |
+//! | `--dump-bytecode` | 把源码编译成字节码 JSON 打印出来；加 `--二进制` 输出 JBC v1（M325） |
 //! | `--ast` | 只打印语法树，不运行 |
 //! | `--json-errors` | 报错以 JSON 输出（走 stderr） |
 //! | `--sandbox` / `--json-result` | 沙箱执行 + 统一协议 JSON（见 `sandbox.rs`） |
@@ -57,6 +57,8 @@ struct Opts {
     stdin: bool,
     load_bytecode: bool,
     dump_bytecode: bool,
+    /// `--二进制`（M325）：配 `--dump-bytecode` 输出 JBC v1 二进制而非 JSON。
+    二进制: bool,
     timeout: f64,
     /// `--不用jit`：关掉 M180 的 JIT，全程走解释器。
     ///
@@ -107,6 +109,7 @@ pub fn main_cli(args: &[String]) -> ExitCode {
             "--stdin" => o.stdin = true,
             "--load-bytecode" => o.load_bytecode = true,
             "--dump-bytecode" => o.dump_bytecode = true,
+            "--二进制" => o.二进制 = true,
             "--no-cache" => {}          // 宿主没有 AST 缓存：接受就等于生效
             "-v" | "--version" => o.version = true,
             "--format" | "--timeout" => {
@@ -288,6 +291,20 @@ fn run_file(o: &Opts) -> ExitCode {
             }
         }
     }
+    // `--load-bytecode`：输入的是字节码（JSON 文本或 M325 的 JBC 二进制）。
+    // 必须按**字节**读：JBC 是二进制，过不了 `read_source` 的 UTF-8 校验。
+    if o.load_bytecode {
+        let data = if o.stdin {
+            read_stdin_bytes()
+        } else {
+            match read_file_bytes(o.file.as_deref().unwrap_or("")) {
+                Ok(b) => b,
+                Err(code) => return code,
+            }
+        };
+        return run_bytecode(&data, o);
+    }
+
     let (text, filename) = if o.stdin {
         (read_stdin(), "<stdin>".to_string())
     } else {
@@ -297,14 +314,27 @@ fn run_file(o: &Opts) -> ExitCode {
         }
     };
 
-    // `--load-bytecode`：输入的是字节码 JSON（R7.4 起位置参数的默认语义是**源码**）
-    if o.load_bytecode {
-        return run_bytecode(&text, o);
-    }
     if o.dump_bytecode {
-        return match sandbox::compile_source(&text, &filename) {
-            Ok(json) => {
-                println!("{json}");
+        return match sandbox::compile_module(&text, &filename) {
+            Ok(m) => {
+                if o.二进制 {
+                    match jishi_frontend::jbc::dump_jbc(&m) {
+                        Ok(bytes) => {
+                            use std::io::Write;
+                            let out = std::io::stdout();
+                            let mut lock = out.lock();
+                            if lock.write_all(&bytes).is_err() || lock.flush().is_err() {
+                                return ExitCode::from(1);
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("字节码生成失败：{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                } else {
+                    println!("{}", jishi_frontend::serialize::dump_json(&m));
+                }
                 ExitCode::SUCCESS
             }
             Err(e) => report(&e, &filename, &text.split('\n').map(str::to_string)
@@ -403,10 +433,10 @@ fn run_file(o: &Opts) -> ExitCode {
     }
 }
 
-/// `--load-bytecode`：字节码 JSON → VM。
-fn run_bytecode(text: &str, o: &Opts) -> ExitCode {
+/// `--load-bytecode`：字节码（JSON 文本 / JBC 二进制）→ VM。
+fn run_bytecode(data: &[u8], o: &Opts) -> ExitCode {
     crate::set_args(o.rest.clone());
-    let mut vm = match crate::load_module(text) {
+    let mut vm = match crate::load_module_bytes(data) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("字节码加载失败：{e}");
@@ -489,6 +519,45 @@ fn read_stdin() -> String {
     let _ = std::io::stdin().read_to_end(&mut data);
     // 字节 → UTF-8（非法字节替换成 U+FFFD，让词法器给出中文错，而不是解码处崩）
     String::from_utf8_lossy(&data).to_string()
+}
+
+/// 按字节读标准输入（M325：`--load-bytecode --stdin` 要原样拿到 JBC 字节）。
+fn read_stdin_bytes() -> Vec<u8> {
+    use std::io::Read;
+    let mut data: Vec<u8> = Vec::new();
+    let _ = std::io::stdin().read_to_end(&mut data);
+    data
+}
+
+/// 按字节读文件（M325：`--load-bytecode` 用）。报错口径与 [`read_source`] 相同，
+/// 只是**不做 UTF-8 校验**（JBC 是二进制）。
+fn read_file_bytes(path: &str) -> Result<Vec<u8>, ExitCode> {
+    use std::io::ErrorKind::*;
+    if Path::new(path).is_dir() {
+        eprintln!("「{path}」是个目录。要整个目录一起处理请用：\
+「jishi 格式化 {path} --check」或「… --write」；只想看一个文件就把文件名写全");
+        return Err(ExitCode::from(2));
+    }
+    match std::fs::read(path) {
+        Ok(b) => Ok(b),
+        Err(e) => {
+            let code = match e.kind() {
+                NotFound => {
+                    eprintln!("找不到文件「{path}」");
+                    1
+                }
+                PermissionDenied => {
+                    eprintln!("没有权限读取「{path}」");
+                    2
+                }
+                _ => {
+                    eprintln!("读不了文件「{path}」：{e}");
+                    2
+                }
+            };
+            Err(ExitCode::from(code as u8))
+        }
+    }
 }
 
 /// 读源码文件。**文本模式**（`\r\n` / `\r` 都归一成 `\n`）——

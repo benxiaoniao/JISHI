@@ -94,8 +94,44 @@ def _read_stdin() -> str:
         return data.decode("utf-8", "replace")
 
 
-def _dump_bytecode(path: Optional[str], stdin: bool = False) -> int:
-    """把源码编译成跨语言字节码 JSON 并输出（M13.1）。
+def _read_file_bytes(path: str) -> bytes:
+    """按字节读文件（`--load-bytecode` 用：JBC 是二进制，不能走文本模式）。
+
+    报错口径与 `_read_source` 逐字相同（找不到 / 无权限 / 目录 / 读不了）。
+    """
+    if os.path.isdir(path):
+        print(f"「{path}」是个目录。要整个目录一起处理请用："
+              f"「jishi 格式化 {path} --check」或「… --write」；"
+              "只想看一个文件就把文件名写全", file=sys.stderr)
+        sys.exit(2)
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        print(f"找不到文件「{path}」", file=sys.stderr)
+        sys.exit(1)
+    except PermissionError:
+        print(f"没有权限读取「{path}」", file=sys.stderr)
+        sys.exit(2)
+    except OSError as e:
+        print(f"读不了文件「{path}」：{e.strerror or e}", file=sys.stderr)
+        sys.exit(2)
+
+
+def _read_stdin_bytes() -> bytes:
+    """按字节读标准输入（二进制字节码用；StringIO 回退成 UTF-8 编码）。"""
+    buf = getattr(sys.stdin, "buffer", None)
+    if buf is None:
+        s = sys.stdin.read()
+        return s.encode("utf-8") if isinstance(s, str) else bytes(s)
+    return buf.read()
+
+
+def _dump_bytecode(path: Optional[str], stdin: bool = False,
+                   binary: bool = False) -> int:
+    """把源码编译成跨语言字节码并输出（M13.1；M325 起可出二进制 JBC）。
+
+    默认仍是 JSON（兼容）；`--二进制` 输出 JBC v1 字节（`docs/字节码格式.md`）。
 
     🔴 **M296 补的兜底**：编译期错误（块作用域 E0301、函数里漏写 `令` E0306…）
     以前在这条路上**直接冒出英文 traceback** —— 因为这里没接 `JishiError`。
@@ -117,22 +153,48 @@ def _dump_bytecode(path: Optional[str], stdin: bool = False) -> int:
         e.with_source(source.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
         print(e.render(), file=sys.stderr)
         return 1
+    if binary:
+        from .jbc import JBCError, dump_jbc
+        try:
+            data = dump_jbc(cmod)
+        except JBCError as e:
+            print(f"字节码生成失败：{e}", file=sys.stderr)
+            return 1
+        # 必须写字节层：Windows 文本模式会把 `\n` 翻成 `\r\n`，括号/校验全会坏
+        out = getattr(sys.stdout, "buffer", None)
+        if out is None:
+            out = sys.stdout
+            out.write(data.decode("latin-1"))
+        else:
+            out.write(data)
+        out.flush()
+        return 0
     print(dumps(cmod))
     return 0
 
 
 def _run_bytecode(path: Optional[str], stdin: bool = False) -> int:
-    """把字节码 JSON 反序列化后执行（M13.1，供跨语言宿主/调试用）。"""
+    """把字节码执行起来（M13.1；M325 起按魔数自动认 JSON 与 JBC 二进制）。"""
+    from .jbc import looks_like_jbc, loads_jbc
     from .serialize import loads
     from .vm import VM
 
     if stdin:
-        text = _read_stdin()
+        data = _read_stdin_bytes()
         filename = "<stdin>"
     else:
-        text, filename = _read_source(path)
+        data = _read_file_bytes(path)
+        filename = path
     try:
-        cmod = loads(text)
+        if looks_like_jbc(data):
+            cmod = loads_jbc(data)
+        else:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ValueError(
+                    "这些字节不是 UTF-8 文本，也不是 JBC 字节码（魔数应为 JBC1）")
+            cmod = loads(text)
     except ValueError as e:
         print(f"字节码加载失败：{e}", file=sys.stderr)
         return 1
@@ -2512,9 +2574,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--no-cache", action="store_true",
                         help="本次不读也不写 AST 缓存（M47③；等价于 JISHI_NO_CACHE=1）")
     parser.add_argument("--dump-bytecode", action="store_true",
-                        help="把脚本编译成跨语言字节码并输出 JSON（M13.1）")
+                        help="把脚本编译成跨语言字节码并输出 JSON（M13.1；加 --二进制 出 JBC v1）")
+    parser.add_argument("--二进制", dest="二进制", action="store_true",
+                        help="配合 --dump-bytecode：输出 JBC v1 二进制字节码（M325）")
     parser.add_argument("--load-bytecode", action="store_true",
-                        help="输入的是字节码 JSON 而非源码（配合文件/--stdin，M13.1）")
+                        help="输入的是字节码而非源码（JSON 或 JBC 二进制，按魔数自动识别；M13.1/M325）")
     parser.add_argument("-v", "--version", action="version",
                         version=f"基石 jishi {VERSION}")
     # M18.2：用 parse_known_args 捕获脚本名之后的额外参数（传给 系统.参数()）
@@ -2557,7 +2621,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # M13.1：跨语言字节码（编译 → JSON / JSON → 执行）
     if args.dump_bytecode:
-        return _dump_bytecode(args.file, stdin=args.stdin)
+        return _dump_bytecode(args.file, stdin=args.stdin, binary=args.二进制)
     if args.load_bytecode:
         return _run_bytecode(args.file, stdin=args.stdin)
 

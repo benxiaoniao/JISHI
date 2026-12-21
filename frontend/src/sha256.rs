@@ -22,8 +22,8 @@ const K: [u32; 64] = [
     0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-/// 算出 `data` 的 SHA-256，返回小写十六进制（64 字符）。
-pub fn hex(data: &[u8]) -> String {
+/// 算出 `data` 的 SHA-256，返回 32 字节原值（JBC v1 的尾部校验用，M325）。
+pub fn digest(data: &[u8]) -> [u8; 32] {
     let mut h: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f,
         0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
@@ -88,9 +88,14 @@ pub fn hex(data: &[u8]) -> String {
         h[7] = h[7].wrapping_add(hh);
     }
 
-    let mut out = String::with_capacity(64);
-    for v in h {
-        out.push_str(&format!("{:08x}", v));
+    let mut out = [0u8; 32];
+    for (i, v) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&v.to_be_bytes());
     }
     out
+}
+
+/// 算出 `data` 的 SHA-256，返回小写十六进制（64 字符）。
+pub fn hex(data: &[u8]) -> String {
+    digest(data).iter().map(|b| format!("{:02x}", b)).collect()
 }
