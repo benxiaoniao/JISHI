@@ -39,6 +39,7 @@ R5 换了产物形态：**字节码 JSON 文本**。文本没有「对象构造�
     python tools/bench_frontend.py --lines 5000
     python tools/bench_frontend.py --stage tokens   # 只看分词
     python tools/bench_frontend.py --stage ast      # 只看语法
+    python tools/bench_frontend.py --自举 --stage tokens   # 加一节：自举词法（M327）
 """
 
 from __future__ import annotations
@@ -233,6 +234,81 @@ def bench_bytecode(src, rounds) -> None:
           "     所以那条路的倍数天然更低，**别拿它判 R5 的成败**。")
 
 
+
+def bench_selfhost(src, rounds, n_tok) -> int:
+    """四、自举词法（M327）—— 基石写的 `selfhost/词法.jsh` 跑在 Rust VM 上。
+
+    同口径：同一份 `build_source()` 拼出来的源码、每项 `rounds` 轮取最优。
+    Python 基线仍是 `Tokenizer(src, "bench.jsh").tokenize()`（进程内）；
+    自举版是**整条 CLI**（读文件 → 分词 → 出阶段 JSON），额外含进程启动、
+    文件读取与 JSON 序列化 —— 所以分开报「出 JSON」与「只算（--计数）」。
+    ⚠️ 自举版允许比原生 Rust 慢（它是解释执行的基石脚本），这里只实测登记，
+    **不设拍脑袋硬阈值**（路线图 §17.3）。
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    from oracle.jishi.tokenizer import Tokenizer
+
+    exe = ROOT / "rust" / "target" / "release" / (
+        "jishi-rs.exe" if os.name == "nt" else "jishi-rs")
+    script = ROOT / "selfhost" / "词法.jsh"
+    if not exe.is_file():
+        print("❌ `--自举` 需要 Rust 宿主：先 `cd rust && cargo build --release`",
+              file=sys.stderr)
+        return 1
+    if not script.is_file():
+        print("❌ 找不到 selfhost/词法.jsh", file=sys.stderr)
+        return 1
+
+    d = Path(tempfile.mkdtemp(prefix="jishi_bench_sh_"))
+    try:
+        path = d / "bench.jsh"
+        path.write_text(src, encoding="utf-8")
+        py_ms = _best(lambda: Tokenizer(src, "bench.jsh").tokenize(), rounds)
+        json_ms = float("inf")
+        count_ms = float("inf")
+        for _ in range(rounds):
+            t0 = time.perf_counter()
+            r = subprocess.run(
+                [str(exe), str(script), str(path)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            json_ms = min(json_ms, (time.perf_counter() - t0) * 1000.0)
+            if r.returncode != 0:
+                print(f"❌ 自举词法跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
+                      file=sys.stderr)
+                return 1
+            t0 = time.perf_counter()
+            r = subprocess.run(
+                [str(exe), str(script), "--计数", str(path)],
+                capture_output=True)
+            count_ms = min(count_ms, (time.perf_counter() - t0) * 1000.0)
+            if r.returncode != 0:
+                print(f"❌ 自举词法 --计数 跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
+                      file=sys.stderr)
+                return 1
+            got = r.stdout.decode("utf-8", "replace").strip()
+            if got != str(n_tok):
+                print(f"❌ 自举词法 token 数不对：期望 {n_tok}，实得 {got}",
+                      file=sys.stderr)
+                return 1
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+    print("\n【四、自举词法（基石写，Rust VM 跑；M327）】")
+    print(f"  {'实现':<26} {'耗时':>10}   相对基线")
+    print("  " + "-" * 58)
+    print(f"  {'Python（基线，进程内）':<26} {py_ms:8.2f} ms   1.00x")
+    print(f"  {'自举：整条 CLI（出 JSON）':<26} {json_ms:8.2f} ms   {py_ms / json_ms:.2f}x")
+    print(f"  {'自举：只算 token（--计数）':<26} {count_ms:8.2f} ms   {py_ms / count_ms:.2f}x")
+    print(f"  token 数 {n_tok}  ·  两列都是整条 CLI（含进程启动/读文件），"
+          f"不是纯算法时间")
+    print("  ⚠️ 自举版是解释执行的基石脚本，比原生 Rust 慢是预期；"
+          "本节只登记实测，不设硬阈值。\n")
+    return 0
+
+
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(
         prog="bench_frontend", description="R 线：Python vs Rust 前端吞吐")
@@ -242,6 +318,8 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--quick", action="store_true", help="3 轮（快速摸底）")
     ap.add_argument("--stage", choices=["tokens", "ast", "bytecode", "all"],
                     default="all")
+    ap.add_argument("--自举", action="store_true",
+                    help="加测自举词法 selfhost/词法.jsh（M327，同上口径）")
     args = ap.parse_args(argv)
     rounds = 3 if args.quick else args.rounds
 
@@ -258,8 +336,10 @@ def main(argv: "list[str] | None" = None) -> int:
     print(f"语料：{lines} 行 / {size_kb:.0f} KB（真实语料拼接，非重复样板）")
     print(f"每项跑 {rounds} 轮取最优，轮内交错（同机同时段 A/B）")
 
-    if args.stage in ("tokens", "all"):
+    n_tok = None
+    if args.stage in ("tokens", "all") or args.自举:
         n_tok = len(Tokenizer(src, "bench.jsh").tokenize())
+    if args.stage in ("tokens", "all"):
         print(f"\ntoken 数：{n_tok}")
         bench_tokens(src, rounds, core, n_tok)
 
@@ -270,6 +350,8 @@ def main(argv: "list[str] | None" = None) -> int:
 
     if args.stage in ("bytecode", "all"):
         bench_bytecode(src, rounds)
+    if args.自举:
+        return bench_selfhost(src, rounds, n_tok)
     return 0
 
 

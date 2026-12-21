@@ -291,7 +291,7 @@ jishi 你好.jsh --fmt-写回        # 原地改
 | 构建与打包 | M312–M315 | wasm 裁剪 + `.wasm.br` · 开放打包规范/适配器 · 官方 8 目标 · 语言安装与开放打包边界解耦 |
 | 真实项目 + 收口 | M316–M317 | 《深牢余烬》PC/微信双端同源（外部项目判据，CI skip）· 0.4.0 版本冻结/全量回归/文档/扩展 |
 
-**测试现状：5637 项，5562 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
+**测试现状：5646 项，5571 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
 外部项目联动判据默认跳过、设 `JISHI_EXTERNAL_TESTS=1` 才跑 —— 语言仓库的默认测试只验语言自身功能；
 另有 0~2 条安装器判据在本机被安全软件拦 exe 报 `os error 225`，CI runner 无此干扰）。
 **跳过不是失败**，逐条交代在 [`docs/测试跳过说明.md`](docs/测试跳过说明.md)；收口走两节：
@@ -299,7 +299,8 @@ jishi 你好.jsh --fmt-写回        # 原地改
 其中 200 余项是多执行器（树遍历 / Python VM / Rust VM）逐字节对拍。
 全量入口是 `tools/test_all.py`；`tools/批跑.jsh` 是基石写的同规则批跑（M293 自举）；
 `tools/对拍.jsh` 是基石写的三执行器对拍与引擎行为快照（M326 自举，与 `check_engines.py` /
-`引擎快照.py` 同结论）。
+`引擎快照.py` 同结论）；`selfhost/词法.jsh` 是基石写的完整词法器（M327 前端自举第一站，
+产物即 conformance 的 `tokens` / `diagnostics` 阶段 JSON）。
 
 📌 **0.3.7 起 Node 宿主退役**（`oracle/node/` 删除）；**0.4.0 起 C VM 退役**（`cvm/` 删除）。
 **语言能力一格不少**：Rust 是唯一正式实现、Python 是判据基准、`stdlib-jishi/*.jsh` 共用；
@@ -315,7 +316,9 @@ jishi 你好.jsh --fmt-写回        # 原地改
 📌 **用基石测基石**：`tools/自测.jsh`（M135）是基石写的黑盒运行器，扫
 `tests/cases` + `tests/error_cases` 共 198 条语料 → 起被测进程 → 比 stdout/stderr → 汇总；
 `tools/批跑.jsh`（M293）是基石写的批跑；`tools/对拍.jsh`（M326）是基石写的三执行器对拍 +
-引擎快照（`--出`/`--对拍`）；`tools/下游回归.py` 拿真实下游项目跑这一版语言。
+引擎快照（`--出`/`--对拍`）；`selfhost/词法.jsh`（M327）是基石写的完整词法器（前端自举第一站，
+236 个跟踪 `.jsh` 的 tokens 与参考逐项相等、`conformance compare --stage tokens` 219/219）；
+`tools/下游回归.py` 拿真实下游项目跑这一版语言。
 
 > 📚 **历次交付的明细**：逐里程碑在 [`docs/版本历史/`](docs/版本历史/) 与
 > [`CHANGELOG.md`](CHANGELOG.md)；设计取舍在 [`docs/设计决策.md`](docs/设计决策.md)（D1–D170）。
@@ -472,6 +475,7 @@ tools/           仓库工具：`test_all.py`（两节全量入口）、`批跑.
                  `conformance.py`、`audit_*.py`、`probe_*.py`、
                  `gen_*.py`、`build_wasm.py`、`build_release.py`、`publish_github.py`、
                  `drill_install.py`、`下游回归.py`、`检查包体` 等
+selfhost/        自举前端（基石写）：`词法.jsh`（M327 完整词法器 → conformance tokens 阶段 JSON）
 editors/vscode-jishi/  VS Code 扩展（语法高亮/片段/补全/诊断/跳转/格式化/重命名/语义高亮/调试；
                  版本独立递增，`vsce package` 出 vsix）
 assets/          品牌资产；`bench/` 基准夹具；`evals/` AI 题库（不再是发版闸门）
@@ -678,7 +682,7 @@ python tools/自测.jsh --被测 rust/target/release/jishi-rs.exe
 # 性能
 python tools/bench_vs_python.py            # 基石 vs CPython（固定规模）
 python tools/bench_jit_slots.py            # JIT 引用槽 A/B（斜率口径）
-python tools/bench_frontend.py             # 前端吞吐
+python tools/bench_frontend.py             # 前端吞吐（加 --自举 同口径量 selfhost/词法.jsh）
 ```
 
 ⚠️ 本机 Git Bash 里通常没有 cargo/windres，跑全量前先加 PATH：
@@ -731,10 +735,10 @@ python tools/bench_frontend.py             # 前端吞吐
 
 - **0.4.0 已收口**（M286–M317）；**0.4.1 进行中**（规划 v3：**M318–M348 共 31 站**：**语言功能 · 性能 · 自举 ·
   五项目真实反馈 · 全量测试提速**），规划见 [`docs/路径图-0.4.x.md`](docs/路径图-0.4.x.md) 第二部
-  （§22 五项目反馈增补、§23 测试提速 M345–M347；收口 M348）。已落地：**M318–M325**
+  （§22 五项目反馈增补、§23 测试提速 M345–M347；收口 M348）。已落地：**M318–M327**
   （位运算与复合赋值 / 多语句匿名函数 / 记录类型 / 语言补缺包 / 性能三站 / **M325 自举地基：
-  JBC v1 二进制字节码 + 源码字节 UTF-8 容错**）与 **M333** 模块值与闭包帧共享；
-  **每站完成以三平台 CI 通过为准**。
+  JBC v1 二进制字节码 + 源码字节 UTF-8 容错** / **M326 `tools/对拍.jsh`** / **M327 自举词法器
+  `selfhost/词法.jsh`**）与 **M333** 模块值与闭包帧共享；**每站完成以三平台 CI 通过为准**。
   0.4.0 延后、0.4.1 重新纳入：多语句匿名函数 / 记录类型（走准入闸门）；五项目实测撞出的
   P0（包内链式调用错乱）、静态检查/名字解析、本地包与模块作用域、窗口/HTTP/压缩/字体可变实例等按 §22 立站；
   全量测试提速三站（基线两节约 16.6 分钟 → 目标 ≤ 11 分钟，结果集不变）。
