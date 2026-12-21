@@ -42,7 +42,9 @@
   新增 `docs/字节码格式.md`，`docs/embed.md` / `docs/语言规格.md` 同步。`conformance` 219/219 不重冻；
   `check_engines` 221 不一致 0；`check_walk` 181/181；全量两节 **5626 项**：**5551 通过 / 75 跳过 /
   0 失败**（并行 5468 过 + 73 跳 / 651.8s；串行 83 过 + 2 跳 / 397.6s；合计 1049.4s；75 跳口径不变 =
-  64 环境 + 11 条 `@需要arm`；本机未加新跳过，10 条 `@need_rust` 在已建 Rust release 时全跑）；三平台 CI 通过。
+  64 环境 + 11 条 `@需要arm`；本机未加新跳过，10 条 `@need_rust` 在已建 Rust release 时全跑）；
+  三平台 CI 通过（run `50712834258`：windows / ubuntu / macos 均 success，耗时约 15 分钟；
+  Sync to CNB 成功）。
 
 ### 语言 · M318 位运算符 `& | ^ << >>` 与复合赋值（2026-12-19，进 0.4.1）
 
