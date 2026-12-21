@@ -291,13 +291,15 @@ jishi 你好.jsh --fmt-写回        # 原地改
 | 构建与打包 | M312–M315 | wasm 裁剪 + `.wasm.br` · 开放打包规范/适配器 · 官方 8 目标 · 语言安装与开放打包边界解耦 |
 | 真实项目 + 收口 | M316–M317 | 《深牢余烬》PC/微信双端同源（外部项目判据，CI skip）· 0.4.0 版本冻结/全量回归/文档/扩展 |
 
-**测试现状：5626 项，5551 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
+**测试现状：5637 项，5562 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
 外部项目联动判据默认跳过、设 `JISHI_EXTERNAL_TESTS=1` 才跑 —— 语言仓库的默认测试只验语言自身功能；
 另有 0~2 条安装器判据在本机被安全软件拦 exe 报 `os error 225`，CI runner 无此干扰）。
 **跳过不是失败**，逐条交代在 [`docs/测试跳过说明.md`](docs/测试跳过说明.md)；收口走两节：
 先并行（`not 计时`）、再串行（`计时`），见 [`docs/版本收口流程.md`](docs/版本收口流程.md)。
 其中 200 余项是多执行器（树遍历 / Python VM / Rust VM）逐字节对拍。
-全量入口是 `tools/test_all.py`；`tools/批跑.jsh` 是基石写的同规则批跑（M293 自举）。
+全量入口是 `tools/test_all.py`；`tools/批跑.jsh` 是基石写的同规则批跑（M293 自举）；
+`tools/对拍.jsh` 是基石写的三执行器对拍与引擎行为快照（M326 自举，与 `check_engines.py` /
+`引擎快照.py` 同结论）。
 
 📌 **0.3.7 起 Node 宿主退役**（`oracle/node/` 删除）；**0.4.0 起 C VM 退役**（`cvm/` 删除）。
 **语言能力一格不少**：Rust 是唯一正式实现、Python 是判据基准、`stdlib-jishi/*.jsh` 共用；
@@ -312,7 +314,8 @@ jishi 你好.jsh --fmt-写回        # 原地改
 
 📌 **用基石测基石**：`tools/自测.jsh`（M135）是基石写的黑盒运行器，扫
 `tests/cases` + `tests/error_cases` 共 198 条语料 → 起被测进程 → 比 stdout/stderr → 汇总；
-`tools/批跑.jsh`（M293）是基石写的批跑；`tools/下游回归.py` 拿真实下游项目跑这一版语言。
+`tools/批跑.jsh`（M293）是基石写的批跑；`tools/对拍.jsh`（M326）是基石写的三执行器对拍 +
+引擎快照（`--出`/`--对拍`）；`tools/下游回归.py` 拿真实下游项目跑这一版语言。
 
 > 📚 **历次交付的明细**：逐里程碑在 [`docs/版本历史/`](docs/版本历史/) 与
 > [`CHANGELOG.md`](CHANGELOG.md)；设计取舍在 [`docs/设计决策.md`](docs/设计决策.md)（D1–D170）。
@@ -465,7 +468,8 @@ docs/            语言规格、设计决策（D1–D170）、安装与升级、
                  宿主契约、开放数据域契约、工具链、调试器、路径图（0.4.x / 平台与开放打包）、
                  测试跳过说明、版本历史（归档区）
 tools/           仓库工具：`test_all.py`（两节全量入口）、`批跑.jsh`/`批跑.py`、`自测.jsh`、
-                 `check_engines.py`、`conformance.py`、`引擎快照.py`、`audit_*.py`、`probe_*.py`、
+                 `对拍.jsh`/`对拍_子进程.py`/`对拍名单.json`、`check_engines.py`、`引擎快照.py`、
+                 `conformance.py`、`audit_*.py`、`probe_*.py`、
                  `gen_*.py`、`build_wasm.py`、`build_release.py`、`publish_github.py`、
                  `drill_install.py`、`下游回归.py`、`检查包体` 等
 editors/vscode-jishi/  VS Code 扩展（语法高亮/片段/补全/诊断/跳转/格式化/重命名/语义高亮/调试；
@@ -492,8 +496,9 @@ Python 参考实现（oracle/jishi/）：独立一套词法/语法/树遍历/字
 
 - **正式实现只有一套（Rust）**：`frontend/` 是纯 Rust 零依赖前端，`rust/` 是宿主与 VM，
   `wasm/` 复用同一份引擎编到 `wasm32-unknown-unknown`；Python 在 `oracle/` 只作基准。
-  **多执行器逐字节对拍**（树遍历 / Python VM / Rust VM），`tools/check_engines.py` 扫 198 语料
-  （194 对拍 + 4 豁免）不一致 0；`tools/引擎快照.py` 另做真 CLI 快照对拍。
+  **多执行器逐字节对拍**（树遍历 / Python VM / Rust VM），`tools/check_engines.py` 扫 221 语料
+  （217 对拍 + 4 豁免）不一致 0；`tools/引擎快照.py` 另做真 CLI 快照对拍；`tools/对拍.jsh`（M326）
+  用基石写同一口径（默认全量、`--出`/`--对拍` 快照，与 Python 版同结论且更快）。
 - **前端四阶段一致性**：`tools/conformance.py` 对 190+ 语料 × 四阶段逐字节比对冻结基线；
   `core/` 只在 `JISHI_FRONTEND=rust` 时给 Python 前端提供 Rust 实现，发行版不用它。
 - **标准库两层**：宿主原生 Rust（文件/网络/正则/压缩/加密/图形/窗口/图像/字体/张量等）+
@@ -660,9 +665,10 @@ rust/target/release/jishi-rs 格式化 examples/01_猜数字.jsh --check
 JISHI_NO_GUI=1 python tools/test_all.py
 python tools/test_all.py --只并行          # 日常自检
 python tools/批跑.jsh                      # 基石写的批跑（M293）
+jishi tools/对拍.jsh                       # 基石写的三执行器对拍（M326；--出/--对拍 快照）
 
 # 判据体检
-python tools/check_engines.py              # 三执行器对拍（198 语料，不一致 0）
+python tools/check_engines.py              # 三执行器对拍（221 语料，不一致 0）
 python tools/conformance.py check          # 前端四阶段基线
 python tools/audit_language.py             # 语言本体安全审计（危险 0）
 python tools/audit_ai_card.py              # 语言卡审计（0 问题）
