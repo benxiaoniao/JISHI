@@ -381,7 +381,7 @@ def test_m316_最小同源夹具_一份源码出双端包且同哈希(tmp_path):
         "版本": "0.1.0",
         "入口": "游戏.jsh",
         "小游戏": {
-            "appid": "wx1234567890abcdef",
+            "appid": "touristappid",
             "基础库": "3.18.2",
             "源码": [{"源": "游戏.jsh", "到": "game/游戏.txt"}],
             "引擎": "engine/jishi_wasm.wasm.br",

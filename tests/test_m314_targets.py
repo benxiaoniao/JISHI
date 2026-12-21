@@ -115,7 +115,7 @@ def _造小游戏项目(tmp_path, 引擎bytes, 带桌面=False, 改=None, 名="�
         "名字": 名,
         "版本": "0.1.0",
         "小游戏": {
-            "appid": "wx1234567890abcdef",
+            "appid": "touristappid",
             "基础库": "3.0.0",
             "源码": ["game/游戏.jsh"],
             "引擎": "engine/jishi_wasm.wasm.br",
