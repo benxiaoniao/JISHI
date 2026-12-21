@@ -892,6 +892,7 @@ impl Walker {
     /// 与字节码 VM 的 `make_instance` **同一套语义与同一句报错**。
     fn make_instance(&mut self, c: Class, args: Vec<Val>) -> Result<Val, JishiError> {
         let inst = Rc::new(RefCell::new(Instance {
+            id: crate::next_obj_id(),
             class: c.clone(),
             fields: crate::fasthash::快表::default(),
             版本: 0,

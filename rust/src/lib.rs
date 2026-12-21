@@ -1406,7 +1406,14 @@ const 属性缓存槽数: usize = 512;
 
 /// 属性访问的内联缓存项（M295）。见 `VM::attr_cache` 的注释。
 pub(crate) struct 属性缓存项 {
-    /// 实例的 `Rc` 指针（身份比较用）
+    /// 实例的**唯一身份号**（`Instance::id`，单调递增、永不复用）。
+    ///
+    /// 🔴 M327 修：以前存的是 `Rc::as_ptr` 的地址。实例被释放后地址会被
+    /// **下一个同尺寸实例复用**，而新实例从 `版本 = 0` 开始、经过同样次数的
+    /// `set_attr` 后版本号又撞回缓存记下的值 —— 校验三件全过，缓存就把
+    /// **上一个实例的字段值**返回了（自举词法器批量处理时 3%–10% 偶发错
+    /// 诊断，最小复现是函数里每次新建实例再读 `b.值`：2000 次错 150 次）。
+    /// 改用单调唯一 id 后，地址怎么复用身份都不可能相等。
     实例: usize,
     /// 类的身份序号（`Class::id`）
     类: usize,
@@ -1418,6 +1425,12 @@ pub(crate) struct 属性缓存项 {
 
 #[derive(Clone)]
 pub(crate) struct Instance {
+    /// 实例的唯一身份号（M327，`next_obj_id()` 单调递增，**永不回绕复用**）。
+    ///
+    /// 给属性访问内联缓存做身份比较：**不能用 `Rc` 地址** —— 实例释放后
+    /// 同一块内存会被下一个同尺寸实例拿到，地址 + 类 id + 版本号三样都可能
+    /// 一模一样（见 `属性缓存项::实例` 的说明）。
+    pub(crate) id: usize,
     pub(crate) class: Class,
     /// **字段表版本号**（M295）：每次 `set_attr` 改这个实例的字段就 +1。
     ///
@@ -2801,9 +2814,11 @@ pub struct VM {
     /// 同一个实例的同一个属性 —— 缓存的正是这件事。
     ///
     /// 校验三件（任一不符就回落到原来的慢路径，**不猜**）：
-    /// ① 实例指针相同（`Rc::as_ptr`）；② 类 id 相同；③ 实例的字段版本号没变
-    /// （`Instance::版本`，任何 `set_attr` 都会 +1），而且类的 `class_vars` 是空的
-    /// （一旦有类变量，「类变量优先于方法」这条规则就可能改变结果）。
+    /// ① 实例身份号相同（`Instance::id`，M327 起不再用 `Rc` 地址 —— 地址会被
+    /// 复用，新实例的版本号又可能撞回来，三件全过却读到上一个实例的旧值）；
+    /// ② 类 id 相同；③ 实例的字段版本号没变（`Instance::版本`，任何 `set_attr`
+    /// 都会 +1），而且类的 `class_vars` 是空的（一旦有类变量，「类变量优先于
+    /// 方法」这条规则就可能改变结果）。
     attr_cache: Vec<Option<属性缓存项>>,
     /// **M322**：共享的「空单元表」—— `pop_frame` 回收帧时把 `free` 指回它
     /// （原来是 `Rc::new(Vec::new())`，**每次调用一次堆分配**）。空表不可变、
@@ -4238,20 +4253,18 @@ impl VM {
                         let name = &self.module.names[名下标];
                         match obj {
                             Val::Instance(inst_rc) => {
-                                let 实例 = Rc::as_ptr(&inst_rc) as usize;
                                 let mut 命中函数: Option<Rc<Func>> = None;
                                 let mut 命中其它: Option<Val> = None;
                                 if let Some(项) = &self.attr_cache[缓存槽] {
-                                    if 项.实例 == 实例 {
-                                        let b = inst_rc.borrow();
-                                        if b.class.id == 项.类 && b.版本 == 项.版本
-                                            && b.class.class_vars.borrow().is_empty()
-                                        {
-                                            match &项.值 {
-                                                Val::UserMethod { func, .. } =>
-                                                    命中函数 = Some(Rc::clone(func)),
-                                                v => 命中其它 = Some(v.clone()),
-                                            }
+                                    let b = inst_rc.borrow();
+                                    if b.id == 项.实例 && b.class.id == 项.类
+                                        && b.版本 == 项.版本
+                                        && b.class.class_vars.borrow().is_empty()
+                                    {
+                                        match &项.值 {
+                                            Val::UserMethod { func, .. } =>
+                                                命中函数 = Some(Rc::clone(func)),
+                                            v => 命中其它 = Some(v.clone()),
                                         }
                                     }
                                 }
@@ -4271,7 +4284,7 @@ impl VM {
                                             找到 = true;
                                             if b.class.class_vars.borrow().is_empty() {
                                                 缓存项 = Some(属性缓存项 {
-                                                    实例, 类: b.class.id, 版本: b.版本,
+                                                    实例: b.id, 类: b.class.id, 版本: b.版本,
                                                     值: v.clone(),
                                                 });
                                             }
@@ -4292,7 +4305,7 @@ impl VM {
                                                     找到 = true;
                                                     if 类变量空 {
                                                         缓存项 = Some(属性缓存项 {
-                                                            实例, 类: b.class.id,
+                                                            实例: b.id, 类: b.class.id,
                                                             版本: b.版本,
                                                             值: Val::UserMethod {
                                                                 func: Rc::clone(fu),
@@ -4807,16 +4820,14 @@ impl VM {
                     // ⚠️ 只借栈顶、**不 clone**：命中时用不到那个 `Val` 本身
                     //   （缓存里已经绑好实例了），而 clone 一次是两次原子增减。
                     if let Some(Val::Instance(inst_rc)) = self.stack.last() {
-                        let 实例 = Rc::as_ptr(inst_rc) as usize;
                         let mut 命中值: Option<Val> = None;
                         if let Some(项) = &self.attr_cache[缓存槽] {
-                            if 项.实例 == 实例 {
-                                let b = inst_rc.borrow();
-                                if b.class.id == 项.类 && b.版本 == 项.版本
-                                    && b.class.class_vars.borrow().is_empty()
-                                {
-                                    命中值 = Some(项.值.clone());
-                                }
+                            let b = inst_rc.borrow();
+                            if b.id == 项.实例 && b.class.id == 项.类
+                                && b.版本 == 项.版本
+                                && b.class.class_vars.borrow().is_empty()
+                            {
+                                命中值 = Some(项.值.clone());
                             }
                         }
                         if let Some(值) = 命中值 {
@@ -4846,7 +4857,7 @@ impl VM {
                     let 可缓存 = if let Val::Instance(inst) = &obj {
                         let b = inst.borrow();
                         if b.class.class_vars.borrow().is_empty() {
-                            Some((Rc::as_ptr(inst) as usize, b.class.id, b.版本))
+                            Some((b.id, b.class.id, b.版本))
                         } else {
                             None
                         }
@@ -5616,12 +5627,14 @@ impl VM {
                     fields.insert(Rc::clone(名), v.clone());
                 }
                 return Ok(Rc::new(RefCell::new(Instance {
+                    id: next_obj_id(),
                     class: class.clone(), fields, 版本: 0,
                 })));
             }
             // 实参个数对不上 ⇒ 不猜，走老路（让它按正常调用报错）
         }
         let inst = Rc::new(RefCell::new(Instance {
+            id: next_obj_id(),
             class: class.clone(), fields: fasthash::快表::default(), 版本: 0,
         }));
         if let Some(Val::Func(f)) = class.methods.get("初始化").cloned() {
