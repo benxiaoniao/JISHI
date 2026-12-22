@@ -339,6 +339,7 @@ fn usage() {
     eprintln!("      jishi-rs                  # 没给文件就进交互式 REPL（等同 -i）");
     eprintln!("      jishi-rs --stdin [选项] < 文件.jsh");
     eprintln!("      jishi-rs --load-bytecode <字节码.json|字节码.jbc>");
+    eprintln!("      jishi-rs --前端 rust|自举 [文件]  # M331：自举=开发树固定种子前端（默认 rust）");
     eprintln!("      jishi-rs --dump-stdlib / --dump-methods / --dump-builtins");
     eprintln!("      jishi-rs 错误 [码]        # 查错误码（R7.1-b）");
     eprintln!("      jishi-rs 源码静态检查 [路径...] [--json]   # 源码检查（R7.1-c）");

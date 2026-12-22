@@ -291,7 +291,7 @@ jishi 你好.jsh --fmt-写回        # 原地改
 | 构建与打包 | M312–M315 | wasm 裁剪 + `.wasm.br` · 开放打包规范/适配器 · 官方 8 目标 · 语言安装与开放打包边界解耦 |
 | 真实项目 + 收口 | M316–M317 | 《深牢余烬》PC/微信双端同源（外部项目判据，CI skip）· 0.4.0 版本冻结/全量回归/文档/扩展 |
 
-**测试现状：5669 项，5594 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
+**测试现状：5677 项，5602 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
 外部项目联动判据默认跳过、设 `JISHI_EXTERNAL_TESTS=1` 才跑 —— 语言仓库的默认测试只验语言自身功能；
 另有 0~2 条安装器判据在本机被安全软件拦 exe 报 `os error 225`，CI runner 无此干扰）。
 **跳过不是失败**，逐条交代在 [`docs/测试跳过说明.md`](docs/测试跳过说明.md)；收口走两节：
@@ -303,7 +303,13 @@ jishi 你好.jsh --fmt-写回        # 原地改
 产物即 conformance 的 `tokens` / `diagnostics` 阶段 JSON）；`selfhost/语法.jsh` 是基石写的
 全语法语法器（M328 前端自举第二站，递归下降 + 优先级爬升 + 全部解析期脱糖，产物即
 conformance 的 `ast` 阶段同构 JSON，`conformance compare --stage ast` 219/219；M329 起语法错误诊断
-整字典与参考逐字段对齐：6 个错误类 E0106/E0201–E0205、下划线/修正/渲染/提示逐字一致）。
+整字典与参考逐字段对齐：6 个错误类 E0106/E0201–E0205、下划线/修正/渲染/提示逐字一致）；
+`selfhost/编译.jsh`（M330）是基石写的语义收集 + 字节码生成编译器（conformance bytecode+
+diagnostics 219/219、JBC v1 逐字节同、三执行器同输出）；**`tools/自举固定点.py`（M331）**
+冻结 `selfhost/固定种子/`（M330 收工时 Rust 前端编出的自举前端 JBC + 清单，hash 入判据，
+缺失/过期明确报错），验证 **S1 == S2 == S3**（种子在 Rust VM 里编自己，当前 Rust 前端重编同
+字节；`--全语料` 219 条同基线；`--差异` 定位到指令级）；宿主/Python CLI 有 `--前端 rust|自举`
+（默认仍 rust，`自举` 用种子字节码编译/诊断，仅开发/判据启用、发行包不内置）。
 
 📌 **0.3.7 起 Node 宿主退役**（`oracle/node/` 删除）；**0.4.0 起 C VM 退役**（`cvm/` 删除）。
 **语言能力一格不少**：Rust 是唯一正式实现、Python 是判据基准、`stdlib-jishi/*.jsh` 共用；
@@ -483,7 +489,8 @@ tools/           仓库工具：`test_all.py`（两节全量入口）、`批跑.
                  `drill_install.py`、`下游回归.py`、`检查包体` 等
 selfhost/        自举前端（基石写）：`词法.jsh`（M327 完整词法器 → conformance tokens 阶段 JSON）·
                  `语法.jsh`（M328 全语法语法器 → conformance ast 阶段 JSON）·
-                 `编译.jsh`（M330 语义收集 + 字节码生成 → conformance bytecode/diagnostics 与 JBC v1）
+                 `编译.jsh`（M330 语义收集 + 字节码生成 → conformance bytecode/diagnostics 与 JBC v1）·
+                 `固定种子/`（M331 固定点种子 `编译.jbc` + `种子.json`；S1==S2==S3，不随提交漂移）
 editors/vscode-jishi/  VS Code 扩展（语法高亮/片段/补全/诊断/跳转/格式化/重命名/语义高亮/调试；
                  版本独立递增，`vsce package` 出 vsix）
 assets/          品牌资产；`bench/` 基准夹具；`evals/` AI 题库（不再是发版闸门）

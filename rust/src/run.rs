@@ -12,6 +12,7 @@
 //! | `--sandbox` / `--json-result` | 沙箱执行 + 统一协议 JSON（见 `sandbox.rs`） |
 //! | `--timeout N` | 沙箱超时秒数（默认 5） |
 //! | `--ai-card` / `--lang-spec` / `--format json` | 语言卡 / 机器可读规格（R7.2） |
+//! | `--前端 rust\|自举` | 前端实现：`rust` 默认；`自举` 用开发树 `selfhost/固定种子/编译.jbc`（M331，仅开发/判据） |
 //! | `-v` / `--version` | 版本号 |
 //!
 //! ✅ **R8.4b 起全搬完了**：`-i/--repl`（交互式，见 `crate::repl`）与
@@ -26,7 +27,7 @@
 //! 四执行器对拍盯着）。要把这条也抹平，得把那几个 `.jsh` 嵌进二进制 ——
 //! 与「分发形态」是同一件事，留到 R7.6。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use jishi_frontend::parser::{J, Node};
@@ -60,6 +61,8 @@ struct Opts {
     /// `--二进制`（M325）：配 `--dump-bytecode` 输出 JBC v1 二进制而非 JSON。
     二进制: bool,
     timeout: f64,
+    /// `--前端 rust|自举`（M331）：默认 rust；`自举` 用开发树 selfhost/ 的固定种子字节码。
+    前端: Option<String>,
     /// `--不用jit`：关掉 M180 的 JIT，全程走解释器。
     ///
     /// 为什么要有：① 判据要「同一条脚本、同一个二进制、只差这一个开关」的对照；
@@ -110,6 +113,15 @@ pub fn main_cli(args: &[String]) -> ExitCode {
             "--load-bytecode" => o.load_bytecode = true,
             "--dump-bytecode" => o.dump_bytecode = true,
             "--二进制" => o.二进制 = true,
+            "--前端" => {
+                match args.get(i + 1) {
+                    Some(v) => { o.前端 = Some(v.clone()); i += 1; }
+                    None => {
+                        eprintln!("「--前端」后面要跟一个值：rust 或 自举");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             "--no-cache" => {}          // 宿主没有 AST 缓存：接受就等于生效
             "-v" | "--version" => o.version = true,
             "--format" | "--timeout" => {
@@ -127,7 +139,9 @@ pub fn main_cli(args: &[String]) -> ExitCode {
                 i += 1;
             }
             _ => {
-                if let Some(v) = a.strip_prefix("--timeout=") {
+                if let Some(v) = a.strip_prefix("--前端=") {
+                    o.前端 = Some(v.to_string());
+                } else if let Some(v) = a.strip_prefix("--timeout=") {
                     match v.parse::<f64>() {
                         Ok(t) => o.timeout = t,
                         Err(_) => {
@@ -151,6 +165,10 @@ pub fn main_cli(args: &[String]) -> ExitCode {
         i += 1;
     }
 
+    if let Err(e) = 前端选项(o.前端.as_deref()) {
+        eprintln!("{e}");
+        return ExitCode::from(2);
+    }
     if o.version {
         println!("基石 jishi {}", crate::langdata::LANG_VERSION);
         return ExitCode::SUCCESS;
@@ -314,6 +332,13 @@ fn run_file(o: &Opts) -> ExitCode {
         }
     };
 
+    let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n")
+        .split('\n').map(|s| s.to_string()).collect();
+
+    if 是自举(o) {
+        return run_selfhost_frontend(o, &filename, &lines);
+    }
+
     if o.dump_bytecode {
         return match sandbox::compile_module(&text, &filename) {
             Ok(m) => {
@@ -341,9 +366,6 @@ fn run_file(o: &Opts) -> ExitCode {
                                  .collect::<Vec<_>>(), o.json_errors),
         };
     }
-
-    let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n")
-        .split('\n').map(|s| s.to_string()).collect();
 
     // 沙箱 / 统一协议结果：走 run_sandboxed，输出 protocol JSON。
     if o.sandbox || o.json_result {
@@ -698,3 +720,328 @@ fn py_repr_str(s: &str) -> String {
     out.push(quote);
     out
 }
+
+// ---------------------------------------------------------------------------
+// M331：`--前端 自举` —— 用开发树里冻结的自举前端字节码（固定种子）编译/诊断
+// ---------------------------------------------------------------------------
+
+/// `--前端` 取值规范化：`rust`（默认）/ `自举`（别名 `selfhost`）；其余明确报错。
+fn 前端选项(值: Option<&str>) -> Result<&'static str, String> {
+    match 值.unwrap_or("rust") {
+        "rust" => Ok("rust"),
+        "自举" | "selfhost" => Ok("自举"),
+        other => Err(format!("「--前端」只认 rust 或 自举，看到「{other}」")),
+    }
+}
+
+fn 是自举(o: &Opts) -> bool {
+    matches!(o.前端.as_deref(), Some("自举") | Some("selfhost"))
+}
+
+/// 找固定种子：环境变量 `JISHI_SELFHOST_SEED` → cwd 及祖先 → 可执行文件所在目录及祖先。
+/// 找不到是**明确报错**（不是静默回退到 Rust 前端）—— 发行包默认不内置自举前端。
+fn 自举种子文件() -> Result<(PathBuf, PathBuf), String> {
+    if let Ok(v) = std::env::var("JISHI_SELFHOST_SEED") {
+        let p = PathBuf::from(v);
+        if !p.is_file() {
+            return Err(format!(
+                "自举前端固定种子缺失：找不到「{}」。`--前端 自举` 只在开发树里启用（发行包默认不内置）；也可以用 JISHI_SELFHOST_SEED 指向种子文件。",
+                p.display()
+            ));
+        }
+        let m = p.with_file_name("种子.json");
+        return Ok((p, m));
+    }
+    let 候选根 = |起: Option<PathBuf>| -> Option<PathBuf> {
+        let mut cur = 起?;
+        loop {
+            let p = cur.join("selfhost").join("固定种子").join("编译.jbc");
+            if p.is_file() {
+                return Some(p);
+            }
+            if !cur.pop() {
+                break;
+            }
+        }
+        None
+    };
+    if let Some(p) = 候选根(std::env::current_dir().ok()) {
+        let m = p.with_file_name("种子.json");
+        return Ok((p, m));
+    }
+    if let Some(p) = 候选根(std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()))) {
+        let m = p.with_file_name("种子.json");
+        return Ok((p, m));
+    }
+    Err("找不到自举前端固定种子（selfhost/固定种子/编译.jbc）。`--前端 自举` 只在开发树里启用（发行包默认不内置）；请在仓库根运行，或用 JISHI_SELFHOST_SEED 指向种子文件。".to_string())
+}
+
+fn 读文件sha256(p: &Path) -> Result<String, String> {
+    // 文本源码哈希先把 CRLF 归一成 LF（跨平台检出换行不同，内容才算数）
+    let s = std::fs::read_to_string(p).map_err(|e| format!("读不了「{}」：{e}", p.display()))?;
+    let b = s.replace("\r\n", "\n");
+    Ok(jishi_frontend::sha256::hex(b.as_bytes()))
+}
+
+/// 校验种子清单：文件存在、sha256/字节数一致、自举源码与冻结时一致。
+fn 校验自举种子(seed: &Path, manifest_path: &Path) -> Result<Vec<u8>, String> {
+    let 清单文 = std::fs::read_to_string(manifest_path).map_err(|e| {
+        format!(
+            "自举前端固定种子清单缺失或读不了：找不到「{}」（{e}）。`--前端 自举` 需要完整的 selfhost/固定种子/（编译.jbc + 种子.json）。",
+            manifest_path.display()
+        )
+    })?;
+    let 清单 = crate::json::parse(&清单文).map_err(|e| {
+        format!("自举前端固定种子清单不是合法 JSON（{}）：{e}", manifest_path.display())
+    })?;
+    let 种子项 = 清单
+        .get("种子")
+        .ok_or_else(|| "自举前端固定种子清单缺少「种子」字段".to_string())?;
+    let 期望 = 种子项
+        .get("sha256")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "自举前端固定种子清单缺少「种子.sha256」".to_string())?;
+    let bytes = std::fs::read(seed)
+        .map_err(|e| format!("自举前端固定种子缺失或读不了「{}」：{e}", seed.display()))?;
+    let 实际 = jishi_frontend::sha256::hex(&bytes);
+    if 实际 != 期望 {
+        return Err(format!(
+            "自举前端固定种子已过期或被改过：sha256 期望 {期望}，实际 {实际}（{}）。\n  · 若 selfhost/ 源码在冻结后改过，请重新冻结固定点（python tools/自举固定点.py --冻结）并核对 S1==S2==S3。",
+            seed.display()
+        ));
+    }
+    if let Some(期望字节) = 种子项.get("字节").and_then(|v| v.as_i64()) {
+        if 期望字节 != bytes.len() as i64 {
+            return Err(format!(
+                "自举前端固定种子已过期或被改过：字节数期望 {期望字节}，实际 {}",
+                bytes.len()
+            ));
+        }
+    }
+    // 自举源码若在仓库里，核对哈希（源码变了 → 种子过期，不能静默继续）
+    if let Some(源们) = 清单.get("自举源").and_then(|v| v.as_obj()) {
+        if let Some(根) = seed
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+        {
+            if 根.join("selfhost").is_dir() {
+                for (相对, 项) in 源们 {
+                    let Some(期望源) = 项.get("sha256").and_then(|v| v.as_str()) else { continue };
+                    let p = 根.join(相对);
+                    let 实际源 = 读文件sha256(&p)?;
+                    if 实际源 != 期望源 {
+                        return Err(format!(
+                            "自举前端固定种子已过期：{} 与冻结时不一致（清单 {期望源}，实际 {实际源}）。请重新冻结固定点（python tools/自举固定点.py --冻结）并核对 S1==S2==S3。",
+                            相对
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+fn 临时jbc路径() -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static 序: AtomicU64 = AtomicU64::new(0);
+    let n = 序.fetch_add(1, Ordering::Relaxed);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir().join(format!("jishi_selfhost_{}_{}_{}.jbc", std::process::id(), t, n))
+}
+
+/// 用固定种子跑一遍自举编译器（参数进 `系统.参数()`），返回它的 stdout 文本。
+fn 自举以参数运行(参: &[String]) -> Result<String, ExitCode> {
+    let (seed, manifest) = match 自举种子文件() {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("{e}");
+            return Err(ExitCode::from(1));
+        }
+    };
+    let seed_bytes = match 校验自举种子(&seed, &manifest) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("{e}");
+            return Err(ExitCode::from(1));
+        }
+    };
+    let mut vm = match crate::load_module_bytes(&seed_bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("自举前端字节码加载失败：{e}");
+            return Err(ExitCode::from(1));
+        }
+    };
+    crate::set_args(参.to_vec());
+    crate::set_stream_output(&mut vm, false);
+    if let Err(e) = vm.run() {
+        eprint!("{}", crate::render_error(&vm, &e));
+        return Err(ExitCode::from(1));
+    }
+    Ok(crate::get_output(&vm).to_string())
+}
+
+fn 由诊断JSON建错误(d: &crate::json::Json) -> JishiError {
+    let 取文 = |k: &str| d.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
+    let 取数 = |k: &str| d.get(k).and_then(|v| v.as_i64());
+    let 下划线 = d
+        .get("下划线")
+        .and_then(|v| v.as_array())
+        .and_then(|a| {
+            if a.len() == 2 {
+                Some((a[0].as_i64()?, a[1].as_i64()?))
+            } else {
+                None
+            }
+        });
+    let 修正 = d
+        .get("修正")
+        .and_then(|v| v.as_obj())
+        .and_then(|m| {
+            let old = m.get("old")?.as_str()?.to_string();
+            let new = m.get("new")?.as_str()?.to_string();
+            Some((old, new))
+        });
+    JishiError {
+        type_name: 取文("标题").unwrap_or_default(),
+        message: 取文("消息").unwrap_or_default(),
+        code: 取文("码"),
+        line: 取数("行"),
+        col: 取数("列"),
+        underline: 下划线,
+        hint: 取文("提示"),
+        fix: 修正,
+        trace: Vec::new(),
+        file: None,
+        cause: None,
+    }
+}
+
+/// 用自举前端编译源文件：成功返回**字节码 JSON 体**（`{"format":...}`），
+/// 失败时已按 `--json-errors` / 渲染框报错并返回退出码。
+fn 自举编译(文件名: &str, o: &Opts, lines: &[String]) -> Result<String, ExitCode> {
+    let out = match 自举以参数运行(&[文件名.to_string()]) {
+        Ok(s) => s,
+        Err(code) => return Err(code),
+    };
+    let out = out.trim();
+    if out.starts_with("{\"bytecode\":null") {
+        let 前缀 = "{\"bytecode\":null,\"diagnostics\":";
+        if let Some(rest) = out.strip_prefix(前缀) {
+            if let Some(diag_text) = rest.strip_suffix('}') {
+                match crate::json::parse(diag_text) {
+                    Ok(d) => {
+                        let e = 由诊断JSON建错误(&d);
+                        return Err(report(&e, 文件名, lines, o.json_errors));
+                    }
+                    Err(e) => {
+                        eprintln!("自举前端诊断 JSON 解析失败：{e}");
+                        return Err(ExitCode::from(1));
+                    }
+                }
+            }
+        }
+        eprintln!("自举前端输出格式异常（诊断缺包装）：{}", &out[..out.len().min(200)]);
+        return Err(ExitCode::from(1));
+    }
+    let 前缀 = "{\"bytecode\":";
+    let 后缀 = ",\"diagnostics\":null}";
+    if !out.starts_with(前缀) || !out.ends_with(后缀) {
+        eprintln!("自举前端输出格式异常：{}", &out[..out.len().min(200)]);
+        return Err(ExitCode::from(1));
+    }
+    Ok(out[前缀.len()..out.len() - 后缀.len()].to_string())
+}
+
+fn run_selfhost_frontend(o: &Opts, filename: &str, lines: &[String]) -> ExitCode {
+    if o.stdin {
+        eprintln!("「--前端 自举」暂不支持 --stdin（自举编译器按源文件路径读源码）；请写入文件，或用默认 --前端 rust。");
+        return ExitCode::from(2);
+    }
+    if o.ast {
+        eprintln!("「--前端 自举」暂不支持 --ast（自举前端只提供编译与诊断）；看语法树请用默认 --前端 rust。");
+        return ExitCode::from(2);
+    }
+    if o.sandbox || o.json_result {
+        eprintln!("「--前端 自举」暂不支持 --sandbox / --json-result；请用默认 --前端 rust。");
+        return ExitCode::from(2);
+    }
+    let body = match 自举编译(filename, o, lines) {
+        Ok(b) => b,
+        Err(code) => return code,
+    };
+    if o.check {
+        return ExitCode::SUCCESS;
+    }
+    if o.dump_bytecode {
+        if o.二进制 {
+            let tmp = 临时jbc路径();
+            let 参 = vec![
+                "--jbc文件".to_string(),
+                tmp.display().to_string(),
+                filename.to_string(),
+            ];
+            match 自举以参数运行(&参) {
+                Ok(_) => {}
+                Err(code) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return code;
+                }
+            }
+            let bytes = std::fs::read(&tmp);
+            let _ = std::fs::remove_file(&tmp);
+            match bytes {
+                Ok(b) => {
+                    use std::io::Write;
+                    let out = std::io::stdout();
+                    let mut lock = out.lock();
+                    if lock.write_all(&b).is_err() || lock.flush().is_err() {
+                        return ExitCode::from(1);
+                    }
+                    return ExitCode::SUCCESS;
+                }
+                Err(e) => {
+                    eprintln!("自举前端没有写出 JBC：{e}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        let 名们: Vec<String> = jishi_frontend::opcodes::OP_NAMES
+            .iter()
+            .map(|s| format!("\"{s}\""))
+            .collect();
+        if let Some(位) = body.find(",\"checksum\":") {
+            let mut out = String::with_capacity(body.len() + 900);
+            out.push_str(&body[..位]);
+            out.push_str(",\"opcode_names\":[");
+            out.push_str(&名们.join(","));
+            out.push(']');
+            out.push_str(&body[位..]);
+            println!("{out}");
+            return ExitCode::SUCCESS;
+        }
+        println!("{body}");
+        return ExitCode::SUCCESS;
+    }
+    crate::set_args(o.rest.clone());
+    let mut 自举机 = match crate::load_module(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("字节码加载失败：{e}");
+            return ExitCode::from(1);
+        }
+    };
+    #[cfg(feature = "jit")]
+    自举机.设jit(!o.不用jit);
+    crate::set_stream_output(&mut 自举机, true);
+    match 自举机.run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => report(&e, filename, lines, o.json_errors),
+    }
+}
+

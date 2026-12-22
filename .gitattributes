@@ -46,3 +46,9 @@
 #
 # 将来 Linguist 收录「基石」（建议届时改用独占后缀 .jishi）后，删掉下面这行即可。
 *.jsh linguist-detectable=false
+
+# M331：自举前端源码固定 LF（固定种子清单按归一化内容哈希，工作区不随平台换行漂移）
+selfhost/*.jsh text eol=lf
+frontend/src/*.rs text eol=lf
+frontend/Cargo.toml text eol=lf
+selfhost/固定种子/*.jbc binary

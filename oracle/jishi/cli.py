@@ -2579,10 +2579,29 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="配合 --dump-bytecode：输出 JBC v1 二进制字节码（M325）")
     parser.add_argument("--load-bytecode", action="store_true",
                         help="输入的是字节码而非源码（JSON 或 JBC 二进制，按魔数自动识别；M13.1/M325）")
+    parser.add_argument("--前端", dest="前端", choices=("rust", "自举"), default=None,
+                        help="前端实现：rust 或 自举（M331；自举为开发/判据开关，"
+                             "从开发树 selfhost/固定种子 读自举前端字节码；默认沿用 JISHI_FRONTEND/python）")
     parser.add_argument("-v", "--version", action="version",
                         version=f"基石 jishi {VERSION}")
     # M18.2：用 parse_known_args 捕获脚本名之后的额外参数（传给 系统.参数()）
     args, rest = parser.parse_known_args(argv)
+
+    # M331：`--前端 rust|自举`。自举前端是开发/判据开关，实际执行在 Rust 宿主
+    # （`--前端 自举` 读开发树 selfhost/固定种子 的前端字节码）；这里整条转交，
+    # 保证两条 CLI 行为同一个样。`rust` 等价于 JISHI_FRONTEND=rust。
+    if args.前端 == "自举":
+        import subprocess as _subprocess
+        from pathlib import Path as _Path
+        _名 = "jishi-rs.exe" if os.name == "nt" else "jishi-rs"
+        _exe = _Path(__file__).resolve().parents[2] / "rust" / "target" / "release" / _名
+        if not _exe.is_file():
+            print(f"「--前端 自举」需要已构建的 Rust 宿主「{_exe}」：先 cd rust && cargo build --release",
+                  file=sys.stderr)
+            return 1
+        return _subprocess.run([str(_exe), *argv]).returncode
+    if args.前端 == "rust":
+        os.environ["JISHI_FRONTEND"] = "rust"
 
     if args.no_cache:
         # 走环境变量而不是层层传参：`cache.enabled()` 认这一个开关，
