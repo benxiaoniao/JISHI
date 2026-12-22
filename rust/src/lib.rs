@@ -1406,6 +1406,15 @@ const 属性缓存槽数: usize = 512;
 
 /// 属性访问的内联缓存项（M295）。见 `VM::attr_cache` 的注释。
 pub(crate) struct 属性缓存项 {
+    /// 这条缓存是给**哪个属性名**的（M328 修）。
+    ///
+    /// 🔴 以前缓存槽只按 `(code_idx, ip)` 哈希到 512 槽，**不记属性名**：
+    /// 两个不同指令点的属性名一旦撞进同一个槽，而它们又是**同一个实例、
+    /// 同一个类、版本号还没变**（纯读不改字段的一段代码里很常见），
+    /// 校验三件全过 —— 于是把另一个属性的值（常见的是绑好的方法）当成
+    /// 这个属性返回。自举语法器（70 多个方法、反复读 8 个字段）一跑就撞：
+    /// `自身.记们` 读成了方法。现在把属性名一起记下、命中时比名字。
+    名: String,
     /// 实例的**唯一身份号**（`Instance::id`，单调递增、永不复用）。
     ///
     /// 🔴 M327 修：以前存的是 `Rc::as_ptr` 的地址。实例被释放后地址会被
@@ -4259,6 +4268,7 @@ impl VM {
                                     let b = inst_rc.borrow();
                                     if b.id == 项.实例 && b.class.id == 项.类
                                         && b.版本 == 项.版本
+                                        && 项.名 == name.as_str()
                                         && b.class.class_vars.borrow().is_empty()
                                     {
                                         match &项.值 {
@@ -4284,6 +4294,7 @@ impl VM {
                                             找到 = true;
                                             if b.class.class_vars.borrow().is_empty() {
                                                 缓存项 = Some(属性缓存项 {
+                                                    名: name.to_string(),
                                                     实例: b.id, 类: b.class.id, 版本: b.版本,
                                                     值: v.clone(),
                                                 });
@@ -4305,6 +4316,7 @@ impl VM {
                                                     找到 = true;
                                                     if 类变量空 {
                                                         缓存项 = Some(属性缓存项 {
+                                                            名: name.to_string(),
                                                             实例: b.id, 类: b.class.id,
                                                             版本: b.版本,
                                                             值: Val::UserMethod {
@@ -4825,6 +4837,7 @@ impl VM {
                             let b = inst_rc.borrow();
                             if b.id == 项.实例 && b.class.id == 项.类
                                 && b.版本 == 项.版本
+                                && 项.名 == self.module.names[nbase + ins.a as usize].as_str()
                                 && b.class.class_vars.borrow().is_empty()
                             {
                                 命中值 = Some(项.值.clone());
@@ -4879,6 +4892,7 @@ impl VM {
                     // 免得记下一个随时会被类变量盖掉的结果）
                     if let Some((实例, 类, 版本)) = 可缓存 {
                         self.attr_cache[缓存槽] = Some(属性缓存项 {
+                            名: name.to_string(),
                             实例, 类, 版本, 值: out.clone(),
                         });
                     }

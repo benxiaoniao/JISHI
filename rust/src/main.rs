@@ -534,6 +534,9 @@ fn main() -> ExitCode {
         // 可选的源文件路径（R6 主体 ⑥）：报错渲染要打「源码行 + `^`」就得从外面给
         // 这个（AST JSON 里没有源码）。缺省时退回「没有源码行」，位置行照样打。
         let source = args.get(3).map(|s| s.as_str());
+        // M328：`--walk AST.json 源文件.jsh 参数...` —— 第 4 个起传给脚本
+        // （此前树遍历入口拿不到脚本参数，跑不了要读命令行参数的自举前端）。
+        jishi_ffi::set_args(if args.len() > 4 { args[4..].to_vec() } else { Vec::new() });
         return match jishi_ffi::run_walk(&text, source) {
             Ok(out) => { print!("{out}"); ExitCode::SUCCESS }
             // ⚠️ 先把**出错前已经打印的内容**吐出来，再报错（与字节码 VM 一致）。

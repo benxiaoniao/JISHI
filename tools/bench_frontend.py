@@ -163,6 +163,7 @@ def bench_tokens(src, rounds, core, n_tok) -> None:
 def bench_ast(src, rounds, core, n_nodes) -> None:
     from oracle.jishi import ast_nodes as A
     from oracle.jishi.parser import parse_source
+    from tools.conformance import jsonable
 
     def py_parse():
         with _frontend("python"):
@@ -304,6 +305,71 @@ def bench_selfhost(src, rounds, n_tok) -> int:
     print(f"  {'自举：只算 token（--计数）':<26} {count_ms:8.2f} ms   {py_ms / count_ms:.2f}x")
     print(f"  token 数 {n_tok}  ·  两列都是整条 CLI（含进程启动/读文件），"
           f"不是纯算法时间")
+    print("  ⚠️ 自举版是解释执行的基石脚本，比原生 Rust 慢是预期；"
+          "本节只登记实测，不设硬阈值。\n")
+
+    # ---- 五、自举语法（M328）--------------------------------------------
+    script2 = ROOT / "selfhost" / "语法.jsh"
+    if not script2.is_file():
+        print("❌ 找不到 selfhost/语法.jsh", file=sys.stderr)
+        return 1
+    from oracle.jishi.parser import parse_source
+    from tools.conformance import jsonable
+
+    def 数节点(对象):
+        n = 0
+        if isinstance(对象, dict):
+            if "类型" in 对象:
+                n += 1
+            for v in 对象.values():
+                n += 数节点(v)
+        elif isinstance(对象, list):
+            for v in 对象:
+                n += 数节点(v)
+        return n
+
+    d2 = Path(tempfile.mkdtemp(prefix="jishi_bench_sh_ast_"))
+    try:
+        path2 = d2 / "bench.jsh"
+        path2.write_text(src, encoding="utf-8")
+        py_ast_ms = _best(lambda: parse_source(src, "bench.jsh"), rounds)
+        n_nodes = 数节点(jsonable(parse_source(src, "bench.jsh")))
+        ast_json_ms = float("inf")
+        ast_count_ms = float("inf")
+        for _ in range(rounds):
+            t0 = time.perf_counter()
+            r = subprocess.run(
+                [str(exe), str(script2), str(path2)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            ast_json_ms = min(ast_json_ms, (time.perf_counter() - t0) * 1000.0)
+            if r.returncode != 0:
+                print(f"❌ 自举语法跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
+                      file=sys.stderr)
+                return 1
+            t0 = time.perf_counter()
+            r = subprocess.run(
+                [str(exe), str(script2), "--计数", str(path2)],
+                capture_output=True)
+            ast_count_ms = min(ast_count_ms, (time.perf_counter() - t0) * 1000.0)
+            if r.returncode != 0:
+                print(f"❌ 自举语法 --计数 跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
+                      file=sys.stderr)
+                return 1
+            got = r.stdout.decode("utf-8", "replace").strip()
+            if got != str(n_nodes):
+                print(f"❌ 自举语法节点数不对：期望 {n_nodes}，实得 {got}",
+                      file=sys.stderr)
+                return 1
+    finally:
+        shutil.rmtree(d2, ignore_errors=True)
+
+    print("\n【五、自举语法（基石写，Rust VM 跑；M328）】")
+    print(f"  {'实现':<26} {'耗时':>10}   相对基线")
+    print("  " + "-" * 58)
+    print(f"  {'Python（基线，进程内）':<26} {py_ast_ms:8.2f} ms   1.00x")
+    print(f"  {'自举：整条 CLI（出 JSON）':<26} {ast_json_ms:8.2f} ms   {py_ast_ms / ast_json_ms:.2f}x")
+    print(f"  {'自举：只算节点（--计数）':<26} {ast_count_ms:8.2f} ms   {py_ast_ms / ast_count_ms:.2f}x")
+    print(f"  AST 节点 {n_nodes} 个  ·  两列都是整条 CLI（含进程启动/读文件/语法器自带词法）")
     print("  ⚠️ 自举版是解释执行的基石脚本，比原生 Rust 慢是预期；"
           "本节只登记实测，不设硬阈值。\n")
     return 0
