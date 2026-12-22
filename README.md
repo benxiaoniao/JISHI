@@ -291,7 +291,7 @@ jishi 你好.jsh --fmt-写回        # 原地改
 | 构建与打包 | M312–M315 | wasm 裁剪 + `.wasm.br` · 开放打包规范/适配器 · 官方 8 目标 · 语言安装与开放打包边界解耦 |
 | 真实项目 + 收口 | M316–M317 | 《深牢余烬》PC/微信双端同源（外部项目判据，CI skip）· 0.4.0 版本冻结/全量回归/文档/扩展 |
 
-**测试现状：5662 项，5587 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
+**测试现状：5669 项，5594 通过、75 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 两节口径；
 外部项目联动判据默认跳过、设 `JISHI_EXTERNAL_TESTS=1` 才跑 —— 语言仓库的默认测试只验语言自身功能；
 另有 0~2 条安装器判据在本机被安全软件拦 exe 报 `os error 225`，CI runner 无此干扰）。
 **跳过不是失败**，逐条交代在 [`docs/测试跳过说明.md`](docs/测试跳过说明.md)；收口走两节：
@@ -482,7 +482,8 @@ tools/           仓库工具：`test_all.py`（两节全量入口）、`批跑.
                  `gen_*.py`、`build_wasm.py`、`build_release.py`、`publish_github.py`、
                  `drill_install.py`、`下游回归.py`、`检查包体` 等
 selfhost/        自举前端（基石写）：`词法.jsh`（M327 完整词法器 → conformance tokens 阶段 JSON）·
-                 `语法.jsh`（M328 全语法语法器 → conformance ast 阶段 JSON）
+                 `语法.jsh`（M328 全语法语法器 → conformance ast 阶段 JSON）·
+                 `编译.jsh`（M330 语义收集 + 字节码生成 → conformance bytecode/diagnostics 与 JBC v1）
 editors/vscode-jishi/  VS Code 扩展（语法高亮/片段/补全/诊断/跳转/格式化/重命名/语义高亮/调试；
                  版本独立递增，`vsce package` 出 vsix）
 assets/          品牌资产；`bench/` 基准夹具；`evals/` AI 题库（不再是发版闸门）

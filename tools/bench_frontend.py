@@ -372,6 +372,60 @@ def bench_selfhost(src, rounds, n_tok) -> int:
     print(f"  AST 节点 {n_nodes} 个  ·  两列都是整条 CLI（含进程启动/读文件/语法器自带词法）")
     print("  ⚠️ 自举版是解释执行的基石脚本，比原生 Rust 慢是预期；"
           "本节只登记实测，不设硬阈值。\n")
+
+    # ---- 六、自举编译（M330）--------------------------------------------
+    script3 = ROOT / "selfhost" / "编译.jsh"
+    if not script3.is_file():
+        print("❌ 找不到 selfhost/编译.jsh", file=sys.stderr)
+        return 1
+    import json as _json
+    from oracle.jishi import compiler as _C
+
+    def py_compile():
+        with _frontend("python"):
+            _C.compile_to_json(src, "bench.jsh")
+
+    d3 = Path(tempfile.mkdtemp(prefix="jishi_bench_sh_bc_"))
+    saved_roots = os.environ.get("JISHI_PKG_ROOTS")
+    os.environ["JISHI_PKG_ROOTS"] = str(ROOT / "examples" / "packages")
+    try:
+        path3 = d3 / "bench.jsh"
+        path3.write_text(src, encoding="utf-8")
+        py_bc_ms = _best(py_compile, rounds)
+        bc_json_ms = float("inf")
+        for _ in range(rounds):
+            t0 = time.perf_counter()
+            r = subprocess.run(
+                [str(exe), str(script3), "bench.jsh"],
+                cwd=str(d3), capture_output=True)
+            bc_json_ms = min(bc_json_ms, (time.perf_counter() - t0) * 1000.0)
+            if r.returncode != 0:
+                print(f"❌ 自举编译跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
+                      file=sys.stderr)
+                return 1
+            try:
+                body = _json.loads(r.stdout.decode("utf-8"))
+                if not body.get("bytecode"):
+                    raise ValueError("bytecode 为空")
+            except Exception as e:                            # noqa: BLE001
+                print(f"❌ 自举编译输出不对：{e}", file=sys.stderr)
+                return 1
+    finally:
+        if saved_roots is None:
+            os.environ.pop("JISHI_PKG_ROOTS", None)
+        else:
+            os.environ["JISHI_PKG_ROOTS"] = saved_roots
+        shutil.rmtree(d3, ignore_errors=True)
+
+    print("\n【六、自举编译（基石写，Rust VM 跑；M330）】")
+    print(f"  {'实现':<26} {'耗时':>10}   相对基线")
+    print("  " + "-" * 58)
+    print(f"  {'Python（基线，进程内）':<26} {py_bc_ms:8.2f} ms   1.00x")
+    print(f"  {'自举：整条 CLI（出 JSON）':<26} {bc_json_ms:8.2f} ms   {py_bc_ms / bc_json_ms:.2f}x")
+    print("  口径：同一份源码（含 examples/packages 本地包展开，JISHI_PKG_ROOTS 指向它）"
+          " → 字节码 JSON；自举版含进程启动/读文件/词法/语法/语义/字节码/JSON")
+    print("  ⚠️ 自举版是解释执行的基石脚本，比原生 Python/Rust 慢是预期；"
+          "本节只登记实测，不设硬阈值。\n")
     return 0
 
 
