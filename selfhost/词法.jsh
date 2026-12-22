@@ -945,7 +945,7 @@ python tools/conformance.py compare --from <目录> --stage tokens
 
 函数 读源(路径)：
     令 原始 = 文件.读字节(路径)
-    返回 编码.字节文本(原始, 容错=真)
+    返回 编码.字节文本(原始, 真)
 
 
 函数 扁平号(路径文)：
