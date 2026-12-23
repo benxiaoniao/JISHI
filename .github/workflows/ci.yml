@@ -44,7 +44,12 @@ jobs:
         # 直到 release.yml 首跑才炸（`getfqdn` 反向 DNS 卡 30 秒+）。
         # ⚠️ macOS runner 有**排队**（官方注解：容量紧张时 queued 会久一些），
         #    所以它比另两条慢进「running」状态 —— 不是卡住了。
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # 🔴 2026-12-23：**钉 `macos-15` 而不是 `macos-latest`** —— `macos-latest`
+        #    现指向刚迁移的 `macos-26-arm64`，多次排队满 15 分钟拿不到机器被
+        #    GitHub 标成 `cancelled`（步骤全空），连续重跑才偶尔命中；Runner Images
+        #    官方 README 明确 `macos-15` 是 arm64（`macos-15-xlarge` 同档），
+        #    用成熟的 15 档更稳，`--要求arm64` 仍会真机守住架构不变。
+        os: [ubuntu-latest, windows-latest, macos-15]
         # 🔻 2026-10-10 起**只跑一个 Python 版本**（原先 3.10 + 3.13 两档）。
         #    缘由（作者定）：那两档是当初照「本机装了两个 Python」设的，
         #    对这个**语言项目**来说并不是真需求 —— Python 侧已退役
@@ -152,7 +157,8 @@ jobs:
         run: cargo build --release --locked --manifest-path rust/Cargo.toml
 
       # 🔴 **M324**：AArch64 引用槽 JIT 的**性能闸门**只在 macOS（arm64）上真跑 ——
-      #    开发机是 x86-64，本机跑不了 ARM 码；`macos-latest` 是 `macos-26-arm64`，
+      #    开发机是 x86-64，本机跑不了 ARM 码；`macos-15` 是 arm64（2026-12-23 起
+      #    钉死；原先 `macos-latest` = `macos-26-arm64` 容量太紧），
       #    这一档就是「arm64 与 x86-64 同口径过闸」的唯一真机判据。
       #    `--要求arm64`：runner 哪天变回 x64 会直接红（不能假装验过、再在发布
       #    说明里写「arm64 同速」）。

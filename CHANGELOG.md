@@ -43,6 +43,9 @@
   （CHANGELOG/AGENTS/README/`docs/*.md`）不再触发全量 CI；`pull_request`、`workflow_dispatch` 与
   代码/文档同提交仍照常全量。**工作流约定同步**：文档补记不再单独提交，直接并进下一次代码提交
   （2026-12-23 用户定，减少一轮无价值的 CI 与 macOS 排队风险）。
+  同时把 CI 的 macOS 档从 `macos-latest`（`macos-26-arm64` 预览容量紧，多次 15 分钟未获机器被取消）
+  钉到 **`macos-15`**（GitHub runner-images 官方列表明确 `macos-15` 是 arm64）；`AArch64 引用槽 JIT 闸门`
+  的 `--要求arm64` 仍会在真机守住架构；release.yml 暂不动。
 
 ### 正确性 · M335 本地包搜索路径 + 内置模块跨包实例统一（五项目反馈，D190，2026-12-23，进 0.4.1）
 
