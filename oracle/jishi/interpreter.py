@@ -540,6 +540,10 @@ class Interpreter:
     def __init__(self, filename: str = "<输入>", source_lines=None):
         self.globals = Environment()
         self.filename = filename      # 出错时渲染「文件:行:列」用
+        #: M335：每次执行一份的模块实例缓存（`导入 X` 返回同一份模块对象；
+        #: 包内与脚本里的 `数据库` 共用同一张句柄表 —— 营造 N13）
+        self._基石库模块缓存: dict = {}
+        self._宿主模块缓存: dict = {}
         #: **M231**：源码行 —— 块越界的预检报错要画「第几行 + `^`」，与字节码同形
         self.source_lines = source_lines
         self._last_value = _NO_VALUE  # 最近一次顶层表达式语句的值（REPL 回显用）

@@ -142,6 +142,10 @@ fn 解析列表(p: &Parser, list: Vec<Val>) -> Result<Val, crate::JishiError> {
 }
 
 pub(crate) fn module() -> HashMap<String, Val> {
+    // M335：模块实例按 VM 缓存（每次执行一份）⇒ 在 `module()` 开头清空解析器表：
+    // 同一次执行里重复 `导入 参数` 共享同一张表，同进程连跑两段又互不串
+    // （与 `log.rs` / `testmod.rs` 同一口径）。
+    表(|t| t.clear());
     table! { "参数";
         "新建" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("新建", args, 1, 2)?;

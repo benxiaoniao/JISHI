@@ -7,7 +7,7 @@
       "frontend/src/jbc.rs": "8edaef5665a88c437c62ff230f12b54629849fca064eb6e6637dd072a2470dd0",
       "frontend/src/jishilib.rs": "dc72baa2e5b44c298fa22b07926a9be72e84663686c1abd19d8588ac0b05098c",
       "frontend/src/lib.rs": "c6978a0d2c5e8c039a616abc82a516961e126ab7e5070a2b6a2f3c0ae5226053",
-      "frontend/src/localpkg.rs": "648a34d057f77165283d90018c73c6a537a26263cbe23a6bd03175e33b1a2274",
+      "frontend/src/localpkg.rs": "734c9d3c32f63b31578ebc64a0a15f22dc16de537d4f4833c7a9ec0819c377e6",
       "frontend/src/opcodes.rs": "a35ed81c2fa64609c6d6465568e0432d52f7f577160533d9d50de82dc6740866",
       "frontend/src/parser.rs": "bec5e553b2397131d739845110f3963ad0b5b721decdaa76a354cc49525e7333",
       "frontend/src/serialize.rs": "31945c9ac38fbf20a8321eb5e4b4b46ee82ba51b98872d0f4c3bc5fa1acd0eb9",
@@ -15,13 +15,13 @@
       "frontend/src/tokenizer.rs": "8241fe2ba41926d2d4db375da6760c74aef4ecb0cc4cec8aa70b45526e59b5b5"
     },
     "目录": "frontend",
-    "聚合sha256": "5eb68a4415ea989d26183b10935521cffc1c1faeb0ddb15d82ac825b108780f5"
+    "聚合sha256": "a79b93c05a51d77194addb17248019cfe30e9f10a1815926548d3de6f22521fa"
   },
   "冻结于": "2026-12-23",
   "格式": "jishi-selfhost-seed",
   "版本": 1,
   "生成宿主": {
-    "sha256": "8485d49d8c6d6f44440bb4847e13b09f1d826248295330c3da4c7f29c8239d3d",
+    "sha256": "6c364cd8482252c8f44ecbeafd30f7534299c1d6006e36e0141bfa451ebdcca1",
     "名": "jishi-rs",
     "平台": "win32-AMD64",
     "版本": "基石 jishi 0.4.0",

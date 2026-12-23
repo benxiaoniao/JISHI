@@ -116,16 +116,45 @@ def _脚本目录(filename: str) -> Optional[str]:
     return os.path.dirname(f) or None
 
 
+def 脚本包根们(脚本目录: Optional[str] = None) -> list:
+    """**脚本所在目录及向上**各层的 `.jishi/packages`（M199 / B2 + M335 / W16）。
+
+    顺序 = 脚本目录本身 → 它的父目录 → ……（只收**存在**的祖先 `.jishi/packages`，
+    脚本目录那一层始终列出来 —— 报错提示要能点名「脚本旁边找过」）。
+
+    🔴 为什么向上找（基石数据库 W16）：从 `C:////` 跑
+       `jishi d:////...////tools////自检.jsh`，包在仓库根 `.jishi/packages/` ——
+       原来只看脚本目录与 cwd，于是必须 `cd` 到仓库根才能跑。向上找与 `.git` /
+       `node_modules` 的直觉一致；最具体的那层先赢。
+    ⚠️ 与 Rust `jishi_frontend::localpkg::package_roots_at(Some(脚本目录))`
+       **同一口径、同一顺序**（`test_m335` 对拍）。
+    """
+    if not 脚本目录:
+        return []
+    out: list = [os.path.join(脚本目录, ".jishi", "packages")]
+    d = 脚本目录
+    while True:
+        parent = os.path.dirname(d)
+        if not parent or parent == d:
+            break
+        cand = os.path.join(parent, ".jishi", "packages")
+        if os.path.isdir(cand) and cand not in out:
+            out.append(cand)
+        d = parent
+    return out
+
+
 def package_dirs(脚本目录: Optional[str] = None) -> list:
-    """包搜索目录：**脚本目录 → 额外根（`JISHI_PKG_ROOTS`）→ 项目 → 用户目录**。
+    """包搜索目录：**脚本目录及向上 → 额外根（`JISHI_PKG_ROOTS`）→ cwd → 用户目录**。
 
     🔴 脚本目录排最前（M199 / B2）：原来只看 cwd，于是「把库放在脚本旁边」不成立 ——
        同一份文件换个目录跑就报「没有找到本地包」。最具体的那一层先找，跟
        `.git` / `node_modules` 逐级往上的直觉一致；cwd 与用户目录留作兜底。
+    M335 / W16 起从脚本目录**逐级向上**找 `.jishi/packages`（项目根有
+       `.jishi/packages` 时，从任意 cwd 跑仓库里的脚本也能找到）。
     """
-    head = [os.path.join(脚本目录, ".jishi", "packages")] if 脚本目录 else []
     dirs = []
-    for d in (head + _环境包根()
+    for d in (脚本包根们(脚本目录) + _环境包根()
               + [os.path.join(os.getcwd(), ".jishi", "packages"),
                  os.path.join(os.path.expanduser("~"), ".jishi", "packages")]):
         if d and d not in dirs:

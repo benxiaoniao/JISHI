@@ -3,8 +3,10 @@
 //! 带级别的输出与「按级别过滤」。调试信息走 `调试(...)`、正式输出走
 //! `信息(...)`，上线时把级别调高（`设级别("警告")`）就全安静了。
 //!
-//! 级别与前缀是**进程级全局**（Python 侧也是模块级全局），所以这里用
-//! `OnceLock<Mutex<…>>` 存。
+//! 级别与前缀用 `thread_local` 存（`Val` 含 `Rc` 放不进 `Mutex`）。
+//! 🔴 **M335**：模块实例按 VM 缓存（每次执行一份）⇒ 在 `module()` 开头重置为
+//! 默认值：同一次执行里重复 `导入 日志` 共享一份状态（与 Python 侧
+//! `__基石新建__` 每次执行只调一次对齐），同进程连跑两段又互不串。
 
 use crate::BuiltinHost;
 use std::cell::RefCell;
@@ -62,6 +64,11 @@ fn 输出(vm: &mut dyn BuiltinHost, 级别: &str, 内容: &[Val]) {
 }
 
 pub(crate) fn module() -> HashMap<String, Val> {
+    // M335：每次执行一份模块实例（VM 缓存），这里重置默认级别/前缀
+    取状态(|s| {
+        s.0 = "信息".to_string();
+        s.1.clear();
+    });
     table! { "日志";
         "级别们" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("级别们", args, 0, 0)?;

@@ -866,9 +866,26 @@ def _b_make_module(name, attrs):
     照旧能用，用户看到的语法**一个字都没变**，`打印(统计)` 也还是
     `<模块 统计>`（而不是一坨字典）。
 
+    🔴 **M335**：同一次执行里**同一个基石库模块只造一份实例**（按名字缓存在
+    执行器上）。包内 `导入 数据库` 与脚本里 `导入 数据库` 共用同一张句柄表
+    （营造 N13）；`参数` 的 `_解析器表` 之类模块级状态也一并统一。
+    ⚠️ 只在「基石库模块名」且不存在同名本地包时缓存 —— `$造模块` 也被
+    本地包展开用（`甲 = $造模块("甲", …)`），两者不能混。缓存随执行器（VM /
+    Interpreter）生灭：**每次运行一份新状态**（同进程连跑两段不会串）。
+
     只在编译器发射的代码里出现，用户写不出这个内建名（`$` 开头）。
     """
-    return Module(str(name), dict(attrs))
+    名 = str(name)
+    if _是基石库模块名(名):
+        缓存 = _当前缓存("_基石库模块缓存")
+        if 缓存 is not None and not _有同名本地包(名):
+            hit = 缓存.get(名)
+            if hit is not None:
+                return hit
+            m = Module(名, dict(attrs))
+            缓存[名] = m
+            return m
+    return Module(名, dict(attrs))
 
 
 # -- 文件（M26.2）----------------------------------------------------------
@@ -2877,6 +2894,22 @@ def do_import(name: str, from_python: bool = False, from_local: bool = False,
     # `jishilib.expand` 展开成了普通的函数调用（见那个模块的文档）。
     # 走到这里只有两种情况：该模块还没搬进基石库层，或者是动态拼出来的导入
     # （`执行("导入 统计")` 那种）—— 那就照旧回落宿主层的 Python 实现。
+    # 🔴 **M335**：同一次执行里 `导入 X` 返回**同一个模块对象**（按名字缓存在
+    #    执行器上：`_基石库模块缓存` / `_宿主模块缓存` 分开，免得本地包 /
+    #    宿主层 / 基石库层撞名混成一份）。此前每次 `导入 数据库` 都会跑一遍
+    #    外壳函数、拿到一张新的句柄表 —— 包内与脚本的 `数据库` 互不相认（N13）。
+    基石库缓存 = _当前缓存("_基石库模块缓存")
+    if 基石库缓存 is not None and name in 基石库缓存:
+        mod = 基石库缓存[name]
+        if alias is None:
+            _warn_shadow_builtin(name)
+        return mod
+    宿主缓存 = _当前缓存("_宿主模块缓存")
+    if 宿主缓存 is not None and name in 宿主缓存:
+        mod = 宿主缓存[name]
+        if alias is None:
+            _warn_shadow_builtin(name)
+        return mod
     try:
         mod = importlib.import_module(f"oracle.jishi.stdlib.{name}")
     except ImportError:
@@ -2888,6 +2921,10 @@ def do_import(name: str, from_python: bool = False, from_local: bool = False,
         # `导入 数据库` 都跑不了，四引擎对拍里树遍历那一栏直接是红的。
         载入 = _import_jishilib(name, line=line, col=col, filename=filename)
         if 载入 is not None:
+            if alias is None:
+                _warn_shadow_builtin(name)
+            if 基石库缓存 is not None:
+                基石库缓存[name] = 载入
             return 载入
         # 📌 本地包与标准库是**两种导入语法**（本地包要写 `导入 X 从 本地包`），
         # 所以「装了包却只写 `导入 X`」是很容易踩的一脚 —— 这时只说
@@ -2923,7 +2960,10 @@ def do_import(name: str, from_python: bool = False, from_local: bool = False,
     # 用了别名就不会遮蔽内建，不提示（M18.4）
     if alias is None:
         _warn_shadow_builtin(name)
-    return Module(name, attrs)
+    m = Module(name, attrs)
+    if 宿主缓存 is not None:
+        宿主缓存[name] = m
+    return m
 
 
 #: 已提示过「模块名遮蔽内建」的名字（M18.4，避免重复刷屏）
@@ -2983,10 +3023,14 @@ def _找过目录(脚本目录: Optional[str] = None) -> list[str]:
     **无参**版本 —— 给它加参数会让十几条老判据一起 `TypeError`
     （M199 实测，全量一跑就露）。所以这里用「先拿老列表、再往最前面插一条」。
     """
+    from . import localpkg
+
     dirs = list(_package_dirs())
-    根 = _脚本级包根(脚本目录)
-    if 根 and 根 not in dirs:
-        dirs.insert(0, 根)
+    # M335 / W16：脚本目录**及向上**各级 `.jishi/packages`（近的在前）。
+    # 仍只往前面插，不传参数给 `_package_dirs`（monkeypatch 成无参的老测试不会炸）。
+    for 根 in reversed(localpkg.脚本包根们(脚本目录)):
+        if 根 and 根 not in dirs:
+            dirs.insert(0, 根)
     return dirs
 
 
@@ -3061,16 +3105,27 @@ def _import_jishilib(name: str, *, line=None, col=None, filename="<输入>"):
     path = jishilib.module_path(name)
     if path is None:
         return None
+    基石库缓存 = _当前缓存("_基石库模块缓存")
+    if 基石库缓存 is not None and name in 基石库缓存:
+        return 基石库缓存[name]
     with open(path, encoding="utf-8") as f:
         源码 = f.read().replace("\r\n", "\n").replace("\r", "\n")
     program = parse_source(源码, os.path.basename(path))
     interp = Interpreter(filename=path)
+    # M335：子解释器与调用方共用模块缓存（模块里再 `导入` 其它标准库时同一份实例）
+    for 属性 in ("_基石库模块缓存", "_宿主模块缓存"):
+        共享 = _当前缓存(属性)
+        if 共享 is not None:
+            setattr(interp, 属性, 共享)
     interp.run(program)
     exports = {}
     for 出, 源 in jishilib._export_names(program):
         if 源 in interp.globals.vars:
             exports[出] = interp.globals.vars[源]
-    return Module(name, exports)
+    m = Module(name, exports)
+    if 基石库缓存 is not None:
+        基石库缓存[name] = m
+    return m
 
 
 def _import_local_package(name: str, *, line=None, col=None,
@@ -3191,6 +3246,12 @@ def _import_local_package(name: str, *, line=None, col=None,
     )
     program = parse_source(源码, 片段[0][0])
     interp = Interpreter(filename=片段[0][0])
+    # M335：包内 `导入 数据库` 之类与主程序共用同一次执行的模块缓存
+    # （N13：包内打开的库，句柄交给脚本的 `数据库.*` 能认）
+    for 属性 in ("_基石库模块缓存", "_宿主模块缓存"):
+        共享 = _当前缓存(属性)
+        if 共享 is not None:
+            setattr(interp, 属性, 共享)
     # 注入依赖包，供本包模块直接引用（`依赖名.成员`）
     for dep_name, dep_mod in deps.items():
         interp.globals.set(dep_name, dep_mod)
@@ -4160,3 +4221,43 @@ def 离开执行器() -> None:
 def 当前执行器():
     """正在跑的执行器；没有（比如纯 Python 侧直接调内建）就是 `None`。"""
     return _执行器栈[-1] if _执行器栈 else None
+
+
+# ---------------------------------------------------------------------------
+# M335：每次执行一份的「模块实例缓存」
+# ---------------------------------------------------------------------------
+
+def _当前缓存(属性: str):
+    """正在跑的执行器上的那份缓存字典（没有执行器 → `None`，不缓存）。
+
+    `属性` 是 `_基石库模块缓存`（`$造模块` / `.jsh` 标准库）或
+    `_宿主模块缓存`（宿主层 `.py` 标准库）；两份分开，避免同名包/模块撞车。
+    """
+    执行器 = 当前执行器()
+    if 执行器 is None:
+        return None
+    c = getattr(执行器, 属性, None)
+    if c is None:
+        c = {}
+        try:
+            setattr(执行器, 属性, c)
+        except Exception:                                     # noqa: BLE001
+            return None
+    return c
+
+
+def _是基石库模块名(name: str) -> bool:
+    """`name` 是不是用基石写的标准库模块（`stdlib-jishi/<name>.jsh`）。"""
+    from . import jishilib
+
+    return jishilib.module_path(name) is not None
+
+
+def _有同名本地包(name: str) -> bool:
+    """搜索目录里有没有同名本地包（防 `$造模块` 把包与基石库模块混成一份）。"""
+    from . import localpkg
+
+    执行器 = 当前执行器()
+    fn = getattr(执行器, "filename", None) or ""
+    脚本目录 = localpkg._脚本目录(fn)
+    return localpkg.find_pkg_dir(name, 脚本目录) is not None

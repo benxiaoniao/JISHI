@@ -343,6 +343,9 @@ pub(crate) struct Walker {
     /// 函数按**身份**比较（W17）⇒ 两份字典 `==` 得「假」。别的执行器都缓存，
     /// 所以那边是「真」—— 这条差异是判据抓出来的。
     包缓存: HashMap<String, Val>,
+    /// M335：每次执行一份的模块实例缓存（`$造模块` 的基石库模块与 IMPORT 的宿主模块）
+    基石库模块缓存: HashMap<String, Val>,
+    宿主模块缓存: HashMap<String, Val>,
     pub(crate) output: String,
     /// 错误流缓冲（与字节码 VM 同构；目前只有 `测试.汇总` 往里写）。
     pub(crate) output_err: String,
@@ -411,6 +414,8 @@ impl Walker {
             filename: "<AST>".to_string(),
             last_value: None,
             包缓存: HashMap::new(),
+            基石库模块缓存: HashMap::new(),
+            宿主模块缓存: HashMap::new(),
             output: String::new(),
             output_err: String::new(),
             output_sink: None,
@@ -1779,7 +1784,14 @@ impl Walker {
                 format!("Rust 树遍历通道暂不支持「从 本地包」导入「{name}」"),
                 "用 `jishi-rs 文件.jsh` 跑 —— 那条会走编译器，本地包在编译期                 就展开好了；这条通道吃的是现成 AST，没经过编译器".to_string()));
         }
-        let modv = stdlib_module(&name)?;
+        // M335：同一次执行里 `导入 X` 返回同一份宿主模块实例
+        let modv = if let Some(旧) = self.宿主缓存取(&name) {
+            旧
+        } else {
+            let 新 = stdlib_module(&name)?;
+            self.宿主缓存存(name.clone(), 新.clone());
+            新
+        };
         // 有别名就绑别名，否则绑模块名（与编译器 `c_import` 的 `store_name` 同一口径）。
         let 别名 = n.get("alias").and_then(|v| v.as_str())
             .filter(|s| !s.is_empty()).map(|s| s.to_string());
@@ -1947,6 +1959,23 @@ impl BuiltinHost for Walker {
             _ => None,
         }
     }
+    fn 基石库缓存取(&self, 名: &str) -> Option<Val> {
+        self.基石库模块缓存.get(名).cloned()
+    }
+    fn 基石库缓存存(&mut self, 名: String, v: Val) {
+        self.基石库模块缓存.insert(名, v);
+    }
+    fn 宿主缓存取(&self, 名: &str) -> Option<Val> {
+        self.宿主模块缓存.get(名).cloned()
+    }
+    fn 宿主缓存存(&mut self, 名: String, v: Val) {
+        self.宿主模块缓存.insert(名, v);
+    }
+    fn 有同名本地包(&self, 名: &str) -> bool {
+        let 目录 = jishi_frontend::localpkg::脚本目录(&self.filename);
+        crate::有同名本地包(名, 目录.as_deref())
+    }
+
     /// M237：`包.加载` 在**树遍历**上还不支持。
     ///
     /// 树遍历本来是最容易做的（直接 `exec` 生成的 AST、共用 globals）——
@@ -1979,8 +2008,10 @@ impl BuiltinHost for Walker {
         }
 
         let mut stack: Vec<String> = Vec::new();
-        let defs = jishi_frontend::localpkg::shell_defs(名字, 1, 1, &mut stack, None)
-            .map_err(转)?;
+        // M335：按「脚本所在目录及向上」找包（原来传 None ⇒ 只看 cwd）
+        let 脚本所在 = jishi_frontend::localpkg::脚本目录(&self.filename);
+        let defs = jishi_frontend::localpkg::shell_defs(
+            名字, 1, 1, &mut stack, 脚本所在.as_deref()).map_err(转)?;
         let 本包 = defs.last().map(|(n, _)| n.clone()).ok_or_else(|| {
             crate::err("运行期错误", format!("包「{名字}」没有生成出外壳函数"))
         })?;

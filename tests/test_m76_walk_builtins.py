@@ -156,9 +156,15 @@ def test_接口故意做小_只有六个方法():
     # 「取键函数」（收 1 个元素），而内建在 `&mut dyn BuiltinHost` 里**看不到 module**
     # ⇒ 想知道形参个数只能问宿主。不加这条能力，就只能让用户撞「函数「比较」缺少
     # 参数：b」——那句看着像函数自己缺参数，其实是用法不对。这条报红第四次。
-    assert names == sorted(["format_value", "lookup_method", "make_iter",
-                            "call_value", "write_output", "write_stderr",
-                            "filename", "加载本地包", "函数形参数"]), names
+    # 📌 **第十组 5 个方法是 M335 有意识加的**：模块实例缓存（`基石库缓存取/存`、
+    # `宿主缓存取/存`）与「有没有同名本地包」（`有同名本地包`）—— 缓存挂在执行器
+    # 上，内建 `$造模块` / IMPORT 通过宿主问本 VM 那两份表，不另开全局状态。
+    assert names == sorted([
+        "format_value", "lookup_method", "make_iter",
+        "call_value", "write_output", "write_stderr",
+        "filename", "加载本地包", "函数形参数",
+        "基石库缓存取", "基石库缓存存", "宿主缓存取", "宿主缓存存", "有同名本地包",
+    ]), names
 
 
 @need_rust

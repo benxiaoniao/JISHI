@@ -227,7 +227,7 @@ pub fn extra_package_roots() -> Vec<String> {
         .collect()
 }
 
-/// 包搜索目录：**脚本目录 → 额外根 → 项目 `.jishi/packages` → 用户目录**。
+/// 包搜索目录：**脚本目录及向上 → 额外根 → 项目 `.jishi/packages` → 用户目录**。
 pub fn package_roots() -> Vec<String> {
     package_roots_at(None)
 }
@@ -252,8 +252,22 @@ fn 推(v: &mut Vec<String>, d: String) {
 pub fn package_roots_at(base_dir: Option<&str>) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     if let Some(b) = base_dir.filter(|b| !b.trim().is_empty()) {
+        // M335 / W16：脚本目录本身始终列出来（报错提示要能点名「脚本旁边找过」），
+        // 再沿父目录一路向上找**存在**的 `.jishi/packages`（近的在前）。
+        // 与 Python `localpkg.package_dirs(脚本目录)` 同一口径、同一顺序。
         推(&mut v, Path::new(b).join(".jishi").join("packages")
             .to_string_lossy().to_string());
+        let mut cur = Path::new(b).parent();
+        while let Some(dir) = cur {
+            if dir.as_os_str().is_empty() {
+                break;
+            }
+            let cand = dir.join(".jishi").join("packages");
+            if cand.is_dir() {
+                推(&mut v, cand.to_string_lossy().to_string());
+            }
+            cur = dir.parent();
+        }
     }
     for d in extra_package_roots() {
         推(&mut v, d);

@@ -68,6 +68,26 @@ pub(crate) fn 内嵌库模块() -> &'static [(&'static str, &'static str)] {
     内嵌库::内嵌库
 }
 
+/// M335：`name` 是不是**用基石写的标准库模块**（`stdlib-jishi/<name>.jsh` 共七个）。
+/// `$造模块` 只给这类模块做「一次执行一份实例」缓存。
+pub(crate) fn 是基石库模块(name: &str) -> bool {
+    // ⚠️ 不能只看 `内嵌库模块()`（只有 `数据库`/`中文`/`训练` 三个）：
+    //    另外四个（`参数`/`容器`/`统计`/`迭代`）在 Rust 宿主有原生实现、
+    //    Rust 前端走 IMPORT 不进 `$造模块`；但 **Python 前端编译出来的字节码**
+    //    仍按 `jishilib` 把七个全展开成 `$造模块(…)`。名单与
+    //    `oracle/jishi/stdlib-jishi/*.jsh` 对齐（`test_m335` 钉着）。
+    const 名单: &[&str] = &["数据库", "中文", "训练", "参数", "容器", "统计", "迭代"];
+    名单.contains(&name)
+}
+
+/// M335：本地包搜索目录里有没有同名包（防 `$造模块` 把本地包与同名基石库模块
+/// 混成同一个实例）。与 Python `runtime._有同名本地包` 同一口径。
+pub(crate) fn 有同名本地包(name: &str, 脚本目录: Option<&str>) -> bool {
+    jishi_frontend::localpkg::package_roots_at(脚本目录)
+        .iter()
+        .any(|base| std::path::Path::new(base).join(name).is_dir())
+}
+
 pub mod packcmd;    // M172：`jishi 打包`（四类产物）
 pub mod brotli;     // M312：自带的 Brotli 编码器（`构建wasm` 直接产 `.wasm.br`）
 pub mod wasmcmd;    // M312：`jishi 构建wasm`（按导入闭包裁剪 wasm 标准库 + 模块清单）
@@ -2840,6 +2860,11 @@ pub struct VM {
     /// ⚠️ 用完必须还（`self.arg_buf = 参`）：不还只是慢一点，**不会错** ——
     /// 所以报错路径上丢了它也不算 bug，热路径都还了。
     arg_buf: Vec<Val>,
+    /// M335：本次执行一份的模块实例缓存 —— `$造模块` 造出来的基石库模块
+    /// （包内与脚本里 `导入 数据库` 共用同一张句柄表）与宿主层 IMPORT 的模块。
+    /// 两份分开，免得同名本地包 / 宿主模块 / 基石库模块撞成一份。
+    基石库模块缓存: HashMap<String, Val>,
+    宿主模块缓存: HashMap<String, Val>,
     /// **属性访问的内联缓存**（M295）：按「指令点」直接映射，单路。
     ///
     /// 为什么需要：`实例.方法()` 每次都要**两趟哈希**（先查实例字段表、未命中
@@ -2924,6 +2949,8 @@ impl VM {
             stack: Vec::new(),
             frames: Vec::new(),
             arg_buf: Vec::new(),
+            基石库模块缓存: HashMap::new(),
+            宿主模块缓存: HashMap::new(),
             attr_cache: (0..属性缓存槽数).map(|_| None).collect(),
             空单元: Rc::new(Vec::new()),
             last_value: Val::None_,
@@ -5178,7 +5205,14 @@ impl VM {
                         return Err(err("运行期错误",
                             format!("Rust 引擎不支持「从 python」导入「{name}」")));
                     }
-                    let modv = stdlib_module(&name)?;
+                    // M335：同一次执行里 `导入 X` 返回同一份宿主模块实例
+                    let modv = if let Some(旧) = self.宿主缓存取(&name) {
+                        旧
+                    } else {
+                        let 新 = stdlib_module(&name)?;
+                        self.宿主缓存存(name.clone(), 新.clone());
+                        新
+                    };
                     // `ins.c` 是别名下标：`-1` = 没写 `为 别的名字` ⇒ 才可能遮蔽内建
                     if ins.c < 0 {
                         提示遮蔽内建(&name);
@@ -5901,6 +5935,14 @@ pub(crate) trait BuiltinHost {
     /// **函数**，而函数绑定在创建它的执行器上（`Code` 里的常量/名字下标都相对本模块）。
     /// 换一个执行器代劳就会「拿到错误的常量表」（M145 踩过）。
     fn 加载本地包(&mut self, 名字: &str, 门面名: &str) -> Result<Val, JishiError>;
+    /// M335：基石库模块实例缓存（`$造模块` 用；按名字，每次执行一份）。
+    fn 基石库缓存取(&self, 名: &str) -> Option<Val>;
+    fn 基石库缓存存(&mut self, 名: String, v: Val);
+    /// M335：宿主层模块实例缓存（IMPORT opcode 用；与基石库缓存分开）。
+    fn 宿主缓存取(&self, 名: &str) -> Option<Val>;
+    fn 宿主缓存存(&mut self, 名: String, v: Val);
+    /// M335：搜索目录里有没有同名本地包（`$造模块` 避免把两者混成一份）。
+    fn 有同名本地包(&self, 名: &str) -> bool;
 }
 
 /// 格式化一个值 —— **与宿主无关的那部分**（容器递归 + 标量显示）。
@@ -6002,6 +6044,23 @@ impl BuiltinHost for VM {
         }
     }
 
+    fn 基石库缓存取(&self, 名: &str) -> Option<Val> {
+        self.基石库模块缓存.get(名).cloned()
+    }
+    fn 基石库缓存存(&mut self, 名: String, v: Val) {
+        self.基石库模块缓存.insert(名, v);
+    }
+    fn 宿主缓存取(&self, 名: &str) -> Option<Val> {
+        self.宿主模块缓存.get(名).cloned()
+    }
+    fn 宿主缓存存(&mut self, 名: String, v: Val) {
+        self.宿主模块缓存.insert(名, v);
+    }
+    fn 有同名本地包(&self, 名: &str) -> bool {
+        let 目录 = jishi_frontend::localpkg::脚本目录(&self.module.filename);
+        crate::有同名本地包(名, 目录.as_deref())
+    }
+
     /// M237：运行期加载本地包 —— **复用编译期那套 `shell_defs`**。
     ///
     /// 那套逻辑（找包、读 `包.json`、多文件按顶层依赖排序、依赖链递归、
@@ -6025,8 +6084,10 @@ impl BuiltinHost for VM {
         };
 
         let mut stack: Vec<String> = Vec::new();
-        let defs = jishi_frontend::localpkg::shell_defs(名字, 1, 1, &mut stack, None)
-            .map_err(转)?;
+        // M335：`包.加载` 也按「脚本所在目录及向上」找包（原来传 None ⇒ 只看 cwd）
+        let 脚本所在 = jishi_frontend::localpkg::脚本目录(&self.module.filename);
+        let defs = jishi_frontend::localpkg::shell_defs(
+            名字, 1, 1, &mut stack, 脚本所在.as_deref()).map_err(转)?;
         let 本包 = defs.last().map(|(n, _)| n.clone()).ok_or_else(|| {
             err("运行期错误", format!("包「{名字}」没有生成出外壳函数"))
         })?;
@@ -7603,15 +7664,23 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
         };
         Ok(Val::File(open_file(&path, &mode)?))
     }));
-    m.insert("$造模块".to_string(), crate::builtin("$造模块", |args, _vm| {
+    m.insert("$造模块".to_string(), crate::builtin("$造模块", |args, vm| {
         // 内部用（M52）：把「用基石写的标准库」的导出字典包成模块对象。
         // 与 Python 侧 `_b_make_module` 同义 —— `统计.求和(...)` 的语法
         // 因此一个字都不用改，`打印(统计)` 也还是 `<模块 统计>`。
+        // M335：同一执行里同一基石库模块只留一份实例（包内与脚本的 `数据库`
+        // 共用句柄表）；只在「基石库模块名 + 无同名本地包」时缓存。
         // 名字以 `$` 开头，用户写不出来（词法器不认这个字符）。
         if args.len() != 2 {
             return Err(err("类型错误", "$造模块 需要 2 个参数"));
         }
         let name = match &args[0] { Val::Str(s) => s.to_string(), o => display(o) };
+        let 可缓存 = crate::是基石库模块(&name) && !vm.有同名本地包(&name);
+        if 可缓存 {
+            if let Some(旧) = vm.基石库缓存取(&name) {
+                return Ok(旧);
+            }
+        }
         match &args[1] {
             Val::Dict(d) => {
                 // 本宿主的字典是**有序 Vec**（保插入顺序），模块表要 HashMap
@@ -7620,7 +7689,11 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
                     let key = match k { Val::Str(s) => s.to_string(), o => display(o) };
                     table.insert(key, v.clone());
                 }
-                Ok(Val::Module(Rc::new(name), Rc::new(table)))
+                let modv = Val::Module(Rc::new(name.clone()), Rc::new(table));
+                if 可缓存 {
+                    vm.基石库缓存存(name, modv.clone());
+                }
+                Ok(modv)
             }
             o => Err(err("类型错误",
                 format!("$造模块 的第二个参数要传字典，得到了「{}」", display(o)))),

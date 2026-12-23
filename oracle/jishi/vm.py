@@ -199,6 +199,9 @@ class VM:
         self.kw_names = cmod.kw_names
         self.codes = cmod.codes
         self.globals: dict[str, Any] = R.new_builtins()
+        #: M335：每次执行一份的模块实例缓存（`导入 X` 返回同一份模块对象）
+        self._基石库模块缓存: dict[str, Any] = {}
+        self._宿主模块缓存: dict[str, Any] = {}
         self.stack: list[Any] = []
         self.frames: list[_Frame] = []
         #: 最近一次顶层表达式语句的值（REPL 回显用）
@@ -793,8 +796,10 @@ class VM:
                     elif op == Op.GET_ATTR:
                         _obj = stack.pop()
                         try:
+                            # M335：名字表要加基址（`包.加载` 合并进来的代码块
+                            # `names_base != 0`；漏了会取到主程序同下标的别的名字）
                             stack.append(R.get_attr(
-                                _obj, names[ins.a],
+                                _obj, names[nbase + ins.a],
                                 line=ins.line, col=ins.col, filename=filename))
                         except JishiError as _e:
                             # M334：局部变量遮住同名模块 → 点名（三条执行器同提示）
@@ -819,7 +824,7 @@ class VM:
                         stack.append(None)      # 追加返回空，保持 CALL 语义
                     elif op == Op.SET_ATTR:
                         val = stack.pop()
-                        R.set_attr(stack.pop(), names[ins.a], val,
+                        R.set_attr(stack.pop(), names[nbase + ins.a], val,
                                    line=ins.line, col=ins.col,
                                    filename=filename)
                     elif op == Op.GET_ITEM:
@@ -950,9 +955,11 @@ class VM:
                     # === 模块 ===
                     elif op == Op.IMPORT:
                         src = ins.b   # 0=标准库 1=python 2=本地包
-                        alias_name = names[ins.c] if ins.c >= 0 else None
+                        # M335：名字表加基址（合并模块后 `包.加载` 的包体里也会走 IMPORT）
+                        alias_name = (names[nbase + ins.c]
+                                      if ins.c >= 0 else None)
                         stack.append(R.do_import(
-                            names[ins.a], src == 1, src == 2,
+                            names[nbase + ins.a], src == 1, src == 2,
                             line=ins.line, col=ins.col, filename=filename,
                             alias=alias_name))
                     elif op == Op.STORE_LAST:
