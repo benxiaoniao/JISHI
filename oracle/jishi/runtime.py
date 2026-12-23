@@ -2507,6 +2507,27 @@ def get_attr(obj, attr, *, line=None, col=None, filename="<输入>"):
     raise RunTypeError(title, line=line, col=col, filename=filename, hint=hint)
 
 
+def 遮蔽模块提示(名字: str, 属性: str, 类型: str) -> str:
+    """M334：局部变量遮住同名标准库模块时，给 E2002 追的一句点名提示。
+
+    `导入 字体` 之后 `遍历 字体 在 字体们：字体.打开(...)` 里 `字体` 是局部
+    文本值 —— 原来只报「「文本」没有方法「打开」」。三个执行器与 Rust 树遍历
+    用**同一句话**（逐字对齐）。
+    """
+    return (f"局部变量「{名字}」遮住了模块「{名字}」：这里 `{名字}.{属性}` "
+            f"访问的是局部变量（{类型}），不是模块。给局部换个名字（如「项」），"
+            f"或给模块起别名：`导入 {名字} 为 {名字}库`")
+
+
+def _追加阴影提示(e: JishiError, 名字: str, 属性: str, 类型: str) -> None:
+    """把遮蔽提示接到已有 hint 后面（不改消息正文；渲染两行提示）。"""
+    新 = 遮蔽模块提示(名字, 属性, 类型)
+    if e.hint:
+        e.hint = f"{e.hint}\n{新}"
+    else:
+        e.hint = 新
+
+
 def set_attr(obj, attr, value, *, line=None, col=None,
              filename="<输入>"):
     if isinstance(obj, Module):

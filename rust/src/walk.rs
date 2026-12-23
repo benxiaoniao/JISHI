@@ -1141,12 +1141,34 @@ impl Walker {
             "Dict" => self.eval_dict(n),
             "Subscript" => self.eval_subscript(n),
             "Attr" => {
-                let obj = self.eval(field(n, "obj")?)?;
+                let obj_n = field(n, "obj")?;
+                let obj = self.eval(obj_n)?;
                 let attr = field(n, "attr")?.as_str().unwrap_or("");
                 let (line, col) = self.at(n);
                 // 走**共用**的 `get_attr`（实例字段 → 类变量 → 方法绑定；
                 // 模块 / 内置类型的属性方法也在里面）—— 不另写一套查找顺序。
-                get_attr(obj, attr, line.unwrap_or(0), col.unwrap_or(0))
+                match get_attr(obj.clone(), attr, line.unwrap_or(0), col.unwrap_or(0)) {
+                    Ok(v) => Ok(v),
+                    Err(mut e) => {
+                        // M334：局部变量遮住同名模块 → 点名提示（与两个 VM 同一句）
+                        if obj_n.get("kind").and_then(|v| v.as_str()) == Some("Name") {
+                            if let Some(名) = obj_n.get("id").and_then(|v| v.as_str()) {
+                                let g = self.globals.borrow().vars.get(名).cloned();
+                                if matches!(g, Some(Val::Module(..)))
+                                    && !matches!(obj, Val::Module(..))
+                                {
+                                    let 新 = crate::遮蔽模块提示(
+                                        名, attr, &crate::type_label(&obj));
+                                    e.hint = Some(match e.hint.take() {
+                                        Some(h) if !h.is_empty() => format!("{h}\n{新}"),
+                                        _ => 新,
+                                    });
+                                }
+                            }
+                        }
+                        Err(e)
+                    }
+                }
             }
             "Lambda" => {
                 let f = self.make_walk_fn(n, "匿名函数")?;

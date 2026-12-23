@@ -170,7 +170,10 @@ def test_静态检查_四条规则的输出是写死的期望():
         out, err, code = _run("源码静态检查", rel)
         assert out == _expect_check_text(rel + "\\四条.jsh") if os.name == "nt" \
             else out == _expect_check_text(rel + "/四条.jsh")
-        assert err == "" and code == 1
+        # M334：只有警告时 rc=0；加 --严格警告 才 rc=1
+        assert err == "" and code == 0
+        out2, err2, code2 = _run("源码静态检查", rel, "--严格警告")
+        assert err2 == "" and code2 == 1 and out2 == out
     finally:
         (d / "四条.jsh").unlink()
         d.rmdir()
@@ -183,7 +186,7 @@ def test_静态检查_json形态字段齐全():
     (d / "四条.jsh").write_text(_FIXTURE, encoding="utf-8")
     try:
         out, err, code = _run("源码静态检查", str(d.relative_to(ROOT)), "--json")
-        assert err == "" and code == 1
+        assert err == "" and code == 0
         payload = json.loads(out)                 # 顺带钉住「是合法 JSON」
         assert payload["ok"] is False
         codes = sorted({i["code"] for i in payload["issues"]})

@@ -652,9 +652,21 @@ class VM:
                                 frame.ip = ip
                                 raise R.lookup_name(n1, globs, line=ins.line,
                                                     col=ins.col, filename=filename)
-                        m = R.get_attr(obj, names[nbase + ins.b],
-                                       line=ins.line, col=ins.c,
-                                       filename=filename)
+                        try:
+                            m = R.get_attr(obj, names[nbase + ins.b],
+                                           line=ins.line, col=ins.c,
+                                           filename=filename)
+                        except JishiError as _e:
+                            if op == Op.CALLM_FF:
+                                _名 = (local_names[ins.a]
+                                       if ins.a < len(local_names) else "")
+                                _模 = globs.get(_名)
+                                if (isinstance(_模, R.Module)
+                                        and obj is not _模):
+                                    R._追加阴影提示(
+                                        _e, _名, names[nbase + ins.b],
+                                        R.type_name(obj))
+                            raise
                         stack.append(m)
                         ret = self._do_call(frame, len(stack) - 1, 0, (), 0, ins)
                         if ret is None:      # 压了新帧：回外层重新同步
@@ -779,9 +791,24 @@ class VM:
                              for i in range(0, len(flat), 2)],
                             line=ins.line, col=ins.col, filename=filename))
                     elif op == Op.GET_ATTR:
-                        stack.append(R.get_attr(
-                            stack.pop(), names[ins.a],
-                            line=ins.line, col=ins.col, filename=filename))
+                        _obj = stack.pop()
+                        try:
+                            stack.append(R.get_attr(
+                                _obj, names[ins.a],
+                                line=ins.line, col=ins.col, filename=filename))
+                        except JishiError as _e:
+                            # M334：局部变量遮住同名模块 → 点名（三条执行器同提示）
+                            if ip >= 2 and instrs[ip - 2].op == Op.LOAD_FAST:
+                                _槽 = instrs[ip - 2].a
+                                _名 = (local_names[_槽]
+                                       if _槽 < len(local_names) else "")
+                                _模 = globs.get(_名)
+                                if (isinstance(_模, R.Module)
+                                        and _obj is not _模):
+                                    R._追加阴影提示(
+                                        _e, _名, names[nbase + ins.a],
+                                        R.type_name(_obj))
+                            raise
                     elif op == Op.LIST_APPEND:
                         val = stack.pop()
                         obj = stack.pop()

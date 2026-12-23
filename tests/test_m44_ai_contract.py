@@ -334,30 +334,46 @@ def test_命令在干净文件上退出码为0(tmp_path):
     assert "没发现问题" in out
 
 
-def test_命令发现问题时退出码为1(tmp_path):
+def test_命令只有警告时退出码为0(tmp_path):
+    """M334 退出码口径：只有警告（没有错误）时 rc=0，警告不挡 CI。"""
     f = tmp_path / "脏.jsh"
     f.write_text(四种问题的样例, encoding="utf-8")
     code, out, _ = _run_cli(["源码静态检查", str(f)])
-    assert code == 1
+    assert code == 0
     assert "name.unused" in out
+    # --严格警告：警告也算失败
+    code2, out2, _ = _run_cli(["源码静态检查", str(f), "--严格警告"])
+    assert code2 == 1 and out2 == out
+
+
+def test_命令有错误时退出码为1(tmp_path):
+    f = tmp_path / "错.jsh"
+    f.write_text("函数 甲():\n    乙 = 1\n", encoding="utf-8")
+    code, out, _ = _run_cli(["源码静态检查", str(f)])
+    assert code == 1
+    assert "E0306" in out
 
 
 def test_命令支持别名与json输出(tmp_path):
     f = tmp_path / "脏.jsh"
     f.write_text("打印(甲)\n", encoding="utf-8")
     code, out, _ = _run_cli(["静态检查", str(f), "--json"])
-    assert code == 1
+    assert code == 0
     data = json.loads(out)
     assert data["ok"] is False
     assert data["issues"][0]["code"] == "name.undefined"
     assert data["issues"][0]["file"].endswith("脏.jsh")
+    code2, _, _ = _run_cli(["静态检查", str(f), "--json", "--严格警告"])
+    assert code2 == 1
 
 
 def test_命令默认检查当前目录(tmp_path):
     (tmp_path / "甲.jsh").write_text("打印(甲)\n", encoding="utf-8")
     code, out, _ = _run_cli(["源码静态检查"], cwd=str(tmp_path))
-    assert code == 1
+    assert code == 0
     assert "name.undefined" in out
+    code2, _, _ = _run_cli(["源码静态检查", "--严格警告"], cwd=str(tmp_path))
+    assert code2 == 1
 
 
 def test_包管理的检查命令没被顶替(tmp_path):

@@ -2172,13 +2172,18 @@ def _cmd_static_check(args) -> int:
     与 `jishi 检查`（**包依赖冲突检测**，M22.3）是两件事——那个查的是已装包的
     版本冲突，这个查的是源码本身。命名上刻意错开，免得两条命令互相顶替。
 
-    退出码：发现问题为 1（供 CI / 提交钩子用），没发现为 0。
+    退出码（**M334 定死**）：有**错误**（含 E0301/E0306/E020x…）为 1；只有
+    **警告**（`name.undefined` 等）为 0 —— 让外部项目把 `源码静态检查` 当 CI 硬门；
+    要「警告也拦人」加 `--严格警告`（此时任何问题都退 1）。没发现为 0。
     """
     from .checker import LEVEL_ERROR, check_paths
     from .langdata import LangData
 
     paths = list(args.paths) if args.paths else ["."]
     rows = check_paths(paths, LangData())
+    errors = sum(1 for _, i in rows if i.level == LEVEL_ERROR)
+    严格 = bool(getattr(args, "严格警告", False))
+    失败 = errors > 0 or (严格 and bool(rows))
 
     if args.json:
         payload = {
@@ -2186,7 +2191,7 @@ def _cmd_static_check(args) -> int:
             "issues": [{"file": str(p), **i.to_dict()} for p, i in rows],
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return 1 if rows else 0
+        return 1 if 失败 else 0
 
     if not rows:
         print(f"检查了 {len(paths)} 个路径，没发现问题。")
@@ -2194,11 +2199,10 @@ def _cmd_static_check(args) -> int:
 
     for path, issue in rows:
         print(issue.format(str(path)))
-    errors = sum(1 for _, i in rows if i.level == LEVEL_ERROR)
     print(f"\n共 {len(rows)} 个问题（错误 {errors} 个 / 警告 {len(rows) - errors} 个），"
           f"涉及 {len({str(p) for p, _ in rows})} 个文件。")
     print("（只是提醒，不改你的代码；确认无误可以照常运行）")
-    return 1
+    return 1 if 失败 else 0
 
 
 def _cmd_lsp(args) -> int:
@@ -2368,11 +2372,14 @@ def _run_tool_cmd(argv: list[str]) -> int:
     # 所以正式名字里点明「源码」。
     p_static = sub.add_parser(
         "源码静态检查", aliases=["静态检查"],
-        help="不运行程序，检查源码问题（M44：未定义名/遮蔽内建/未使用变量/可疑相等）")
+        help="不运行程序，检查源码问题（M44：未定义名/遮蔽内建/未使用变量/可疑相等；"
+             "M334：块作用域/先用后定义 E0301、遮蔽模块；包感知）")
     p_static.add_argument("paths", nargs="*", metavar="路径",
                           help="要检查的 .jsh 文件或目录（默认当前目录，递归找 .jsh）")
     p_static.add_argument("--json", action="store_true",
                           help="输出机器可读 JSON（供脚本与 AI 消费）")
+    p_static.add_argument("--严格警告", action="store_true",
+                          help="仅警告也返回非零退出码（默认：只有错误才非零）")
     p_static.set_defaults(func=_cmd_static_check)
 
     args = parser.parse_args(argv)

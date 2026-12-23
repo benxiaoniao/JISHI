@@ -1146,8 +1146,18 @@ class Interpreter:
         if isinstance(expr, A.Call):
             return self._eval_call(expr, env)
         if isinstance(expr, A.Attr):
-            return get_attr(self.eval_expr(expr.obj, env), expr.attr,
-                            line=expr.line, col=expr.col, filename=self.filename)
+            obj = self.eval_expr(expr.obj, env)
+            try:
+                return get_attr(obj, expr.attr,
+                                line=expr.line, col=expr.col, filename=self.filename)
+            except JishiError as e:
+                # M334：局部变量遮住同名模块 → 点名（与两个 VM 同一句提示）
+                if isinstance(expr.obj, A.Name):
+                    名 = expr.obj.id
+                    全局 = self.globals.vars.get(名)
+                    if isinstance(全局, Module) and obj is not 全局:
+                        R._追加阴影提示(e, 名, expr.attr, type_name(obj))
+                raise
         if isinstance(expr, A.Slice):
             # 把切片本身当值求值（M24.2）：这样读 `a[1:3]` 和写 `a[1:3] = …`
             # 走同一条求值路径，赋值切片不需要另写一套逻辑。

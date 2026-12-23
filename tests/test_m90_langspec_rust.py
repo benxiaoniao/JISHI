@@ -206,7 +206,8 @@ _EXCEPTIONS = ["异常", "运行期错误", "类型错误", "值错误", "索引
                "除零错误", "文件错误", "断言错误"]
 
 _CHECK_CODES = ["name.undefined", "name.shadow", "name.unused", "compare.self",
-                "check.read", "E0306", "call.discard"]
+                "check.read", "E0306", "call.discard", "E0301",
+                "name.shadow_module"]
 
 
 @_need_rust

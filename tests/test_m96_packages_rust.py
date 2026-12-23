@@ -454,8 +454,11 @@ def test_独立_检查命令与源码检查已分开(tmp_path):
     src.write_text("令 类型 = 1\n打印(类型)\n", encoding="utf-8")
     for name in ("源码静态检查", "静态检查"):
         out, _, code = _rs([name, str(src)], work)
-        assert code == 1, (name, code)
+        # M334：仅警告时 rc=0；--严格警告 才 rc=1
+        assert code == 0, (name, code)
         assert "name.shadow" in out.decode("utf-8"), name
+        out2, _, code2 = _rs([name, str(src), "--严格警告"], work)
+        assert code2 == 1, (name, code2)
 
 
 @need_rust

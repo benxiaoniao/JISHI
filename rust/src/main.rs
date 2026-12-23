@@ -229,10 +229,13 @@ fn run_check(rest: &[String]) -> ExitCode {
     use jishi_ffi::checker;
 
     let mut json = false;
+    let mut strict = false;
     let mut paths: Vec<String> = Vec::new();
     for a in rest {
         if a == "--json" {
             json = true;
+        } else if a == "--严格警告" {
+            strict = true;
         } else {
             paths.push(a.clone());
         }
@@ -242,7 +245,10 @@ fn run_check(rest: &[String]) -> ExitCode {
     }
     let sym = checker::Symbols::from_host();
     let rows = checker::check_paths(&paths, &sym);
-    let code = if rows.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) };
+    // M334：退出码口径 —— 有错误才非零；仅警告时 rc=0（`--严格警告` 才把警告也算失败）
+    let errors_n = rows.iter().filter(|(_, i)| i.level == checker::LEVEL_ERROR).count();
+    let fail = errors_n > 0 || (strict && !rows.is_empty());
+    let code = if fail { ExitCode::from(1) } else { ExitCode::SUCCESS };
 
     if json {
         println!("{}", json_check(&rows));

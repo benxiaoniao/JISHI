@@ -40,6 +40,7 @@ pub mod singlefile;
 pub mod icon;
 pub mod errcodes;   // R7.1-b：错误码表 + `jishi 错误 [码]` 的渲染（工具链迁移第一件）
 pub mod checker;    // R7.1-c：源码静态检查（checker.py + scope.py 的移植）
+mod checker_m334;   // M334：静态检查新增规则（E0301/遮蔽模块/E0306/call.discard）
 pub mod formatter;  // R7.1-d：代码格式化（formatter.py 的移植）
 pub mod jsonw;      // R7.2 起：保序 JSON 写出器（--lang-spec 与 LSP 共用）
 // M174：原生窗口（wry + 系统 WebView）。**可选特性** —— wasm 构建
@@ -1999,6 +2000,29 @@ pub(crate) fn 内建类型名() -> &'static [&'static str] {
         "表格", "切片", "原样片段", "列表", "字典", "集合", "文件", "函数",
         "方法", "内建函数", "模块", "异常类型", "异常", "内建方法", "其他",
     ]
+}
+
+/// M334：局部变量遮住同名标准库模块时的运行期提示（与 Python 侧 `runtime.遮蔽模块提示`
+/// 逐字相同）。
+pub(crate) fn 遮蔽模块提示(名字: &str, 属性: &str, 类型: &str) -> String {
+    format!(
+        "局部变量「{名字}」遮住了模块「{名字}」：这里 `{名字}.{属性}` \
+         访问的是局部变量（{类型}），不是模块。给局部换个名字（如「项」），\
+         或给模块起别名：`导入 {名字} 为 {名字}库`")
+}
+
+fn 追加阴影提示(e: &mut JishiError, 名: &str, 属性: &str, 类型: &str) {
+    let 新 = 遮蔽模块提示(名, 属性, 类型);
+    e.hint = Some(match e.hint.take() {
+        Some(h) if !h.is_empty() => format!("{h}\n{新}"),
+        _ => 新,
+    });
+}
+
+fn 全局有同名模块(names: &[String], globals: &[Option<Val>], 名: &str) -> bool {
+    names.iter().zip(globals.iter()).any(|(n, v)| {
+        n == 名 && matches!(v, Some(Val::Module(..)))
+    })
 }
 
 pub(crate) fn type_label(v: &Val) -> String {    match v {
@@ -4230,6 +4254,13 @@ impl VM {
                     let call_line = ins.line;
                     let call_col = ins.col;
                     let attr_col = ins.c;
+                    let 来源名: Option<String> = if ins.op == op::CALLM_FF {
+                        let slot = ins.a as usize;
+                        self.module.codes[self.frames[fi].code_idx].local_names
+                            .get(slot).cloned()
+                    } else {
+                        None
+                    };
                     let obj = if ins.op == op::CALLM_FF {
                         let slot = ins.a as usize;
                         let f = &self.frames[fi];
@@ -4348,12 +4379,20 @@ impl VM {
                                     }
                                 }
                             }
-                            other => match get_attr(other, name, call_line, attr_col) {
+                            other => match get_attr(other.clone(), name, call_line, attr_col) {
                                 Ok(v) => 属性值 = Some(v),
                                 Err(mut e) => {
                                     if e.line.is_none() {
                                         e.line = Some(call_line);
                                         e.col = Some(attr_col);
+                                    }
+                                    if let Some(名) = &来源名 {
+                                        if 全局有同名模块(&self.module.names, &self.globals, 名)
+                                            && !matches!(other, Val::Module(..))
+                                        {
+                                            追加阴影提示(&mut e, 名, name,
+                                                         &type_label(&other));
+                                        }
                                     }
                                     return Err(e);
                                 }
@@ -4854,6 +4893,19 @@ impl VM {
                     // 一次 `String` 分配 + 拷贝 + 释放。属性读的基准里这是
                     // **170 ns 里的一大半**（同机 CPython 读属性约 20 ns）。
                     // `get_attr` 是自由函数、只吃 `&str`，直接借常量池就行。
+                    // M334：记下「这个对象是不是刚从某个局部变量读出来的」——
+                    // 属性查找失败时若局部变量同名于一个已导入模块，点名遮蔽。
+                    let 属性来源名: Option<String> = if ip > 1 {
+                        let code = &self.module.codes[code_idx];
+                        let prev = &code.instrs[ip - 2];
+                        if prev.op == op::LOAD_FAST {
+                            code.local_names.get(prev.a as usize).cloned()
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     let obj = self.stack.pop().unwrap_or(Val::None_);
                     // 🔴 **M280**：名字表也要加基址！M237 给 `LOAD_CONST` / `LOAD_GLOBAL`
                     //    加了，**漏了属性访问和导入** —— 于是「包里的函数用标准库」
@@ -4877,16 +4929,29 @@ impl VM {
                     } else {
                         None
                     };
-                    let out = match &obj {
+                    let out_res: Result<Val, JishiError> = match &obj {
                         Val::Instance(inst) => {
                             // 一层 `borrow` 同时做「查字段」和「未命中就往下走」
                             let 字段 = inst.borrow().fields.get(name.as_str()).cloned();
                             match 字段 {
-                                Some(v) => v,
-                                None => instance_attr_after_fields(inst, name)?,
+                                Some(v) => Ok(v),
+                                None => instance_attr_after_fields(inst, name),
                             }
                         }
-                        _ => get_attr(obj, name, ins.line, ins.col)?,
+                        _ => get_attr(obj.clone(), name, ins.line, ins.col),
+                    };
+                    let out = match out_res {
+                        Ok(v) => v,
+                        Err(mut e) => {
+                            if let Some(名) = &属性来源名 {
+                                if 全局有同名模块(&self.module.names, &self.globals, 名) {
+                                    if !matches!(obj, Val::Module(..)) {
+                                        追加阴影提示(&mut e, 名, name, &type_label(&obj));
+                                    }
+                                }
+                            }
+                            return Err(e);
+                        }
                     };
                     // 把这次结果记进缓存（只记实例；类变量一旦非空就**不记**，
                     // 免得记下一个随时会被类变量盖掉的结果）

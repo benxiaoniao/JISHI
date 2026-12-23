@@ -11,6 +11,8 @@
 | `compare.self` | 可疑相等 | `甲 == 甲`、`甲 是 甲` 这类恒真（或恒假）比较 |
 | `E0306` | 函数里漏写 `令` | **M296 / B2**：函数里给一个还没 `令` 过的名字赋值（**错误**） |
 | `call.discard` | 丢弃返回值 | **M296 / B1**：`表.排序按(…)` 那类「返回新列表」的方法丢了返回值 |
+| `E0301` | 找不到这个名字 | **M334**：块越界引用 / 模块级先用后定义（与运行期同码/位置/消息） |
+| `name.shadow_module` | 遮蔽模块 | **M334**：局部变量与导入的标准库模块同名（属性访问实际读局部值） |
 
 ## 为什么一切都取「保守口径」
 
@@ -92,6 +94,16 @@ CHECK_CATALOG: tuple[dict, ...] = (
     {"code": "call.discard", "level": LEVEL_WARNING, "name": "丢弃返回值",
      "doc": "调用了「返回新列表、不就地改」的方法（映射 / 过滤 / 排序按 / "
             "排序按比较），却没接住返回值：原列表一个元素都不会动"},
+    # 🔴 **M334 / 磐石 IDE O-20/P-9 · 桌面营造 D26**：块作用域越界引用 / 模块级
+    #    「先用后定义」—— 与运行期**同一个码 E0301**、同一个位置与消息。
+    {"code": "E0301", "level": LEVEL_ERROR, "name": "找不到这个名字",
+     "doc": "名字是在块里（循环体/如果分支/尝试体…）`令` 的、出块引用；或模块级语句用了"
+            "后面才定义的函数/类/变量（定义不提升）。与运行期同一个码 E0301"},
+    # 🔴 **M334 / 中文字形数据集 #4**：局部变量与导入的标准库模块同名 ——
+    #    后面的 `字体.打开(...)` 访问的是局部值，不是模块。
+    {"code": "name.shadow_module", "level": LEVEL_WARNING, "name": "遮蔽模块",
+     "doc": "局部变量与导入的标准库模块同名：再写 `模块.函数(...)` 实际访问的是局部值，"
+            "不是那个模块（报错会变成「文本没有方法…」）"},
 )
 
 #: 恒真/恒假的比较运算符：同一名字在两边时一定是写错了
@@ -224,12 +236,21 @@ def _绑定(node: Any) -> Iterator[A.Name]:
             yield n
 
 
-def _未定义名(program: A.Program, lang: LangData) -> list[Issue]:
-    """名字没定义过（与 LSP 实时诊断同一口径）。"""
+def _未定义名(program: A.Program, lang: LangData,
+              额外已知: Optional[set[str]] = None) -> list[Issue]:
+    """名字没定义过（与 LSP 实时诊断同一口径）。
+
+    `额外已知`（M334）：同一**本地包**里兄弟模块的顶层名字 —— 包在编译期展开
+    成一个命名空间，单文件静态检查看不到别的模块（会把跨模块引用全报成
+    `name.undefined`，W12 实测 10 个模块 40+ 条假阳性）。`check_file` 会按
+    最近的 `包.json` 收集兄弟模块的定义传进来。
+    """
     known = set(lang.builtins) | set(lang.keywords) | set(lang.exceptions)
     known.update(LITERAL_KEYWORDS)
     known.update(lang.stdlib)
     known.update(scope.defined_names(program))
+    if 额外已知:
+        known.update(额外已知)
     # 绑定位置不算「使用」；属性基址**也不参与**判断（可能来自包依赖注入）
     marks = scope.binding_marks(program) | scope.attr_base_marks(program)
 
@@ -499,16 +520,446 @@ def _未知模块成员(program: A.Program) -> list[Issue]:
     return out
 
 
+def _块作用域错误(program: A.Program) -> list[Issue]:
+    """**M334**：块级作用域越界引用（O-20/P-9）—— 与运行期同 code/位置/消息。
+
+    规则本体在 `blockscope`（复用编译器的收集器与树遍历的遍历口径，不另写一套）；
+    这里只把每条违规翻成 `Issue`（错误级 E0301）。
+    """
+    from . import blockscope
+    from . import declcheck
+
+    # 函数里裸赋值（漏写 `令`）已经由 E0306 报在赋值处；运行期也是先报 E0306、
+    # 不会再到 E0301 —— 这里不重复报同一名字的块越界，免得提示说「块里 `令` 的」
+    # 而用户根本没写 `令`。
+    漏令名 = {v.name for v in declcheck.扫描(program)}
+    out: list[Issue] = []
+    for 名, 节点 in blockscope.收集(program):
+        if 名 in 漏令名:
+            continue
+        out.append(Issue(
+            code="E0301", level=LEVEL_ERROR,
+            line=getattr(节点, "line", 1) or 1,
+            col=getattr(节点, "col", 1) or 1,
+            message=f"找不到这个名字：找不到名字「{名}」",
+            hint=blockscope.块提示(名, program),
+            name=名,
+        ))
+    return out
+
+
+def _顶层绑定_本句(st: Any) -> set[str]:
+    """一条模块顶层语句**直接**绑定的名字（M334 先用后定义用）。
+
+    只认持久可见的顶层定义：`令 x = …`（含目标列表）、`函数` / `类` / `记录`、
+    `导入`。块里的 `令` 归块作用域管（M231），不算这里。
+    """
+    if isinstance(st, A.Assign):
+        return {n.id for n in scope.flatten(getattr(st, "target", None))
+                if isinstance(n, A.Name)}
+    if isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
+        return {st.name}
+    if isinstance(st, A.Import):
+        return {st.alias or st.name}
+    return set()
+
+
+def _即时读名(st: Any, 出: list[A.Name], 绑定目标: Optional[set] = None) -> None:
+    """收集「这条模块级语句**执行时立刻会读**的名字」。
+
+    `FuncDef` / `Lambda` 的函数体是**延后执行**的（跳过），但默认值在定义处求值
+    （要收）；`ClassDef` 的基类与类体里 `=` 右边在定义时求值（收），方法体跳过。
+    条件 / 循环体 / 尝试体在执行到那一句时也会跑，照样收。
+    """
+    if st is None:
+        return
+    if isinstance(st, A.FuncDef):
+        for d in (st.defaults or []):
+            if d is not None:
+                _即时读名(d, 出)
+        return
+    if isinstance(st, A.ClassDef):
+        # `base` 是文本名字（不是 Name 节点）—— 由调用方按位置另判；类体里的
+        # 赋值右边 / 其它立即执行语句收，方法跳过。
+        for st2 in st.body:
+            if isinstance(st2, A.FuncDef):
+                continue
+            _即时读名(st2, 出)
+        return
+    if isinstance(st, A.RecordDef):
+        for _f, d in st.fields:
+            if d is not None:
+                _即时读名(d, 出)
+        return
+    if isinstance(st, A.Lambda):
+        for d in (st.defaults or []):
+            if d is not None:
+                _即时读名(d, 出)
+        return
+    if isinstance(st, A.Name):
+        if 绑定目标 and st.id in 绑定目标:
+            return
+        出.append(st)
+        return
+    if isinstance(st, A.Comprehension):
+        # 推导式的目标名在方括号里可见；其余表达式立刻求值（iter 先于其它）。
+        tgt = getattr(st, "target", None)
+        tgt名 = {tgt.id} if isinstance(tgt, A.Name) else set()
+        _即时读名(getattr(st, "iter", None), 出)
+        _即时读名(getattr(st, "elt", None), 出, tgt名)
+        _即时读名(getattr(st, "key", None), 出, tgt名)
+        _即时读名(getattr(st, "value", None), 出, tgt名)
+        _即时读名(getattr(st, "condition", None), 出, tgt名)
+        return
+    if isinstance(st, (list, tuple)):
+        for x in st:
+            _即时读名(x, 出)
+        return
+    if isinstance(st, A.If):
+        for 测, 体 in st.branches:
+            _即时读名(测, 出)
+            _即时读名(体, 出)
+        if st.orelse:
+            _即时读名(st.orelse, 出)
+        return
+    if isinstance(st, A.For):
+        目标 = {n.id for n in scope.flatten(getattr(st, "target", None))
+                if isinstance(n, A.Name)}
+        _即时读名(st.iter, 出)
+        体: list[A.Name] = []
+        _即时读名(st.body, 体, 目标)
+        出.extend(体)
+        return
+    if isinstance(st, (A.Loop, A.While)):
+        _即时读名(getattr(st, "times", None), 出)
+        _即时读名(getattr(st, "test", None), 出)
+        _即时读名(st.body, 出)
+        return
+    if isinstance(st, A.Try):
+        _即时读名(st.body, 出)
+        for h in st.handlers:
+            _即时读名(getattr(h, "type", None), 出)
+            捕获 = {h.name} if h.name else set()
+            捕获读: list[A.Name] = []
+            _即时读名(h.body, 捕获读, 捕获)
+            出.extend(捕获读)
+        if st.finalbody:
+            _即时读名(st.finalbody, 出)
+        return
+    if isinstance(st, A.Assign):
+        目标名 = {n.id for n in scope.flatten(getattr(st, "target", None))
+                  if isinstance(n, A.Name)}
+        if st.op != "=":
+            # 复合赋值先读旧值
+            for n in scope.flatten(getattr(st, "target", None)):
+                if isinstance(n, A.Name):
+                    出.append(n)
+        # 非名字目标（下标/属性）里的名字是读
+        for n in scope.flatten(getattr(st, "target", None)):
+            if isinstance(n, A.Name):
+                continue
+            _即时读名(n, 出)
+        _即时读名(st.value, 出)
+        return
+    if isinstance(st, A.ExprStmt):
+        _即时读名(st.expr, 出)
+        return
+    if isinstance(st, A.Return):
+        _即时读名(st.value, 出)
+        return
+    if isinstance(st, A.Raise):
+        _即时读名(st.value, 出)
+        return
+    if isinstance(st, A.Global):
+        return
+    # 其余节点：按 dataclass 字段递归（保守收所有表达式）
+    import dataclasses
+
+    if not dataclasses.is_dataclass(st):
+        return
+    for f in dataclasses.fields(st):
+        值 = getattr(st, f.name, None)
+        if isinstance(值, (A.Node, list)):
+            _即时读名(值, 出)
+
+
+def _先用后定义(program: A.Program) -> list[Issue]:
+    """**M334 / 桌面营造 D26**：模块级语句引用了后面才定义的函数/类/变量。
+
+    函数/类定义**不提升**：模块顶层从上往下执行，读到还没绑定的名字运行期报
+    E0301。静态检查按顶层语句顺序算：
+    · `已定义`：前面语句已经绑定的顶层名字；
+    · `后面才有`：后面语句会绑定的名字（倒序累计）。
+    读到既不在 `已定义` 又属于 `后面才有` 的名字 → 报 E0301（与运行期同 code/
+    位置/消息）。函数体内的读取延后执行，**不算**（只有默认值/类体赋值等定义处
+    求值的才看）。
+    """
+    from . import blockscope
+
+    语句们 = list(program.body)
+    后面: list[set[str]] = [set() for _ in 语句们]
+    累计: set[str] = set()
+    for i in range(len(语句们) - 1, -1, -1):
+        后面[i] = set(累计)
+        累计 |= _顶层绑定_本句(语句们[i])
+    已定义: set[str] = set()
+    出: list[Issue] = []
+    见过: set[tuple[str, int, int]] = set()
+    for i, st in enumerate(语句们):
+        读们: list[A.Name] = []
+        _即时读名(st, 读们)
+        # 类基类名是文本不是 Name：按类头位置另收（同文件后面才定义也报）
+        if isinstance(st, A.ClassDef) and st.base and st.base in 后面[i] and st.base not in 已定义:
+            key = (st.base, st.line, st.col)
+            if key not in 见过:
+                见过.add(key)
+                出.append(Issue(
+                    code="E0301", level=LEVEL_ERROR,
+                    line=st.line, col=st.col,
+                    message=f"找不到这个名字：找不到名字「{st.base}」",
+                    hint=(f"「{st.base}」在这条模块级语句里被先用了，但它要到后面才定义"
+                          f"（函数/类定义不会提升）——把「{st.base}」的定义移到前面"),
+                    name=st.base,
+                ))
+        for n in 读们:
+            名 = n.id
+            if 名 in 已定义 or 名 not in 后面[i]:
+                continue
+            key = (名, n.line, n.col)
+            if key in 见过:
+                continue
+            见过.add(key)
+            出.append(Issue(
+                code="E0301", level=LEVEL_ERROR,
+                line=n.line, col=n.col,
+                message=f"找不到这个名字：找不到名字「{名}」",
+                hint=(f"「{名}」在这条模块级语句里被先用了，但它要到后面才定义"
+                      f"（函数/类定义不会提升）——把「{名}」的定义移到前面再使用"),
+                name=名,
+            ))
+        已定义 |= _顶层绑定_本句(st)
+    return 出
+
+
+def _遮蔽模块(program: A.Program, lang: LangData) -> list[Issue]:
+    """**M334 / 中文字形数据集 #4**：局部变量与导入的标准库模块同名。
+
+    字形数据集的最小复现：`导入 字体` 之后，函数里 `遍历 字体 在 字体们：字体.打开(...)`。
+    这里的 `字体` 是局部变量（文本），运行期报 `E2002 「文本」没有方法「打开」`，
+    完全不提「你遮住了模块 字体」。静态检查直接点出遮蔽与改法：
+    · 只认**标准库模块导入**（`导入 字体` / `导入 字体 为 别名`）；
+    · 只报「同名局部确实存在、又拿它当属性基址」的地方（`字体.打开`）—— 正常用
+      模块的地方不报；纯粹的局部变量不与模块同名也不报；
+    · level 是警告（遮蔽本身不是语法错，跑得通时只是语义变了）。
+    """
+    # 模块级导入：绑定名 → (模块原名, Import 节点)
+    导入们: dict[str, tuple[str, Any]] = {}
+    for st in program.body:
+        if isinstance(st, A.Import) and not st.from_python and not st.from_local:
+            if st.name in lang.stdlib:
+                导入们[st.alias or st.name] = (st.name, st)
+
+    if not 导入们:
+        return []
+
+    def 边收集(body, 出: set[str]) -> None:
+        """收集一层作用域里所有绑定名（不深入嵌套函数/类的函数体；嵌套定义的名字
+        本身绑在外层）。"""
+        for st in body:
+            if isinstance(st, A.Assign):
+                for n in scope.flatten(getattr(st, "target", None)):
+                    if isinstance(n, A.Name):
+                        出.add(n.id)
+            elif isinstance(st, A.For):
+                for n in scope.flatten(getattr(st, "target", None)):
+                    if isinstance(n, A.Name):
+                        出.add(n.id)
+                边收集(st.body, 出)
+            elif isinstance(st, (A.Loop, A.While)):
+                边收集(st.body, 出)
+            elif isinstance(st, A.If):
+                for _测, 体 in st.branches:
+                    边收集(体, 出)
+                if st.orelse:
+                    边收集(st.orelse, 出)
+            elif isinstance(st, A.Try):
+                边收集(st.body, 出)
+                for h in st.handlers:
+                    if h.name:
+                        出.add(h.name)
+                    边收集(h.body, 出)
+                if st.finalbody:
+                    边收集(st.finalbody, 出)
+            elif isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
+                出.add(st.name)
+            elif isinstance(st, A.Import):
+                出.add(st.alias or st.name)
+
+    out: list[Issue] = []
+    已报: set[tuple[str, int, int]] = set()
+
+    def 查表达式(e, 遮蔽: dict[str, str]) -> None:
+        if e is None:
+            return
+        if isinstance(e, list):
+            for x in e:
+                查表达式(x, 遮蔽)
+            return
+        if isinstance(e, A.Attr) and isinstance(getattr(e, "obj", None), A.Name):
+            名字 = e.obj.id
+            if 名字 in 遮蔽 and 名字 in 导入们:
+                实 = getattr(e, "attr", "")
+                行 = getattr(e, "attr_line", None) or e.obj.line
+                列 = getattr(e, "attr_col", None) or e.obj.col
+                key = (名字, 行, 列)
+                if key not in 已报:
+                    已报.add(key)
+                    模块名 = 导入们[名字][0]
+                    out.append(Issue(
+                        code="name.shadow_module", level=LEVEL_WARNING,
+                        line=行, col=列,
+                        message=f"局部变量「{名字}」遮住了模块「{模块名}」",
+                        hint=(f"这里 `{名字}.{实}` 访问的是局部变量（{遮蔽[名字]}），"
+                              f"不是模块「{模块名}」。给局部换个名字（如「项」），"
+                              f"或给模块起别名：`导入 {模块名} 为 {模块名}库`，"
+                              f"之后用 `{模块名}库.{实}(…)`"),
+                        name=名字,
+                    ))
+        import dataclasses
+
+        if not dataclasses.is_dataclass(e):
+            return
+        for f in dataclasses.fields(e):
+            值 = getattr(e, f.name, None)
+            if isinstance(值, (A.Node, list)):
+                查表达式(值, 遮蔽)
+
+    def 走语句们(stmts, 遮蔽: dict[str, str]) -> None:
+        for st in stmts:
+            走语句(st, 遮蔽)
+
+    def 走语句(st, 遮蔽: dict[str, str]) -> None:
+        if isinstance(st, A.FuncDef):
+            # 默认值在外层求值（外层遮蔽有效）
+            for d in (st.defaults or []):
+                if d is not None:
+                    查表达式(d, 遮蔽)
+            局部: set[str] = set(st.params)
+            边收集(st.body, 局部)
+            # `全局 x` 声明过的名字不是局部
+            for node in scope.walk_nodes(st):
+                if isinstance(node, A.Global):
+                    局部 -= set(node.names)
+            新遮蔽 = dict(遮蔽)
+            for 名 in 局部:
+                if 名 in 导入们:
+                    新遮蔽[名] = "局部变量"
+            走语句们(st.body, 新遮蔽)
+            return
+        if isinstance(st, A.ClassDef):
+            局部 = {node.name for node in st.body if isinstance(node, A.FuncDef)}
+            方法体跳过 = True
+            for node in st.body:
+                if isinstance(node, A.FuncDef):
+                    continue
+                走语句(node, 遮蔽)
+            return
+        if isinstance(st, A.Lambda):
+            for d in (st.defaults or []):
+                if d is not None:
+                    查表达式(d, 遮蔽)
+            局部 = set(st.params)
+            边收集(st.body, 局部)
+            新遮蔽 = dict(遮蔽)
+            for 名 in 局部:
+                if 名 in 导入们:
+                    新遮蔽[名] = "局部变量"
+            走语句们(st.body, 新遮蔽)
+            return
+        if isinstance(st, A.Assign):
+            查表达式(st.value, 遮蔽)
+            查表达式(st.target, 遮蔽)
+            return
+        if isinstance(st, A.ExprStmt):
+            查表达式(st.expr, 遮蔽)
+            return
+        if isinstance(st, A.Return):
+            查表达式(st.value, 遮蔽)
+            return
+        if isinstance(st, A.Raise):
+            查表达式(st.value, 遮蔽)
+            return
+        if isinstance(st, A.If):
+            for 测, 体 in st.branches:
+                查表达式(测, 遮蔽)
+                走语句们(体, 遮蔽)
+            if st.orelse:
+                走语句们(st.orelse, 遮蔽)
+            return
+        if isinstance(st, A.For):
+            查表达式(st.iter, 遮蔽)
+            # 循环变量若遮住模块，在循环体内生效
+            局部 = {n.id for n in scope.flatten(getattr(st, "target", None))
+                    if isinstance(n, A.Name)}
+            新遮蔽 = dict(遮蔽)
+            for 名 in 局部:
+                if 名 in 导入们:
+                    新遮蔽[名] = "循环变量"
+            走语句们(st.body, 新遮蔽)
+            return
+        if isinstance(st, (A.Loop, A.While)):
+            查表达式(getattr(st, "times", None), 遮蔽)
+            查表达式(getattr(st, "test", None), 遮蔽)
+            走语句们(st.body, 遮蔽)
+            return
+        if isinstance(st, A.Try):
+            走语句们(st.body, 遮蔽)
+            for h in st.handlers:
+                查表达式(getattr(h, "type", None), 遮蔽)
+                新遮蔽 = dict(遮蔽)
+                if h.name and h.name in 导入们:
+                    新遮蔽[h.name] = "捕获变量"
+                走语句们(h.body, 新遮蔽)
+            if st.finalbody:
+                走语句们(st.finalbody, 遮蔽)
+            return
+        if isinstance(st, A.Import):
+            return
+        # 其余语句：查字段里的表达式
+        import dataclasses
+
+        if not dataclasses.is_dataclass(st):
+            return
+        for f in dataclasses.fields(st):
+            值 = getattr(st, f.name, None)
+            if isinstance(值, (A.Node, list)):
+                查表达式(值, 遮蔽)
+
+    # 模块级：导入本身不算遮蔽；先收集顶层其它绑定（赋值/函数/类…）
+    模块局部: set[str] = set()
+    for st in program.body:
+        if isinstance(st, (A.Assign, A.For)):
+            for n in scope.flatten(getattr(st, "target", None)):
+                if isinstance(n, A.Name):
+                    模块局部.add(n.id)
+        elif isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
+            模块局部.add(st.name)
+    模块遮蔽: dict[str, str] = {名: "模块级变量" for 名 in 模块局部 if 名 in 导入们}
+    走语句们(program.body, 模块遮蔽)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 对外入口
 # ---------------------------------------------------------------------------
 
 def check_program(program: A.Program,
-                  lang: Optional[LangData] = None) -> list[Issue]:
+                  lang: Optional[LangData] = None,
+                  extra_known: Optional[set[str]] = None) -> list[Issue]:
     """对一棵已解析的 AST 跑全部检查，按位置排序返回。"""
     lang = lang or LangData()
     issues: list[Issue] = []
-    issues += _未定义名(program, lang)
+    issues += _未定义名(program, lang, extra_known)
     issues += _遮蔽内建(program, lang)
     issues += _未使用变量(program)
     issues += _可疑相等(program)
@@ -518,6 +969,11 @@ def check_program(program: A.Program,
     issues += _漏写令(program)
     # M296 / B1：`表.排序按(…)` 丢掉返回值 —— 警告级（不改语义，只提醒）
     issues += _丢弃返回值(program)
+    # M334 / 磐石 IDE O-20/P-9 · 桌面营造 D26：与运行期同码的 E0301 两类
+    issues += _块作用域错误(program)
+    issues += _先用后定义(program)
+    # M334 / 中文字形数据集 #4：局部变量遮住模块
+    issues += _遮蔽模块(program, lang)
     issues.sort(key=lambda i: (i.line, i.col, i.code))
     return issues
 
@@ -538,7 +994,8 @@ def _漏写令(program: A.Program) -> list[Issue]:
 
 
 def check_source(text: str, filename: str = "<检查>",
-                 lang: Optional[LangData] = None) -> list[Issue]:
+                 lang: Optional[LangData] = None,
+                 extra_known: Optional[set[str]] = None) -> list[Issue]:
     """检查一段源码文本。**语法错也当一条问题返回**（不往外抛）。"""
     try:
         program = parse_source(text, filename)
@@ -549,19 +1006,58 @@ def check_source(text: str, filename: str = "<检查>",
             line=e.line or 1, col=e.col or 1,
             message=message, hint=e.hint or "",
         )]
-    return check_program(program, lang)
+    return check_program(program, lang, extra_known)
+
+
+def _找包目录(p: Path) -> Optional[Path]:
+    """从文件所在目录往上找最近的 `包.json`（跳过 `.jishi` 安装目录）。"""
+    try:
+        起 = p.resolve().parent
+    except OSError:
+        起 = p.parent
+    for d in [起, *起.parents]:
+        if d.name == ".jishi":
+            continue
+        if (d / "包.json").is_file():
+            return d
+    return None
+
+
+def 包上下文(p: str | Path) -> set[str]:
+    """同一本地包里兄弟模块的顶层定义名（M334 包感知静态检查）。
+
+    本地包（目录里有 `包.json`）的 `.jsh` 模块在编译期展开进**同一命名空间**；
+    单文件静态检查不知道兄弟模块，跨模块引用全是 `name.undefined` 假阳性
+    （基石数据库 W12：10 个模块 40+ 条）。这里读同目录全部 `.jsh` 的顶层定义
+    并集作为已知名字；解析不了的兄弟模块跳过（保守）。结果按包目录缓存。
+    """
+    d = _找包目录(Path(p))
+    if d is None:
+        return set()
+    names: set[str] = set()
+    try:
+        files = sorted(d.glob("*.jsh"))
+    except OSError:
+        files = []
+    for f in files:
+        try:
+            prog = parse_source(f.read_text(encoding="utf-8"), str(f))
+        except Exception:                                  # noqa: BLE001
+            continue
+        names |= scope.defined_names(prog)
+    return names
 
 
 def check_file(path: str | Path,
                lang: Optional[LangData] = None) -> list[Issue]:
-    """检查一个 `.jsh` 文件。"""
+    """检查一个 `.jsh` 文件（M334：自动带上同包兄弟模块的定义名）。"""
     p = Path(path)
     try:
         text = p.read_text(encoding="utf-8")
     except OSError as e:
         return [Issue(code="check.read", level=LEVEL_ERROR, line=1, col=1,
                       message=f"读不了文件：{e}", hint="")]
-    return check_source(text, str(p), lang)
+    return check_source(text, str(p), lang, 包上下文(p))
 
 
 #: 目录扫描时跳过的目录名（与工作区符号索引同一口径）

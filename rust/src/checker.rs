@@ -232,7 +232,8 @@ fn all_bindings<'a>(prog: &'a Node) -> Vec<(String, &'a Node, &'static str)> {
 // 四类检查
 // ---------------------------------------------------------------------------
 
-fn undefined_names(prog: &Node, sym: &Symbols) -> Vec<Issue> {
+fn undefined_names(prog: &Node, sym: &Symbols,
+                   extra_known: &HashSet<String>) -> Vec<Issue> {
     let mut known: HashSet<String> = HashSet::new();
     known.extend(sym.builtins.iter().cloned());
     known.extend(sym.keywords.iter().cloned());
@@ -242,6 +243,7 @@ fn undefined_names(prog: &Node, sym: &Symbols) -> Vec<Issue> {
     }
     known.extend(sym.stdlib.iter().cloned());
     known.extend(defined_names(prog));
+    known.extend(extra_known.iter().cloned());
 
     let mut marks = binding_marks(prog);
     marks.extend(attr_base_marks(prog));
@@ -598,13 +600,22 @@ fn 成员提示(模块: &str, 成员们: &[&str], 查: &str) -> String {
 }
 
 pub fn check_program(prog: &Node, sym: &Symbols) -> Vec<Issue> {
+    check_program_extra(prog, sym, &HashSet::new(), "<检查>")
+}
+
+/// M334：带「同包兄弟模块已知名字」与文件名（编译器块作用域错误要用文件名）的入口。
+pub fn check_program_extra(prog: &Node, sym: &Symbols,
+                           extra_known: &HashSet<String>,
+                           filename: &str) -> Vec<Issue> {
     let mut issues: Vec<Issue> = Vec::new();
-    issues.extend(undefined_names(prog, sym));
+    issues.extend(undefined_names(prog, sym, extra_known));
     issues.extend(shadow_builtin(prog, sym));
     issues.extend(unused_vars(prog));
     issues.extend(self_compare(prog));
     // M277：模块成员拼错 —— 这条以前**根本不查**，所以静态检查对它是全绿
     issues.extend(unknown_module_member(prog));
+    // M334：E0306 / call.discard / E0301（块越界、先用后定义）/ 遮蔽模块
+    issues.extend(crate::checker_m334::m334_issues(prog, sym, filename));
     issues.sort_by(|a, b| {
         (a.line, a.col, a.code.as_str()).cmp(&(b.line, b.col, b.code.as_str()))
     });
@@ -613,8 +624,14 @@ pub fn check_program(prog: &Node, sym: &Symbols) -> Vec<Issue> {
 
 /// 检查一段源码文本。**语法错也当一条问题返回**（不往外抛）。
 pub fn check_source(text: &str, filename: &str, sym: &Symbols) -> Vec<Issue> {
+    check_source_extra(text, filename, sym, &HashSet::new())
+}
+
+/// M334：带同包兄弟模块已知名字的源码检查（包感知静态检查用）。
+pub fn check_source_extra(text: &str, filename: &str, sym: &Symbols,
+                          extra_known: &HashSet<String>) -> Vec<Issue> {
     match parser::parse(text, filename) {
-        Ok(prog) => check_program(&prog, sym),
+        Ok(prog) => check_program_extra(&prog, sym, extra_known, filename),
         Err(e) => {
             let title = errcodes::title(e.code).unwrap_or("");
             let message = if e.message.is_empty() {
@@ -635,6 +652,46 @@ pub fn check_source(text: &str, filename: &str, sym: &Symbols) -> Vec<Issue> {
     }
 }
 
+/// M334：找最近的 `包.json`（本地包根；跳过 `.jishi` 安装目录）。
+fn find_package_dir(path: &Path) -> Option<PathBuf> {
+    let mut cur: PathBuf = if path.is_dir() {
+        path.to_path_buf()
+    } else {
+        path.parent()?.to_path_buf()
+    };
+    if cur.as_os_str().is_empty() {
+        cur = PathBuf::from(".");
+    }
+    loop {
+        let name = cur.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if name != ".jishi" && cur.join("包.json").is_file() {
+            return Some(cur);
+        }
+        if !cur.pop() {
+            return None;
+        }
+    }
+}
+
+/// M334：同一本地包兄弟模块的顶层定义名并集（包感知静态检查；与 Python `包上下文` 同口径）。
+pub(crate) fn package_known_names(path: &Path) -> HashSet<String> {
+    let Some(dir) = find_package_dir(path) else { return HashSet::new() };
+    let Ok(rd) = std::fs::read_dir(&dir) else { return HashSet::new() };
+    let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path())
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("jsh"))
+        .collect();
+    files.sort();
+    let mut names: HashSet<String> = HashSet::new();
+    for f in files {
+        if let Ok(text) = std::fs::read_to_string(&f) {
+            if let Ok(prog) = parser::parse(&text, &display_path(&f)) {
+                names.extend(defined_names(&prog));
+            }
+        }
+    }
+    names
+}
+
 /// 检查一个 `.jsh` 文件。读不出来时**也返回一条问题**（不抛）。
 pub fn check_file(path: &Path, sym: &Symbols) -> Vec<Issue> {
     let text = match std::fs::read_to_string(path) {
@@ -651,7 +708,8 @@ pub fn check_file(path: &Path, sym: &Symbols) -> Vec<Issue> {
             }];
         }
     };
-    check_source(&text, &display_path(path), sym)
+    let extra = package_known_names(path);
+    check_source_extra(&text, &display_path(path), sym, &extra)
 }
 
 fn is_skipped_dir(name: &str) -> bool {
