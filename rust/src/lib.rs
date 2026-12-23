@@ -3354,8 +3354,9 @@ impl VM {
             // 槽的类型只有运行时才知道（`令 s = 0.0` 写在循环外面）⇒ 先把
             // 这个循环引用到的槽**当前值的类型**扫成提示，再带着它去编译。
             // 真进 JIT 之前守卫会逐槽核对，不一致就不进（宁可走解释器）。
-            let 提示 = {
+            let (提示, 引用元素型) = {
                 let mut m = std::collections::HashMap::new();
+                let mut 元 = std::collections::HashMap::new();
                 if let Some(c) = 码 {
                     for 位 in crate::jit::扫槽(&c.instrs, 抬头, 回跳) {
                         let v: Option<&Val> = match 位 {
@@ -3382,14 +3383,41 @@ impl VM {
                             }
                             // **M294**：装列表的变量给「引用」提示 ——
                             // 循环里拿它做下标读 / 追加（见 `jit::类型::引用`）。
-                            Some(Val::List(_)) => {
+                            Some(Val::List(l)) => {
                                 m.insert(位, crate::jit::类型::引用);
+                                // **M336**：按下标读时决定调哪个帮手
+                                //（纯浮点列表 → 读浮点；其余按整数编，读到
+                                // 浮点由帮手返回 1 去优化）。
+                                元.insert(
+                                    位,
+                                    crate::jit::推断元素类型(&l.borrow(), 0),
+                                );
                             }
                             _ => {}
                         }
                     }
                 }
-                m
+                (m, 元)
+            };
+            // **M336**：`遍历` 的元素类型 —— 看栈顶活迭代器里**还没消费的**
+            // 元素（纯浮点 → 浮点；全整数 / 空 / 混合 → 整数）。
+            let 遍历元素 = {
+                let 是遍历 = 码
+                    .and_then(|c| c.instrs.get(抬头))
+                    .map(|x| x.op == crate::op::FOR_ITER)
+                    .unwrap_or(false);
+                if 是遍历 {
+                    match self.stack.last() {
+                        Some(Val::ListIter(st)) => {
+                            let st = st.borrow();
+                            let 列 = st.list.borrow();
+                            crate::jit::推断元素类型(&列, st.idx)
+                        }
+                        _ => crate::jit::类型::整数,
+                    }
+                } else {
+                    crate::jit::类型::整数
+                }
             };
             // ── M191：内联表（把「小函数」的调用点登记进来）──
             //
@@ -3461,7 +3489,7 @@ impl VM {
             let r = 码.and_then(|c| {
                 crate::jit::编译(
                     &c.instrs, &module.consts, &module.names, c.names_base,
-                    抬头, 回跳, &提示, &内联表,
+                    抬头, 回跳, &提示, &引用元素型, 遍历元素, &内联表,
                 )
             });
             if std::env::var_os("JISHI_JIT_DUMP_ARM").is_some() && r.is_some() {
@@ -3507,18 +3535,20 @@ impl VM {
             return Ok(None);
         }
 
-        let (槽们, 槽型, 出口, 中断口, 是遍历, 调用点, 内置点) = match self.jit.取(code_idx, 抬头) {
-            Some(Some(x)) => (
-                x.槽们().to_vec(),
-                x.槽型().to_vec(),
-                x.出口(),
-                x.中断口(),
-                x.是遍历(),
-                x.调用点().to_vec(),
-                x.内置点().to_vec(),
-            ),
-            _ => return Ok(None),
-        };
+        let (槽们, 槽型, 出口, 中断口, 是遍历, 调用点, 内置点, 遍历元素) =
+            match self.jit.取(code_idx, 抬头) {
+                Some(Some(x)) => (
+                    x.槽们().to_vec(),
+                    x.槽型().to_vec(),
+                    x.出口(),
+                    x.中断口(),
+                    x.是遍历(),
+                    x.调用点().to_vec(),
+                    x.内置点().to_vec(),
+                    x.遍历元素类型(),
+                ),
+                _ => return Ok(None),
+            };
 
         // —— 2a-0. 单态守卫（M191）——
         //
@@ -3693,7 +3723,21 @@ impl VM {
             let 个数 = 列.len().saturating_sub(起点);
             元素.reserve(个数 + 1);
             元素.push(个数 as i64);
+            let 元素浮点 = 遍历元素 == crate::jit::类型::浮点;
             for v in 列.iter().skip(起点) {
+                if 元素浮点 {
+                    match v {
+                        Val::Float(f) => 元素.push(f.to_bits() as i64),
+                        _ => {
+                            if self.jit.调试么() {
+                                eprintln!("[jit] 抬头 {抬头}：元素不是浮点，这个循环以后走解释器");
+                            }
+                            self.jit.封存(code_idx, 回跳);
+                            return Ok(None);
+                        }
+                    }
+                    continue;
+                }
                 match v {
                     Val::Int(x) => match i64::try_from(x.get()) {
                         Ok(y) => 元素.push(y),

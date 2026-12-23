@@ -7,7 +7,7 @@ ARM64 后端的正确性最终由 CI 的 `macos-latest`（`macos-26-arm64`）真
 开发机是 Windows x86-64，跑不了 ARM 码 —— 但 `JISHI_JIT_DUMP_ARM=1` 能在
 x86-64 上也把 ARM 机器码编出来（M184 起就有的探针）。这个工具把那份字节
 丢进 unicorn（纯 Python 的 CPU 模拟器）里**真跑一遍**：栈、寄存器、帮手
-调用（`blr x17`）全按 AAPCS64 走，六个 Rust 帮手在 Python 侧用同一套语义
+调用（`blr x17`）全按 AAPCS64 走，七个 Rust 帮手（M336 加读元素浮点）在 Python 侧用同一套语义
 装桩。这样本地也能在 push 前把编码/寄存器/栈错抓出来，不必等 13 分钟的 CI。
 
 ⚠️ 它是**本地对拍工具**，不是判据的唯一来源：CI 上是真 ARM 硬件跑。
@@ -19,7 +19,7 @@ x86-64 上也把 ARM 机器码编出来（M184 起就有的探针）。这个工
 
 - `JISHI_JIT_DUMP_ARM=1` → `[jit-arm] N 字节：…`（ARM 字节）与
   `[jit-arm-id]\\t代码号\\t抬头\\t名字`（对应哪段代码）、
-  `[jit-arm-助]\\t读元素整数=0x…\\t…`（六个帮手的地址，用来认 `blr x17` 的落点）；
+  `[jit-arm-助]\\t读元素整数=0x…\\t…`（七个帮手的地址，用来认 `blr x17` 的落点）；
 - `JISHI_JIT_EMU_TRACE=1` → 每次进 JIT 前打 `[jit-emu] RUN\\t…`（槽型 / 槽缓冲 /
   元素缓冲 / 引用表 / 列表初值），跑完打 `[jit-emu] RESULT\\t…`（返回码 / 槽缓冲 /
   列表终值）。工具拿 RUN 的状态起模拟器，跑完与 RESULT 逐项比。
@@ -138,6 +138,16 @@ def _助手语义(名: str, 句柄: int, 参: list, 列表们: dict):
         if isinstance(v, bool) or not isinstance(v, int):
             return 1, None
         return 0, _u64(v)
+    if 名 == "读元素浮点":
+        索引 = 参[0]
+        n = len(列)
+        j = n + 索引 if 索引 < 0 else 索引
+        if j < 0 or j >= n:
+            return 1, None
+        v = 列[j]
+        if isinstance(v, bool) or not isinstance(v, float):
+            return 1, None
+        return 0, _浮转位(v)
     if 名 == "追加元素":
         位, 浮 = 参[0], 参[1]
         列.append(值(位, 浮))
@@ -216,7 +226,7 @@ def _模拟一次(码: bytes, 型: str, 初值: list, 元素: list, 句柄们: l
                 raise AssertionError(f"blr 到一个不认识的地址 {落点:#x}")
             x = [uc.reg_read(_取寄存器(uc, i)) for i in range(4)]
             句柄 = x[0]
-            if 名 == "读元素整数":
+            if 名 == "读元素整数" or 名 == "读元素浮点":
                 参 = [_s64(x[1])]
                 出 = x[2]
             elif 名 == "追加元素":
@@ -336,7 +346,10 @@ def 对拍(源码: str, 超时: int = 120) -> 对拍结果:
         初值 = [int(x) for x in 待[4].split(",") if x != ""]
         元素 = [int(x) for x in 待[5].split(",") if x != ""]
         句柄们 = [int(x) for x in 待[6].split(",") if x != ""]
-        初列 = [_解析列表(t) for t in 待[7:]]
+        列们 = 待[7:]
+        while 列们 and 列们[-1] == "":
+            列们.pop()
+        初列 = [_解析列表(t) for t in 列们]
         项 = 码表.get((代码号, 抬头))
         if 项 is None:
             结果.失败.append((序号, f"找不到 ({代码号},{抬头}) 的 ARM 码"))
@@ -348,6 +361,8 @@ def 对拍(源码: str, 超时: int = 120) -> 对拍结果:
         望码 = int(段[1])
         望值 = [int(x) for x in 段[2].split(",") if x != ""]
         望列 = 段[3:]
+        while 望列 and 望列[-1] == "":
+            望列.pop()
         结果.运行次数 += 1
         try:
             得码, 得值, 得列 = _模拟一次(码, 型, 初值, 元素, 句柄们, 初列, 帮手)
