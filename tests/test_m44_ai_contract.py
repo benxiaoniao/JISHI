@@ -247,11 +247,16 @@ def _语料路径():
 
     `tests/error_cases/` **必须排除**：那批文件是**故意的错例**（未定义名、
     缺冒号、英文关键字……），在里面报出问题才是对的。
+    `tests/fixtures/m332_n15/` 也排除：那是**多模块本地包**夹具（M332），
+    跨文件引用由 localpkg 编译期展开合并到同一命名空间，单文件静态检查
+    看不见兄弟模块的定义（会报 `name.undefined` warning，属预期）。
     """
     files = []
     for root in (ROOT / "examples", ROOT / "tests", ROOT / "oracle" / "jishi" / "stdlib"):
         for p in sorted(Path(root).rglob("*.jsh")):
             if "error_cases" in p.parts or "build-env" in p.parts:
+                continue
+            if "m332_n15" in p.parts:
                 continue
             files.append(p)
     return files
