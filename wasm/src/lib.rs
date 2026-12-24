@@ -246,7 +246,8 @@ pub extern "C" fn jishi_out_copy(dst: *mut u8) {
 #[no_mangle]
 pub extern "C" fn jishi_call(src_ptr: *const u8, src_len: usize,
                              fn_ptr: *const u8, fn_len: usize,
-                             arg_ptr: *const u8, arg_len: usize) -> i32 {
+                             arg_ptr: *const u8, arg_len: usize,
+                             必传: i32) -> i32 {
     let src = read_src(src_ptr, src_len);
     let name = read_src(fn_ptr, fn_len);
     if name.is_empty()
@@ -257,6 +258,11 @@ pub extern "C" fn jishi_call(src_ptr: *const u8, src_len: usize,
     }
     // 第五、六个参数是**给回调的实参**（`请求` 的响应文本、`绑定` 的事件信息）。
     // 空 = 不带参数。它会变成一个**字符串字面量**塞进调用里，所以必须转义。
+    //
+    // M339（D18）：第七个参数 `必传 != 0` 时，**空实参也保持调用形状**（传 `""`，
+    // 不省略实参）—— 页面事件派发用它，`窗口.当(..., 函数(动作))` 写成必填
+    // 也不会在空载荷（`关闭前` / 空参数 `再次启动`）时报「缺少参数」。
+    // 老 shim 只传 6 个参数 ⇒ wasm 里缺省当 0，行为不变。
     let arg = read_src(arg_ptr, arg_len);
 
     // —— 常驻模式（M186）：**不重放**，直接在这个 VM 上处理（D110 §六）——
@@ -269,7 +275,7 @@ pub extern "C" fn jishi_call(src_ptr: *const u8, src_len: usize,
             let o = opts();
             jishi_ffi::set_output_limit(&mut vm, Some(o.max_stdout));
             jishi_ffi::重置步数(&mut vm);
-            let r = jishi_ffi::frame::调处理函数(&mut vm, &name, &arg);
+            let r = jishi_ffi::frame::调处理函数(&mut vm, &name, &arg, 必传 != 0);
             let 出 = jishi_ffi::取走输出(&mut vm);
             set_out(match r {
                 Ok(()) => sandbox::成功json(&出),
@@ -286,14 +292,22 @@ pub extern "C" fn jishi_call(src_ptr: *const u8, src_len: usize,
         c.borrow_mut().take();
     });
 
-    let 实参 = if arg.is_empty() {
+    let 实参 = if arg.is_empty() && 必传 == 0 {
         String::new()
     } else {
         format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r"))
     };
     let full = format!("{src}\n\n{name}({实参})\n");
     let o = opts();
-    set_out(sandbox::run_sandboxed_direct(&full, &o, "<playground>"));
+    let mut 出 = sandbox::run_sandboxed_direct(&full, &o, "<playground>");
+    // M339（D18）：空载荷必传 + 老零参处理函数（`函数 要关了():`）——
+    // 重放路手里没有 VM，看形参个数不现实；第一次若报「需要 0 个参数，
+    // 但传了 1 个」，退回不传参再跑一次（只在这一种兼容情形多跑一遍）。
+    if arg.is_empty() && 必传 != 0 && 出.contains("需要 0 个参数") {
+        let full2 = format!("{src}\n\n{name}()\n");
+        出 = sandbox::run_sandboxed_direct(&full2, &o, "<playground>");
+    }
+    set_out(出);
     0
 }
 

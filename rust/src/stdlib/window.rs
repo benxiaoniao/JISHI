@@ -238,6 +238,30 @@ fn 取数(d: &Val, key: &str, 默认: i128) -> Result<i128, crate::JishiError> {
     }
 }
 
+/// M339（D17）：取「可选的屏幕坐标」（`窗口.打开` 的 x / y）。
+///
+/// 不给 = `None`（由系统决定位置）；整数 / 有限小数都收（贴边 / 比例换算常见）。
+/// 返回的是「值是不是给了」—— 缺 `x` 或缺 `y` 的搭配由 `打开` 报错（要成对给）。
+fn 取坐标(d: &Val, key: &str) -> Result<Option<f64>, crate::JishiError> {
+    match 取(d, key)? {
+        None | Some(Val::None_) => Ok(None),
+        Some(Val::Int(i)) => Ok(Some(i.get() as f64)),
+        Some(Val::Float(f)) => {
+            if !f.is_finite() {
+                return Err(err("值错误", format!("「{key}」要是有限的数，给的是 {f}")));
+            }
+            Ok(Some(f))
+        }
+        Some(other) => Err(err(
+            "值错误",
+            format!(
+                "「{key}」要传数（屏幕坐标），给的是{}",
+                crate::type_label(&other)
+            ),
+        )),
+    }
+}
+
 /// 取一个真假选项。**只认真假**（不搞「非空即真」—— 那样 `"假"` 会被当成真）。
 fn 取布(d: &Val, key: &str, 默认: bool) -> Result<bool, crate::JishiError> {
     match 取(d, key)? {
@@ -493,6 +517,19 @@ fn 打开(选项: &Val) -> Result<i128, crate::JishiError> {
     let 服务 = 取文(选项, "服务", "")?;
     let 宽 = 取数(选项, "宽", 900)?;
     let 高 = 取数(选项, "高", 640)?;
+    // M339（D17）：初始位置——`x` / `y` 要**成对**给（只给一个没法猜另一个）；
+    // 磐石 P2 报过「`窗口.打开` 的 x/y 选项被忽略，只能先打开再 `设位置`」。
+    let 位置 = match (取坐标(选项, "x")?, 取坐标(选项, "y")?) {
+        (Some(x), Some(y)) => Some((x, y)),
+        (None, None) => None,
+        _ => {
+            return Err(err_with_hint(
+                "值错误",
+                "「窗口.打开」的「x」和「y」要一起给（只给一个没法确定位置）",
+                "两个都给：{\"x\": 100, \"y\": 80}；或者打开后用 窗口.设位置(x, y, 句柄)".into(),
+            ))
+        }
+    };
 
     if !页面.is_empty() && !服务.is_empty() {
         return Err(err(
@@ -569,7 +606,7 @@ fn 打开(选项: &Val) -> Result<i128, crate::JishiError> {
                 &网址,
                 !隐藏启动,
                 询问关闭,
-                crate::native_window::外观 { 无边框, 可调整, 最小宽, 最小高 },
+                crate::native_window::外观 { 无边框, 可调整, 最小宽, 最小高, 位置 },
             )
             .map_err(|e| err("运行期错误", e))?;
             let mut 表 = 表().lock().unwrap();
@@ -597,6 +634,10 @@ fn 打开(选项: &Val) -> Result<i128, crate::JishiError> {
     let 配置 = 配置目录(if 页面.is_empty() { &网址 } else { &页面 });
     命令.push(format!("--app={网址}"));
     命令.push(format!("--window-size={宽},{高}"));
+    if let Some((x, y)) = 位置 {
+        // 应用模式（Chromium --app）也认初始位置；不同平台窗口管理器可能有微调。
+        命令.push(format!("--window-position={x},{y}"));
+    }
     命令.push(format!("--user-data-dir={}", 配置.display()));
     命令.push("--no-first-run".into());
     命令.push("--no-default-browser-check".into());
@@ -717,6 +758,29 @@ fn 关闭(句柄: i128) -> bool {
 /// 为什么「全部关闭」要强制：它表达的是「我要退出」—— 再问一遍页面
 /// 「你确定吗」是死循环的开始（页面拒绝 → 用户再点退出 → 又问）。
 /// 产品里的「确定退出」按钮就走这条。
+/// M339（D17）：`窗口.强制关闭(句柄)` 的入口 —— 跳过「询问关闭 / 关闭到托盘」
+/// 真关单个窗口。浏览器应用模式（子进程）关完顺手 `收尾`（停小服务）。
+fn 强制关闭窗(句柄: i128) -> Result<bool, crate::JishiError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = 句柄;
+        Err(err_with_hint(
+            "运行期错误",
+            "页面里没有窗口句柄（你就在窗口里）",
+            "页面里 窗口.关闭() 本身就是直接关（跳过询问）；强制关闭是宿主用的".into(),
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let 原生 = 是原生(句柄);
+        let 关没 = 强制关闭(句柄);
+        if 关没 && !原生 {
+            收尾(句柄);
+        }
+        Ok(关没)
+    }
+}
+
 fn 强制关闭(句柄: i128) -> bool {
     let mut 表 = 表().lock().unwrap();
     let Some(记录) = 取记录(句柄, &mut 表) else {
@@ -928,8 +992,16 @@ fn 读标题(句柄: Option<i128>) -> Result<String, crate::JishiError> {
 fn 拖动(句柄: Option<i128>) -> Result<bool, crate::JishiError> {
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = 句柄;
-        return Err(只在脚本里("拖动", "拖动要写在页面的 mousedown 里，由脚本侧 窗口.拖动 驱动"));
+        // M339（D17）：页面里也能拖窗（桌面营造的自绘标题栏就是页面 mousedown 里调
+        // 宿主再调 —— 现在直接写 `窗口.拖动()` 就行，不再报「只在脚本里」）。
+        if 句柄.is_some() {
+            return Err(err_with_hint(
+                "运行期错误",
+                "页面里没有窗口句柄（你就在窗口里）",
+                "页面里写 `窗口.拖动()`，不要传句柄".into(),
+            ));
+        }
+        return Ok(crate::abi3::发("拖动", "") > 0);
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -1497,13 +1569,51 @@ fn 当(事件: &str, 函数: &str) -> Result<bool, crate::JishiError> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = (事件, 函数);
-        // **M229**：宿主侧唯一能接的事件是「页面消息」——
-        // 别的事件都要**页面**去接（脚本这会儿正阻塞在 `窗口.等` 上）。
+        // 页面（wasm）里才对 `函数名` 字符串；宿主侧的 `当` 在 `当宿主事件` 里
+        // 处理（要函数值，不经过这里）。
         Err(err_with_hint(
-            "运行期错误",
-            "「窗口.当」只在**页面里**有效 —— 脚本这会儿正阻塞在 窗口.等 上，接不了事件",
-            "把 窗口.当 写进页面的基石代码里".into(),
+            "类型错误",
+            "宿主里「窗口.当」的第二个参数要给**函数值**，不是函数名字符串",
+            "宿主里写 `窗口.当(\"菜单\", 函数(动作)：…)`；只有页面（wasm）里才用名字字符串"
+                .into(),
         ))
+    }
+}
+
+/// M339（D16）：**宿主侧** `窗口.当(事件名, 函数值)` —— 原生事件（菜单 / 拖放 /
+/// 托盘 / 通知点击 / 再次启动 / 关闭前 / 调用）也能直接接，不必经页面桥转发。
+///
+/// 回调在主线程事件循环里调、收**一个文本载荷**（与页面 `窗口.当` 同形；
+/// 空载荷传空串；写成零参 `函数 处理():` 也兼容）。
+fn 当宿主事件(事件: &str, f: crate::Val) -> Result<bool, crate::JishiError> {
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-window"))]
+    {
+        let 可调用 = matches!(
+            f,
+            Val::Func(_)
+                | Val::WalkFn(_)
+                | Val::Builtin(_)
+                | Val::BoundMethod(_)
+                | Val::UserMethod { .. }
+        );
+        if !可调用 {
+            return Err(err_with_hint(
+                "类型错误",
+                format!(
+                    "宿主里「窗口.当」的第二个参数要给**函数值**，给的是{}",
+                    crate::type_label(&f)
+                ),
+                "宿主里写 `窗口.当(\"菜单\", 函数(动作)：…)`；只有页面（wasm）里才用函数名字符串"
+                    .into(),
+            ));
+        }
+        crate::native_window::设宿主事件(事件, f);
+        Ok(true)
+    }
+    #[cfg(not(all(not(target_arch = "wasm32"), feature = "native-window")))]
+    {
+        let _ = (事件, f);
+        Err(没有原生窗口("当"))
     }
 }
 
@@ -1622,6 +1732,24 @@ pub(crate) fn module() -> HashMap<String, Val> {
             };
             Ok(Val::Bool(关闭(句柄)))
         },
+        // M339（D17）：`强制关闭(句柄)` —— 跳过「询问关闭」与「关闭到托盘」**真关单个窗口**。
+        // 以前只有 `全部关闭()` 能跳过询问；`关闭(句柄)` 是「请求关闭」（会先问页面）。
+        "强制关闭" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("强制关闭", args, 1, 1)?;
+            let 句柄 = match &args[0] {
+                Val::Int(i) => i.get(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「强制关闭」要窗口句柄（整数），给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            强制关闭窗(句柄).map(Val::Bool)
+        },
         // M178：`设标题(新标题)` / `设标题(新标题, 句柄)` —— **句柄在末尾且可选**。
         // 为什么不把句柄放前面（跟 关闭/等/在运行 一致）：可选参数必须在末尾，
         // 否则 `设标题("新标题")` 这一个参数既可能是标题也可能是句柄，
@@ -1656,6 +1784,62 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 })?,
             };
             调用页面(句柄, &事件, &载荷)
+        },
+        // M339（D20）：`窗口.评估JS(句柄, 脚本, 回调?)` —— 在页面里跑一段 JS。
+        // 回调（给函数值时）收一段 JSON 文本：`{"成功":真,"结果":…}` 或
+        // `{"成功":假,"错误":"…"}`（异步，晚一拍交给宿主 —— 见 native_window::评估JS）。
+        "评估JS" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("评估JS", args, 2, 3)?;
+            let 句柄 = match &args[0] {
+                Val::Int(i) => i.get(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「评估JS」要窗口句柄（整数），给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            let 脚本 = match &args[1] {
+                Val::Str(s) => s.to_string(),
+                other => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「评估JS」的脚本要文本，给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            let 回调 = match args.get(2) {
+                None | Some(Val::None_) => None,
+                Some(f) => {
+                    let 可调用 = matches!(
+                        f,
+                        Val::Func(_)
+                            | Val::WalkFn(_)
+                            | Val::Builtin(_)
+                            | Val::BoundMethod(_)
+                            | Val::UserMethod { .. }
+                    );
+                    if !可调用 {
+                        return Err(err_with_hint(
+                            "类型错误",
+                            format!(
+                                "「评估JS」的回调要给函数（或省略），给的是{}",
+                                crate::type_label(f)
+                            ),
+                            "例如 窗口.评估JS(窗, \"typeof window.__jishiWin\", 函数(结果)：打印(结果))"
+                                .into(),
+                        ));
+                    }
+                    Some(f.clone())
+                }
+            };
+            评估JS(句柄, &脚本, 回调).map(Val::Bool)
         },
         "设标题" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("设标题", args, 1, 2)?;
@@ -1718,19 +1902,19 @@ pub(crate) fn module() -> HashMap<String, Val> {
         // （那是宿主的事），所以 wasm 构建统一报「只在脚本里」。
         "显示" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("显示", args, 0, 1)?;
-            Ok(Val::Bool(显示(取句柄参数(args, "显示")?)?))
+            Ok(Val::Bool(显示(取末尾句柄(args, 0, "显示")?)?))
         },
         "隐藏" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("隐藏", args, 0, 1)?;
-            Ok(Val::Bool(隐藏(取句柄参数(args, "隐藏")?)?))
+            Ok(Val::Bool(隐藏(取末尾句柄(args, 0, "隐藏")?)?))
         },
         "可见" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("可见", args, 0, 1)?;
-            Ok(Val::Bool(可见(取句柄参数(args, "可见")?)?))
+            Ok(Val::Bool(可见(取末尾句柄(args, 0, "可见")?)?))
         },
         "读标题" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("读标题", args, 0, 1)?;
-            Ok(Val::Str(读标题(取句柄参数(args, "读标题")?)?.into()))
+            Ok(Val::Str(读标题(取末尾句柄(args, 0, "读标题")?)?.into()))
         },
         // M222：`窗口.最近文件(路径)` —— 记进系统「最近使用」（跳转列表的原料）。
         "最近文件" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
@@ -1749,7 +1933,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         // M223：`窗口.拖动(句柄?)` —— 按住自定义标题栏拖动。
         "拖动" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("拖动", args, 0, 1)?;
-            Ok(Val::Bool(拖动(取句柄参数(args, "拖动")?)?))
+            Ok(Val::Bool(拖动(取末尾句柄(args, 0, "拖动")?)?))
         },
         // M223：`窗口.设主题("浅"/"深"/"跟随", 句柄?)`。
         "设主题" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
@@ -1801,7 +1985,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         },
         "最小化到托盘" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("最小化到托盘", args, 0, 1)?;
-            Ok(Val::Bool(隐藏(取句柄参数(args, "最小化到托盘")?)?))
+            Ok(Val::Bool(隐藏(取末尾句柄(args, 0, "最小化到托盘")?)?))
         },
         // `常驻(每拍, 间隔=50)` —— 进事件循环，但**每 50ms 回调一次**用户函数。
         //
@@ -1882,8 +2066,17 @@ pub(crate) fn module() -> HashMap<String, Val> {
             if 事件 == "页面消息" {
                 return Ok(Val::Bool(当页面消息(args[1].clone())?));
             }
-            let 函数 = 当函数名(&args[1])?;
-            Ok(Val::Bool(当(&事件, &函数)?))
+            // M339（D16）：宿主侧直接接原生事件（第二个参数要给**函数值**）；
+            // 页面（wasm）里照旧收**具名函数名**字符串。
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                return Ok(Val::Bool(当宿主事件(&事件, args[1].clone())?));
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let 函数 = 当函数名(&args[1])?;
+                Ok(Val::Bool(当(&事件, &函数)?))
+            }
         },
         // **M229**：页面 → 宿主（`窗口.送宿主(文本)`）。
         // 载荷**原样**送出去 —— 不要求是 JSON，也不做任何改写。
@@ -1957,6 +2150,12 @@ pub(crate) fn module() -> HashMap<String, Val> {
             need_range("最大化", args, 0, 1)?;
             let 号 = 取末尾句柄(args, 0, "最大化")?;
             要原生("最大化", 号, 几何操作::最大化)
+        },
+        // M339（D17）：`还原(句柄?)` —— 从最大化 / 最小化退回普通窗口。
+        "还原" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("还原", args, 0, 1)?;
+            let 号 = 取末尾句柄(args, 0, "还原")?;
+            要原生("还原", 号, 几何操作::还原)
         },
         "最小化" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("最小化", args, 0, 1)?;
@@ -2038,6 +2237,7 @@ enum 几何操作 {
     居中,
     最大化,
     最小化,
+    还原,
     设全屏(bool),
     设置顶(bool),
     读几何,
@@ -2110,6 +2310,7 @@ fn 执行几何(窗: u64, 操作: 几何操作) -> Result<Val, crate::JishiError
         几何操作::居中 => Ok(Val::Bool(原::居中(窗))),
         几何操作::最大化 => Ok(Val::Bool(原::最大化(窗, true))),
         几何操作::最小化 => Ok(Val::Bool(原::最小化(窗, true))),
+        几何操作::还原 => Ok(Val::Bool(原::还原(窗))),
         几何操作::设全屏(开) => Ok(Val::Bool(原::设全屏(窗, 开))),
         几何操作::设置顶(开) => Ok(Val::Bool(原::设置顶(窗, 开))),
         几何操作::设图标(路径) => 原::设图标(窗, &路径)
@@ -2154,11 +2355,14 @@ fn 进度(窗号: u64, 比例: f64) -> Result<Val, crate::JishiError> {
         if crate::native_window::进度(窗号, 比例) {
             return Ok(Val::Bool(true));
         }
-        Err(err_with_hint(
-            "运行期错误",
-            "任务栏进度设不上（COM 的 ITaskbarList3 没起来）",
-            "确认窗口已经开出来了；这个功能只在 Windows 的任务栏上有效".into(),
-        ))
+        // M339：COM 没起来 / 接口调用失败 ⇒ **返回假**（不抛错）—— 与 `最近文件` /
+        // `徽标` 同一个口径：「做不到」的锦上添花别把业务带走（桌面营造的设计约定）。
+        // 原因打到 stderr，不静默（用户能知道为什么没进度条）。
+        eprintln!(
+            "窗口.进度没设上：任务栏 COM 的 ITaskbarList3 没起来（或窗口不在任务栏上）\
+             —— 返回假，不影响程序继续跑"
+        );
+        Ok(Val::Bool(false))
     }
     #[cfg(not(windows))]
     {
@@ -2316,6 +2520,49 @@ fn 调用页面(句柄: i128, 事件名: &str, 载荷: &str) -> Result<Val, crat
             Err(err_with_hint(
                 "运行期错误",
                 "这个构建没有原生窗口（`原生窗口` 特性没开），叫不了页面",
+                "发行版自带这个特性；自己编的话加 `--features native-window`".into(),
+            ))
+        }
+    }
+}
+
+/// M339（D20）：`窗口.评估JS(句柄, 脚本, 回调?)` 的宿主转发。
+///
+/// 结果**异步**交回调（WebView 的 evaluate_script 在三平台都异步；真同步返回要
+/// 给事件循环开嵌套消息泵，会重入 —— 取舍见 `native_window::评估JS` 的注释）。
+fn 评估JS(
+    句柄: i128,
+    脚本: &str,
+    回调: Option<Val>,
+) -> Result<bool, crate::JishiError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (句柄, 脚本, 回调);
+        Err(err_with_hint(
+            "运行期错误",
+            "页面里叫不了自己（你就跑在这个页面里）",
+            "要「页面叫页面」直接调函数 / 用 `浏览器.运行`；`窗口.评估JS` 是给宿主用的".into(),
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        #[cfg(feature = "native-window")]
+        {
+            let 窗号 = 原生窗号(Some(句柄), "评估JS")?;
+            crate::native_window::评估JS(窗号, 脚本, 回调).map_err(|e| {
+                err_with_hint(
+                    "运行期错误",
+                    e,
+                    "先确认窗口还开着（窗口.在运行(句柄)）；脚本会以页面的全局环境执行".into(),
+                )
+            })
+        }
+        #[cfg(not(feature = "native-window"))]
+        {
+            let _ = (句柄, 脚本, 回调);
+            Err(err_with_hint(
+                "运行期错误",
+                "这个构建没有原生窗口（`原生窗口` 特性没开），评估不了页面 JS",
                 "发行版自带这个特性；自己编的话加 `--features native-window`".into(),
             ))
         }

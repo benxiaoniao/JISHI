@@ -319,7 +319,12 @@ pub fn 跑一帧(vm: &mut crate::VM, 帧号: i64, 间隔毫秒: f64) -> Result<(
 /// 📌 实参口径与重放那条路**必须一致**：空文本 ⇒ 不传参（零参函数）；
 /// 非空 ⇒ 传一个文本参数。两条路不一致的话，同一个处理函数在两种模式下
 /// 行为不同 —— 那比「不支持」还糟。
-pub fn 调处理函数(vm: &mut crate::VM, 名字: &str, 实参: &str) -> Result<(), JishiError> {
+pub fn 调处理函数(
+    vm: &mut crate::VM,
+    名字: &str,
+    实参: &str,
+    必传: bool,
+) -> Result<(), JishiError> {
     let f = crate::按名字取全局(vm, 名字).ok_or_else(|| {
         crate::err_with_hint(
             "名称错误",
@@ -327,7 +332,12 @@ pub fn 调处理函数(vm: &mut crate::VM, 名字: &str, 实参: &str) -> Result
             "常驻模式（图形.运行）下事件只能调**顶层命名函数**".into(),
         )
     })?;
-    let args = if 实参.is_empty() {
+    // M339（D18）：`必传 = 真`（宿主事件派发）时，**空载荷也保持调用形状** ——
+    // 传一个空串实参，不省略实参（以前空载荷不带参数，处理函数写成必填就报缺参）。
+    // 兼容零参老处理函数：先看形参个数（`0` 个就真的不带参），
+    // 所以 `函数 要关了():` 与 `函数 要关了(动作):` 都能接。
+    let 形参 = crate::BuiltinHost::函数形参数(vm, &f);
+    let args = if 实参.is_empty() && (!必传 || 形参 == Some(0)) {
         Vec::new()
     } else {
         vec![crate::Val::Str(实参.into())]

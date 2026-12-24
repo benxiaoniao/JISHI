@@ -423,7 +423,7 @@
    * @param {string} fnName 函数名（具名函数；匿名的不行）
    * @param {string} [arg]  传给它的实参（`请求` 的响应文本等）
    */
-  Jishi.prototype.call = function (fnName, arg) {
+  Jishi.prototype.call = function (fnName, arg, 必传) {
     if (!this._src) {
       return { ok: false, stdout: "", value: null,
                error: { code: null, title: "还没跑过程序",
@@ -435,7 +435,9 @@
     var m3 = this._put(arg == null ? "" : String(arg));
     var text;
     try {
-      this._ex.jishi_call(m1.ptr, m1.len, m2.ptr, m2.len, m3.ptr, m3.len);
+      // M339（D18）：第 7 个参数 `必传` = 1 时空载荷也传一个空串实参
+      //（`窗口.当` 的事件派发用它）；老调用方不传 = 0（空 = 不带参数）。
+      this._ex.jishi_call(m1.ptr, m1.len, m2.ptr, m2.len, m3.ptr, m3.len, 必传 ? 1 : 0);
       text = this._take(m1, [m2, m3]);
     } catch (e) {
       try {
@@ -569,6 +571,12 @@
         if (有ipc) { ipc.postMessage(JSON.stringify({ op: "关闭" })); return 1; }
         if (typeof root.close === "function") { root.close(); return 1; }
         return 0;
+      // M339（D17）：页面侧也能触发「按住拖动窗口」（自绘标题栏在 mousedown 里调
+      // `窗口.拖动()`）。原生窗口走 IPC 让宿主 `drag_window`；浏览器应用模式拉不动
+      // 浏览器窗口，如实返回 0（Rust 侧给 假）。
+      case "拖动":
+        if (有ipc) { ipc.postMessage(JSON.stringify({ op: "拖动" })); return 1; }
+        return 0;
       // M229：页面 → 宿主（`窗口.送宿主(文本)`）。**原样往上传**：
       // 不猜是不是 JSON，也不改写 —— 页面想传什么就传什么（宿主那边收到的
       // 就是这段文本）。
@@ -587,6 +595,9 @@
         try { 单 = JSON.parse(参数); } catch (_) { return 0; }
         if (!单 || !单.事件 || !单.函数) return 0;
         this._当[单.事件] = 单.函数;
+        // M339（D16/D20）：告诉宿主「登记了哪个事件」。宿主据此判断
+        // `窗口.调用页面` 有没有「调用」处理函数（没登记就返回假，不再静默成功）。
+        if (有ipc) ipc.postMessage(JSON.stringify({ op: "登记事件", arg: 单.事件 }));
         // 第一次登记时告诉宿主「我可以接事件了」—— 宿主会把之前排队的事件
         // 补发过来（比如「第二个实例带着参数来了」，那可能发生在页面加载之前）。
         if (!this._当已报) {
@@ -599,8 +610,12 @@
         // 的唯一入口（重跑源码 → 再调函数），与 DOM 事件同一条路。
         root.__jishiWin = function (事件名, 值) {
           var 名 = 自._当[事件名];
-          if (!名) return;
-          var 结果 = 自.call(名, 值 == null ? "" : String(值));
+          // M339：**返回值有意义** —— 没登记（没处理函数）返回 false；处理了返回 true。
+          // 宿主派发脚本靠它向宿主报「未接住」，`窗口.评估JS` 也能直接查。
+          if (!名) return false;
+          // 第 3 个参数 = 必传：空载荷也传一个空串实参（D18；处理函数写成必填不再
+          // 报「缺少参数」，零参老处理函数由 wasm 侧自动退回无参）。
+          var 结果 = 自.call(名, 值 == null ? "" : String(值), true);
           // 🔴 事件通道最容易**吞错**（M167 的教训）：处理函数报错时人只会看到
           //    「点了没反应」。所以这里必须把错误显式吐出来 —— 控制台一份、
           //    宿主一份（宿主会打到调试通道上）。
@@ -612,7 +627,9 @@
             if (root.ipc && root.ipc.postMessage) {
               root.ipc.postMessage(JSON.stringify({ op: "引擎失败", arg: 文 }));
             }
+            return false;
           }
+          return true;
         };
         return 1;
       }

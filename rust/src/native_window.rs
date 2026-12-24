@@ -120,6 +120,14 @@ pub enum 事件 {
     /// **M229**：页面发上来的消息（`窗口.送宿主(文本)`）—— 载荷是**原样的文本**，
     /// 宿主侧不再猜它是不是 JSON（页面想传什么都行）。
     页面消息(u64, String),
+    /// M339（D17）：**页面里的 `窗口.关闭()`** —— 「同意关闭」：跳过「询问关闭」，
+    /// 「关闭到托盘」仍然生效（与点 × 的闸门同一口径，只是不再回头问页面）。
+    页面关窗(u64),
+    /// M339（D17）：页面里的 `窗口.拖动()`（自绘标题栏在 mousedown 里调）
+    /// → 回主线程 `drag_window()`。
+    拖动(u64),
+    /// M339（D20）：`窗口.评估JS` 的结果回执：`(窗口号, 请求号, 结果 JSON 文本)`。
+    评估结果(u64, u64, String),
 }
 
 /// 窗口里装什么：一个网址，还是一段**直接喂进去的 HTML**。
@@ -213,6 +221,31 @@ thread_local! {
     /// tao 的 `Window::drop` 只 **PostMessage** 一条销毁消息，HWND 要等消息循环再转
     /// 才真销毁；菜单如果当场 drop，muda 会 `SetMenu/DrawMenuBar` 一个正在关的窗口。
     static 退休菜单: RefCell<Vec<Box<muda::Menu>>> = RefCell::new(Vec::new());
+    /// M339（D16）：**宿主侧** `窗口.当(事件名, 函数)` 登记的回调。
+    ///
+    /// 与 `页面消息回调` 分开存：那个是「页面 → 宿主」的自有口，这里是**原生事件**
+    /// （菜单/拖放/托盘/通知点击/再次启动/关闭前/调用）也在宿主侧直接能接。
+    /// 回调在主线程事件循环里调，收**一个文本载荷**（与页面 `窗口.当` 同形）。
+    static 宿主事件: RefCell<HashMap<String, crate::Val>> = RefCell::new(HashMap::new());
+    /// M339（D20）：**wasm shim 报上来的已登记事件名**（每窗口一份）。
+    ///
+    /// `窗口.调用页面` 靠它判「页面到底有没有登记『调用』处理函数」：
+    /// 页面报过登记但没「调用」⇒ 直接返回 `假`（不再静默成功）；纯 JS 页面
+    /// 不发登记（它没有 `窗口.当`）⇒ 没有这一项 ⇒ 照旧认为「可能能接」。
+    static 已登记事件: RefCell<HashMap<u64, std::collections::HashSet<String>>> =
+        RefCell::new(HashMap::new());
+    /// M339（D20）：`窗口.评估JS` 的回调按请求号存（结果回执在主线程事件循环里取）。
+    static 评估回调: RefCell<HashMap<u64, crate::Val>> = RefCell::new(HashMap::new());
+}
+
+/// M339（D17）：**已请求关闭、但事件循环还没处理到的窗口号**。
+///
+/// 为什么放跨线程的 static：`请求关闭` 可能从后台线程调（安装器「装完关窗」），
+/// 而 `在运行` 在主线程读 —— 用 thread_local 会「后台看不到、主线程读不到」。
+/// `在运行` 见到它立刻给 `假`（磐石 P3：`窗口.关闭` 后 0.3s 内仍为真）。
+fn 关窗中集() -> &'static Mutex<std::collections::HashSet<u64>> {
+    static 集: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
+    集.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
 }
 
 /// 菜单项 id → `(窗口号, 动作名)`。
@@ -293,7 +326,15 @@ pub fn 有窗口() -> bool {
 }
 
 /// 这个号的原生窗口还开着吗。
+///
+/// M339（D17）：**已经请求关闭**（事件循环还没处理到那条关窗事件）的窗口立刻
+/// 回答 `假` —— 磐石报过「`窗口.关闭(句柄)` 之后 0.3 秒 `在运行` 还是真」。
+/// 如果关窗事件最后被「关闭到托盘」拦下（只是藏起来），处理完会把标记清掉，
+/// `在运行` 又回到 `真`（窗口确实还在）。
 pub fn 在运行(窗号: u64) -> bool {
+    if 关窗中集().lock().map(|g| g.contains(&窗号)).unwrap_or(false) {
+        return false;
+    }
     窗们.with(|c| c.borrow().contains_key(&窗号))
 }
 
@@ -394,11 +435,14 @@ pub struct 外观 {
     /// 最小尺寸（逻辑像素）。0 = 不限。
     pub 最小宽: f64,
     pub 最小高: f64,
+    /// M339（D17）：`窗口.打开({"x":…, "y":…})` 的初始位置（逻辑像素）。
+    /// `None` = 不指定（由系统决定，与老行为一致）。
+    pub 位置: Option<(f64, f64)>,
 }
 
 impl Default for 外观 {
     fn default() -> Self {
-        外观 { 无边框: false, 可调整: true, 最小宽: 0.0, 最小高: 0.0 }
+        外观 { 无边框: false, 可调整: true, 最小宽: 0.0, 最小高: 0.0, 位置: None }
     }
 }
 
@@ -570,6 +614,10 @@ fn 建窗口(
         // M223：产品化外观
         .with_decorations(!看.无边框)
         .with_resizable(看.可调整);
+    // M339（D17）：初始位置（`窗口.打开` 的 x/y 选项）—— 磐石 P2 报过「x/y 被忽略」。
+    if let Some((x, y)) = 看.位置 {
+        建 = 建.with_position(tao::dpi::LogicalPosition::new(x, y));
+    }
     if 看.最小宽 > 0.0 || 看.最小高 > 0.0 {
         建 = 建.with_min_inner_size(LogicalSize::new(
             看.最小宽.max(1.0),
@@ -743,6 +791,61 @@ pub fn 设页面消息回调(f: crate::Val) {
     页面消息回调.with(|c| *c.borrow_mut() = Some(f));
 }
 
+/// M339（D16）：**宿主侧** `窗口.当(事件名, 函数)` 登记（回调收一个文本载荷）。
+///
+/// 与页面侧 `窗口.当` 互补：以前宿主脚本只能接「页面消息」，菜单/拖放/托盘/
+/// 通知点击/再次启动/关闭前/调用都要页面桥转一手（桌面营造 D16）。
+/// 现在宿主也能直接接 —— 原生事件来了**两边都通知**（页面登记过就送页面，
+/// 宿主登记过就调宿主）。
+pub fn 设宿主事件(事件: &str, f: crate::Val) {
+    宿主事件.with(|c| {
+        c.borrow_mut().insert(事件.to_string(), f);
+    });
+    调试(&format!("宿主侧登记了事件「{事件}」"));
+}
+
+/// M339（D16）：把一个宿主事件交给宿主侧登记的回调（在主线程事件循环里调）。
+///
+/// 返回是否调到了回调。`参` 是事件载荷文本（空载荷传空串 —— 不省略实参，
+/// 与页面侧 D18 同一口径）；回调写成零参（`函数 处理():`）也能接。
+fn 触发宿主事件<H: crate::BuiltinHost + ?Sized>(
+    名: &str,
+    参: &str,
+    vm: Option<&mut H>,
+) -> bool {
+    let 回调 = 宿主事件.with(|c| c.borrow().get(名).cloned());
+    match (回调, vm) {
+        (Some(f), Some(执行器)) => {
+            调一参(执行器, f, 参, &format!("宿主事件「{名}」处理函数"));
+            true
+        }
+        (Some(_), None) => {
+            调试(&format!("宿主事件「{名}」来了，但这次没有执行器"));
+            false
+        }
+        (None, _) => false,
+    }
+}
+
+/// 调一个「收一个文本」的回调（宿主事件 / `评估JS` 回调）—— 形参为 0 个时
+/// 不带参数（兼容零参老处理函数）；报错只记日志，不带走事件循环。
+fn 调一参<H: crate::BuiltinHost + ?Sized>(
+    执行器: &mut H,
+    f: crate::Val,
+    参: &str,
+    说明: &str,
+) {
+    let 零参 = matches!(执行器.函数形参数(&f), Some(0));
+    let args = if 零参 {
+        Vec::new()
+    } else {
+        vec![crate::Val::Str(参.into())]
+    };
+    if let Err(e) = 执行器.call_value(f, args) {
+        调试(&format!("{说明}报错：{}", e.message));
+    }
+}
+
 /// ⚠️ `vm` 是 `Option`：安装向导（`packstub`）也要跑这个循环，但它没有 VM。
 /// 有回调就必须有 vm（上层保证同进同出）。
 pub fn 等(
@@ -831,19 +934,72 @@ pub fn 等(
                 let 号 = 解析号(窗号);
                 // M221：关窗请求也要过「关到托盘 / 询问关闭」这道闸 ——
                 // 页面的 `窗口.关闭()` 和点 × 是同一个意思。
-                if 尝试关(号, 强制) {
-                    if !有窗口() {
-                        // M275：不是立刻 Exit —— 留 150ms 给 WebView2 收尾
-                        // （见 `收尾期限` 那段注释）。
-                        收尾期限 = Some(
-                            std::time::Instant::now() + std::time::Duration::from_millis(150),
-                        );
+                // M339（D17）：`强制` = 跳过「询问关闭」**并且**跳过「关闭到托盘」真关。
+                let 法 = if 强制 { 关法::强制 } else { 关法::正常 };
+                let 关没 = 尝试关(号, 法, vm.as_deref_mut());
+                if 号 != 0 {
+                    if let Ok(mut g) = 关窗中集().lock() {
+                        g.remove(&号);
+                    }
+                }
+                if 关没 && !有窗口() {
+                    // M275：不是立刻 Exit —— 留 150ms 给 WebView2 收尾
+                    // （见 `收尾期限` 那段注释）。
+                    收尾期限 = Some(
+                        std::time::Instant::now() + std::time::Duration::from_millis(150),
+                    );
+                }
+            }
+            // M339（D17）：页面里的 `窗口.关闭()` = **同意关闭** —— 不问页面
+            // （否则「关闭前」处理函数里调它会原地打转），「关闭到托盘」仍生效。
+            Event::UserEvent(事件::页面关窗(窗号)) => {
+                let 号 = 解析号(窗号);
+                let 关没 = 尝试关(号, 关法::同意, vm.as_deref_mut());
+                if 号 != 0 {
+                    if let Ok(mut g) = 关窗中集().lock() {
+                        g.remove(&号);
+                    }
+                }
+                if 关没 && !有窗口() {
+                    收尾期限 = Some(
+                        std::time::Instant::now() + std::time::Duration::from_millis(150),
+                    );
+                }
+            }
+            // M339（D17）：页面里 `窗口.拖动()`（自绘标题栏 mousedown）→ 主线程拖窗。
+            Event::UserEvent(事件::拖动(窗号)) => {
+                let 号 = 解析号(窗号);
+                if !拖动(号) {
+                    调试(&format!("窗口 {号} 的页面请求拖动，但窗口不在了"));
+                }
+            }
+            // M339（D20）：`窗口.评估JS` 的结果回执 → 调宿主登记的回调（收一个文本）。
+            Event::UserEvent(事件::评估结果(窗号, 请求号, 结果)) => {
+                let 回调 = 评估回调.with(|c| c.borrow_mut().remove(&请求号));
+                match (回调, vm.as_deref_mut()) {
+                    (Some(f), Some(执行器)) => 调一参(
+                        执行器,
+                        f,
+                        &结果,
+                        &format!("评估JS 回调（窗口 {窗号}，请求 {请求号}）"),
+                    ),
+                    (Some(_), None) => {
+                        调试(&format!("评估JS 结果到了，但这次没有执行器（窗口 {窗号}）"));
+                    }
+                    (None, _) => {
+                        调试(&format!("评估JS 结果到了，但找不到回调（请求 {请求号}）"));
                     }
                 }
             }
-            // 宿主事件（菜单/托盘/拖放/再次启动）→ 交给**对应窗口**的页面。
+            // 宿主事件（菜单/托盘/拖放/再次启动）→ 交给**对应窗口**的页面，
+            // 同时（M339/D16）交给宿主侧 `窗口.当(事件名, 函数)` 登记的回调。
             // 走到这里说明**已经在主线程**了，thread_local 摸得到。
-            Event::UserEvent(事件::页面(窗号, 名, 参)) => 派发(窗号, &名, &参),
+            Event::UserEvent(事件::页面(窗号, 名, 参)) => {
+                派发(窗号, &名, &参);
+                if 名 != "页面消息" {
+                    let _ = 触发宿主事件(&名, &参, vm.as_deref_mut());
+                }
+            }
             Event::UserEvent(事件::脚本(窗号, js)) => {
                 let 号 = 解析号(窗号);
                 if !执行脚本(号, &js) {
@@ -888,7 +1044,7 @@ pub fn 等(
             } => {
                 if let Some(窗号) = 号由tao(window_id) {
                     // 点 × 永远走完整闸门（关到托盘 / 询问关闭）。
-                    if 尝试关(窗号, false) && !有窗口() {
+                    if 尝试关(窗号, 关法::正常, vm.as_deref_mut()) && !有窗口() {
                         // M275：同上，留 150ms 给 WebView2 收尾。
                         收尾期限 = Some(
                             std::time::Instant::now() + std::time::Duration::from_millis(150),
@@ -918,6 +1074,11 @@ pub fn 等(
     调试("收尾：扔队列");
     就绪们.with(|c| c.borrow_mut().clear());
     待发们.with(|c| c.borrow_mut().clear());
+    已登记事件.with(|c| c.borrow_mut().clear());
+    评估回调.with(|c| c.borrow_mut().clear());
+    if let Ok(mut g) = 关窗中集().lock() {
+        g.clear();
+    }
     调试("收尾：扔菜单与托盘");
     桌面.with(|d| {
         let mut b = d.borrow_mut();
@@ -969,6 +1130,9 @@ fn 关掉(窗号: u64) -> bool {
         c.borrow_mut().remove(&窗号);
     });
     待发们.with(|c| {
+        c.borrow_mut().remove(&窗号);
+    });
+    已登记事件.with(|c| {
         c.borrow_mut().remove(&窗号);
     });
     // 🔴 **先扔页面、再摘菜单/子类、最后才扔窗口**：
@@ -1051,20 +1215,35 @@ fn 号由tao(要找: tao::window::WindowId) -> Option<u64> {
 /// 3. 其余 ⇒ 真关。
 ///
 /// 返回「真关了没」：调用方据此决定要不要退出事件循环。
-fn 尝试关(窗号: u64, 强制: bool) -> bool {
+/// 关窗的三种来意（M339/D17）：
+///
+/// | 来意 | 谁用 | 关到托盘 | 询问关闭 |
+/// |---|---|---|---|
+/// | `正常` | 点 × / `CloseRequested` / `窗口.关闭(句柄)` | 生效 | 生效（派发「关闭前」） |
+/// | `同意` | 页面里 `窗口.关闭()`（已经在关窗流程里点了同意） | 生效 | 跳过 |
+/// | `强制` | `窗口.强制关闭(句柄)` / `窗口.全部关闭()` | **跳过** | 跳过 |
+#[derive(Clone, Copy, PartialEq)]
+enum 关法 {
+    正常,
+    同意,
+    强制,
+}
+
+fn 尝试关<H: crate::BuiltinHost + ?Sized>(
+    窗号: u64,
+    法: 关法,
+    vm: Option<&mut H>,
+) -> bool {
     if 窗号 == 0 {
         return false;
     }
-    if 关到托盘.with(|c| c.get()) && 隐藏(窗号) {
+    // M339（D17）：`强制`（强制关闭 / 全部关闭）跳过「关闭到托盘」真关 ——
+    // 「我要退出」不能被「关掉 = 收到托盘」拦成藏起来（循环就永远不结束了）。
+    if 法 != 关法::强制 && 关到托盘.with(|c| c.get()) && 隐藏(窗号) {
         调试(&format!("关到托盘：窗口 {窗号} 收起来了（进程还活着）"));
         return false;
     }
-    let 要问 = !强制
-        // 🔴 页面**没登记处理函数**时不能问：`派发` 只会把事件排队，而
-        // 「询问关闭」等的是页面回话 —— 没人回话就永远不关（M221 自检时
-        // 第 5 拍点关闭，页面 wasm 还没加载完，于是卡死到超时）。
-        // 页面就绪前按「直接关」处理，这也是用户的直觉。
-        && 就绪们.with(|c| c.borrow().contains(&窗号))
+    let 要询问 = 法 == 关法::正常
         && 窗们.with(|c| {
             c.borrow()
                 .get(&窗号)
@@ -1072,18 +1251,36 @@ fn 尝试关(窗号: u64, 强制: bool) -> bool {
                 .unwrap_or(false)
         })
         && !询问中.with(|c| c.borrow().contains(&窗号));
-    if 要问 {
-        询问中.with(|c| {
-            c.borrow_mut().insert(窗号);
-        });
-        调试(&format!("窗口 {窗号} 要关了 —— 先问页面"));
-        派发(窗号, "关闭前", "");
-        // ⚠️ 派发是**同步**的（页面 `__jishiWin` 里直接跑 wasm 函数），所以
-        //    处理函数里调 `窗口.关闭()` 时上面这个标记还在 ⇒ 直接关，不打转。
-        询问中.with(|c| {
-            c.borrow_mut().remove(&窗号);
-        });
-        return false;
+    if 要询问 {
+        // 🔴 页面**没登记处理函数**时不能靠页面回话：`派发` 只会把事件排队，
+        // 没人回话就永远不关（M221 自检时页面 wasm 还没加载完就卡死到超时）。
+        // 页面就绪前（且宿主也没登记「关闭前」）按「直接关」处理。
+        // M339（D16）：宿主侧 `窗口.当("关闭前", 函数)` 也能接 —— 只要有一边
+        // 能接，就问；两边都能接就都通知。
+        let 页可接 = 就绪们.with(|c| c.borrow().contains(&窗号));
+        let 宿主可接 = 宿主事件.with(|c| c.borrow().contains_key("关闭前"));
+        if 页可接 || 宿主可接 {
+            询问中.with(|c| {
+                c.borrow_mut().insert(窗号);
+            });
+            调试(&format!(
+                "窗口 {窗号} 要关了 —— 先问{}",
+                if 页可接 && 宿主可接 { "页面与宿主" } else if 页可接 { "页面" } else { "宿主" }
+            ));
+            if 页可接 {
+                派发(窗号, "关闭前", "");
+            }
+            if 宿主可接 {
+                let _ = 触发宿主事件("关闭前", "", vm);
+            }
+            // ⚠️ 派发是**同步**的（页面 `__jishiWin` 里直接跑 wasm 函数），所以
+            //    处理函数里调 `窗口.关闭()` 时上面这个标记还在 ⇒ 请求关闭会把它
+            //    当成「同意关闭」（见 `请求关闭`），不打转。
+            询问中.with(|c| {
+                c.borrow_mut().remove(&窗号);
+            });
+            return false;
+        }
     }
     关掉(窗号)
 }
@@ -1145,10 +1342,39 @@ pub fn 请求关闭(窗号: u64, 强制: bool) -> bool {
     //    ⇒ 恒为 false ⇒ 「装完自动关窗」永远不生效，窗口一直挂着，
     //    而安装早就成功了（日志里「完成」到「窗口关」差了近两分钟）。
     //    `关窗` 事件对「窗口已经不在了」是幂等的，多发一次无害。
-    match 取代理() {
+    //
+    // M339（D17）：
+    //   ① **立刻标记「关窗中」**（`在运行` 当场变假；哪怕从后台线程调，事件处理
+    //      完把标记清掉 —— 若最后被「关闭到托盘」拦下，`在运行` 又回到真）；
+    //   ② 在「关闭前」处理函数里调 `窗口.关闭(句柄)` = **同意关闭**（跳过询问
+    //      再问一遍，否则「问 → 关 → 又问」打转）—— `询问中` 记着正在问的窗口。
+    let 实号 = if 窗号 == 0 {
+        主窗号()
+    } else {
+        解析号(窗号)
+    };
+    if 实号 != 0 {
+        if !强制 && 询问中.with(|c| c.borrow().contains(&实号)) {
+            调试(&format!("窗口 {实号} 在「关闭前」里同意关闭"));
+            return match 取代理() {
+                Ok(代理) => 代理.send_event(事件::页面关窗(实号)).is_ok(),
+                Err(_) => false,
+            };
+        }
+        if let Ok(mut g) = 关窗中集().lock() {
+            g.insert(实号);
+        }
+    }
+    let 结果 = match 取代理() {
         Ok(代理) => 代理.send_event(事件::关窗(窗号, 强制)).is_ok(),
         Err(_) => false,
+    };
+    if !结果 && 实号 != 0 {
+        if let Ok(mut g) = 关窗中集().lock() {
+            g.remove(&实号);
+        }
     }
+    结果
 }
 
 /// 在那个窗口的页面里执行一段 JS。
@@ -1220,6 +1446,19 @@ pub fn 调用页面(窗号: u64, 函数名: &str, 载荷: &str) -> bool {
     let 有窗 = 号 == 0 || 窗们.with(|c| c.borrow().contains_key(&号));
     if !有窗 {
         调试(&format!("窗口 {窗号} 已经不在了，`调用页面` 返回假"));
+        return false;
+    }
+    // M339（D20）：wasm 页面报过登记事件（`已登记事件` 有条目），但没登记「调用」
+    // ⇒ 页面压根没写 `窗口.当("调用", 函数)` —— 直接返回假（不再「真」却没人接）。
+    // 纯 JS 页面不发登记（它没有 窗口.当）⇒ 没有条目 ⇒ 照旧投递（它可能有 __jishiWin）。
+    let 没登记调用 = 已登记事件.with(|c| match c.borrow().get(&号) {
+        Some(集) => !集.contains("调用"),
+        None => false,
+    });
+    if 没登记调用 {
+        调试(&format!(
+            "窗口 {号} 的页面登记过别的宿主事件、但没登记「调用」—— `调用页面` 返回假"
+        ));
         return false;
     }
     match 取代理() {
@@ -1306,6 +1545,22 @@ pub fn 最大化(窗号: u64, 开: bool) -> bool {
 
 pub fn 最小化(窗号: u64, 开: bool) -> bool {
     对窗口(窗号, |窗| 窗.set_minimized(开)).is_some()
+}
+
+/// M339（D17）：**还原窗口**（从最大化 / 最小化回到普通状态）。
+///
+/// 桌面营造 D17：「只有 最大化(句柄)，没有 还原」—— 以前要自己记几何再
+/// `设位置 + 设大小` 顶回去。这里两个状态都退掉（最大化与最小化不会同时成立）。
+pub fn 还原(窗号: u64) -> bool {
+    对窗口(窗号, |窗| {
+        if 窗.is_minimized() {
+            窗.set_minimized(false);
+        }
+        if 窗.is_maximized() {
+            窗.set_maximized(false);
+        }
+    })
+    .is_some()
 }
 
 pub fn 设全屏(窗号: u64, 开: bool) -> bool {
@@ -1432,7 +1687,38 @@ fn 处理命令(窗号: u64, 正文: &str) -> Option<事件> {
         //    靠的就是这里的 `窗号`（来自哪个 WebView 的 IPC）。
         // M221：页面主动关 = **同意关闭**（跳过「询问关闭」），否则页面在
         // 「关闭前」处理函数里调 `窗口.关闭()` 会「派发→请求→再派发」打转。
-        "关闭" => Some(事件::关窗(窗号, true)),
+        // M339（D17）：改用 `页面关窗`（同意关闭）——「关闭到托盘」照旧生效，
+        // 但不再走「强制」那条（强制会连托盘也跳过，那是 `强制关闭` 的语义）。
+        "关闭" => {
+            // M339（D17）：页面请求关窗也立刻算「关窗中」（`在运行` 马上给假）。
+            if let Ok(mut g) = 关窗中集().lock() {
+                g.insert(窗号);
+            }
+            Some(事件::页面关窗(窗号))
+        }
+        // M339（D17）：页面里 `窗口.拖动()`（自绘标题栏）→ 主线程拖窗。
+        "拖动" => Some(事件::拖动(窗号)),
+        // M339（D20）：wasm shim 登记事件（`窗口.当("拖放", …)` 时上报）——
+        // `窗口.调用页面` 用它判「调用」处理函数有没有登记。
+        "登记事件" => {
+            已登记事件.with(|c| {
+                c.borrow_mut()
+                    .entry(窗号)
+                    .or_default()
+                    .insert(参数.to_string());
+            });
+            调试(&format!("窗口 {窗号} 登记了宿主事件「{参数}」"));
+            None
+        }
+        // M339（D20）：页面没接住宿主事件（没有 `window.__jishiWin` / 它返回假 /
+        // 处理函数抛错）—— **不静默**：打到 stderr（不需要调试开关，这是故障）。
+        "未接住" => {
+            eprintln!(
+                "[窗口] 警告：窗口 {窗号} 没接住宿主事件「{参数}」\
+                 （页面没有定义 window.__jishiWin，或它返回了假 / 抛了错）"
+            );
+            None
+        }
         // M175：页面右击（页面里装了监听，见 `设右键菜单`）→ 弹原生菜单。
         // 坐标是页面里的 client 坐标，对 Windows 来说就是窗口内的坐标。
         "右键菜单" => {
@@ -1464,8 +1750,16 @@ fn 处理命令(窗号: u64, 正文: &str) -> Option<事件> {
             if !积压.is_empty() {
                 调试(&format!("窗口 {窗号} 就绪，补发 {} 条压住的事件", 积压.len()));
             }
+            // M339（D16）：补发也走事件循环（`事件::页面`）—— 这样**宿主侧登记的回调
+            // 也能收到**（以前直接 `派发`，只有页面收得到；单实例先于开窗到达的
+            // 「再次启动」在宿主侧就漏了）。没有代理（理论上不会）才退回直接派发。
             for (名, 参) in 积压 {
-                派发(窗号, &名, &参);
+                match 取代理() {
+                    Ok(代) => {
+                        let _ = 代.send_event(事件::页面(窗号, 名, 参));
+                    }
+                    Err(_) => 派发(窗号, &名, &参),
+                }
             }
             None
         }
@@ -1592,14 +1886,26 @@ fn 派发(窗号: u64, 事件名: &str, 参数: &str) {
         });
         return;
     }
+    // M339（D20）：**不再用 `a && a(…)` 这种静默短路的写法** —— 包一层：
+    //   · `window.__jishiWin` 不存在 / 抛错 / 返回 `false` ⇒ 通过 IPC 报
+    //     `{"op":"未接住", arg:事件名}`（宿主会打到 stderr，不再静默）；
+    //   · 返回值透传（shim 里有处理函数给 true、没登记给 false）。
     let js = format!(
-        "window.__jishiWin && window.__jishiWin({}, {})",
+        "(function(){{\n\
+var ev = {};\n\
+var payload = {};\n\
+function fail(why) {{ try {{ if (window.ipc && window.ipc.postMessage) {{ window.ipc.postMessage(JSON.stringify({{op:'未接住', arg: ev + (why ? '：' + why : '')}})); }} }} catch (_) {{}} }}\n\
+if (typeof window.__jishiWin !== 'function') {{ fail(''); return false; }}\n\
+try {{\n\
+  var r = window.__jishiWin(ev, payload);\n\
+  if (r === false) {{ fail(''); }}\n\
+  return r;\n\
+}} catch (e) {{ fail(String((e && e.message) || e)); return false; }}\n\
+}})()",
         js文本(事件名),
         js文本(参数)
     );
-    // 三种情况要分得开（页面里看不到控制台，这条日志往往是人唯一的线索）：
-    //   ① 窗口/页面没了 ② JS 报错 ③ 页面没注册处理函数（`__jishiWin` 不存在，
-    //   表达式短路成 `undefined`，**不报错**）。
+    // 页面里看不到控制台，这条日志往往是人唯一的线索。
     let 情况 = 网们.with(|c| match c.borrow().get(&号) {
         None => "窗口或页面已经没了".to_string(),
         Some(w) => match w.evaluate_script(&js) {
@@ -2807,4 +3113,78 @@ pub fn 存文件(选项: &str) -> Result<Option<String>, String> {
     let 结果 = 框.save_file().map(|p| p.display().to_string());
     调试(&format!("存文件 → {结果:?}"));
     Ok(结果)
+}
+
+/// M339（D20）：`窗口.评估JS(句柄, 脚本, 回调?)` —— 在页面里跑一段 JS。
+///
+/// ## 为什么是「回调 / 异步」而不是直接返回结果
+///
+/// WebView 的 `evaluate_script` 回调在三个平台**都是异步的**（结果回到主线程
+/// 消息循环里才拿得到）。真「同步返回结果」得像弹模态框那样在宿主里开嵌套消息泵
+/// —— 而常驻回调就在 tao 的事件循环里跑，重入会再进一遍循环闭包（VM 的 `&mut`
+/// 会被重入别名），风险远大于收益。所以做成：**传了回调 ⇒ 结果（一段 JSON 文本）
+/// 之后作为单独一拍交给宿主函数**；不传回调 = 只执行不看结果（返回是否已发起）。
+///
+/// 结果文本形如 `{"成功":true,"结果":…}` / `{"成功":false,"错误":"…"}`。
+/// `脚本` 当**表达式或语句**都行（用 `(0, eval)` 跑，返回它的完成值；
+/// `undefined` 归一成 `null`）。
+pub fn 评估JS(
+    窗号: u64,
+    脚本: &str,
+    回调: Option<crate::Val>,
+) -> Result<bool, String> {
+    let 号 = 解析号(窗号);
+    let 在 = 网们.with(|c| c.borrow().contains_key(&号));
+    if !在 {
+        return Err(format!(
+            "窗口 {号} 已经不在了（没开 / 已经关了），评估JS 没法执行"
+        ));
+    }
+    // 包一层：把异常变成 `{成功:false, 错误:…}`（WebView2 的 ExecuteScript 对
+    // 未捕获异常不回错误；自己 catch 才能在三个平台都一样）。
+    let 包装 = format!(
+        "(function(){{ try {{ var v = (0, eval)({}); return {{ \"成功\": true, \"结果\": (v === undefined ? null : v) }}; }} catch (e) {{ return {{ \"成功\": false, \"错误\": String((e && e.message) || e) }}; }} }})()",
+        js文本(脚本)
+    );
+    match 回调 {
+        None => {
+            let r: Result<(), String> = 网们.with(|c| match c.borrow().get(&号) {
+                Some(w) => w
+                    .evaluate_script(&包装)
+                    .map_err(|e| format!("评估JS 送不进页面：{e}")),
+                None => Err(format!("窗口 {号} 已经不在了")),
+            });
+            r?;
+            Ok(true)
+        }
+        Some(f) => {
+            let 请求号 = {
+                static 序: std::sync::atomic::AtomicU64 =
+                    std::sync::atomic::AtomicU64::new(1);
+                序.fetch_add(1, Ordering::Relaxed)
+            };
+            评估回调.with(|c| {
+                c.borrow_mut().insert(请求号, f);
+            });
+            let r: Result<(), String> = 网们.with(|c| match c.borrow().get(&号) {
+                Some(w) => w
+                    .evaluate_script_with_callback(&包装, move |结果| {
+                        // 回调可能在平台自己的线程上被调（Windows 是 UI 线程）——
+                        // 一律发事件回主线程，由 `等` 的循环调宿主函数。
+                        if let Ok(代) = 取代理() {
+                            let _ = 代.send_event(事件::评估结果(号, 请求号, 结果));
+                        }
+                    })
+                    .map_err(|e| format!("评估JS 送不进页面：{e}")),
+                None => Err(format!("窗口 {号} 已经不在了")),
+            });
+            if let Err(e) = r {
+                评估回调.with(|c| {
+                    c.borrow_mut().remove(&请求号);
+                });
+                return Err(e);
+            }
+            Ok(true)
+        }
+    }
 }
