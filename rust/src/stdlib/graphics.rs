@@ -861,6 +861,9 @@ pub(crate) fn module() -> HashMap<String, Val> {
             let mut 适配 = String::from("\"原始\"");
             let mut 边 = String::from("null");
             let mut 像素比 = String::from("null");
+            // M338（D20）：画布选择器 / 键盘作用域
+            let mut 画布 = String::from("\"#画布\"");
+            let mut 键盘 = String::from("\"画布\"");
             if let Some(o) = args.first() {
                 if !matches!(o, Val::None_) {
                     let d = 字典(o, "准备", "选项")?;
@@ -898,11 +901,33 @@ pub(crate) fn module() -> HashMap<String, Val> {
                                 }
                                 像素比 = 标量json(v)?;
                             }
+                            "画布" => {
+                                let t = 文本(v, "准备", "画布")?;
+                                if t.trim().is_empty() {
+                                    return Err(err_with_hint(
+                                        "值错误",
+                                        "「准备」的「画布」要给一个 CSS 选择器（例如 \"#游戏画布\"）",
+                                        "默认 \"#画布\"；一页多块画布就各自写选择器".into(),
+                                    ));
+                                }
+                                画布 = format!("\"{}\"", super::browser::esc(&t));
+                            }
+                            "键盘" => {
+                                let t = 文本(v, "准备", "键盘")?;
+                                if !["画布", "页面", "关"].contains(&t.as_str()) {
+                                    return Err(err_with_hint(
+                                        "值错误",
+                                        format!("「准备」的「键盘」认不出「{t}」，只有：画布 / 页面 / 关"),
+                                        "画布 = 只在画布有焦点时收键（默认，不抢输入框）；页面 = 全页收键（输入框里不抢）；关 = 不挂键盘".into(),
+                                    ));
+                                }
+                                键盘 = format!("\"{}\"", t);
+                            }
                             other => {
                                 return Err(err_with_hint(
                                     "值错误",
                                     format!("「准备」的选项里没有「{other}」"),
-                                    "能用的是：宽 / 高 / 背景 / 适配 / 边 / 像素比".into(),
+                                    "能用的是：宽 / 高 / 背景 / 适配 / 边 / 像素比 / 画布 / 键盘".into(),
                                 ))
                             }
                         }
@@ -921,7 +946,9 @@ pub(crate) fn module() -> HashMap<String, Val> {
             // shim 回 `{宽, 高}`（逻辑像素，与它实际建出来的位图对应）
             let r = host_call(
                 "准备",
-                &[Val::Str(format!("[{宽},{高},{背景},{适配},{边},{像素比}]").into())],
+                &[Val::Str(
+                    format!("[{宽},{高},{背景},{适配},{边},{像素比},{画布},{键盘}]").into(),
+                )],
             )?;
             let d = 字典(&r, "准备", "结果")?;
             let w = 取数(&d, "宽", "准备")?;

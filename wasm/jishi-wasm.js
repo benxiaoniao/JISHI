@@ -63,6 +63,8 @@
     this._ctx = null;
     //: 画布的逻辑尺寸（与 `图形.宽度/高度` 一致）。
     this._宽 = 0;
+    //: M338（D20）：当前挂着的键盘监听（换画布 / 换模式时解绑旧的那份）。
+    this._键盘挂 = null;
     this._高 = 0;
     //: 相机偏移（`设相机`）。世界层绘制都 `translate(-x, -y)`。
     this._相机 = { x: 0, y: 0 };
@@ -1392,6 +1394,10 @@
 
   Jishi.prototype._g准备 = function (a) {
     var 参 = JSON.parse(a[0]);
+    // M338（D20）：第 7 个 = 画布选择器（默认 "#画布"）；第 8 个 = 键盘作用域
+    //（"画布" 默认 / "页面" / "关"）。
+    var 画布选择器 = 参[6] == null || 参[6] === "" ? "#画布" : String(参[6]);
+    var 键盘模式 = 参[7] == null ? "画布" : String(参[7]);
     var 后 = this._宿主后端("图形");
     var cv = null;
     if (后 && typeof 后.取画布 === "function") {
@@ -1401,13 +1407,13 @@
     } else {
       var doc = this._doc;
       if (!doc || !doc.querySelector) throw new Error("这个环境没有页面（没有 DOM）");
-      cv = doc.querySelector("#画布");
-      if (!cv && doc.createElement && doc.body && doc.body.appendChild) {
+      cv = doc.querySelector(画布选择器);
+      if (!cv && 画布选择器 === "#画布" && doc.createElement && doc.body && doc.body.appendChild) {
         cv = doc.createElement("canvas");
         cv.id = "画布";
         doc.body.appendChild(cv);
       }
-      if (!cv) throw new Error('页面上没有 <canvas id="画布">，也没法自己插一块');
+      if (!cv) throw new Error('页面上找不到画布「' + 画布选择器 + '」（用「画布」选项指定选择器，或放一个 <canvas id="画布">）');
     }
     // M308：适配模式 / 边色 / 像素比上限（[宽, 高, 背景, 适配, 边, 像素比]）
     var 适配 = 参[3] == null ? "原始" : String(参[3]);
@@ -1488,7 +1494,7 @@
     }
     基();
     if (参[2]) { ctx.fillStyle = 参[2]; ctx.fillRect(0, 0, 设计宽, 设计高); }
-    this._挂输入();
+    this._挂输入(cv, 键盘模式, 画布选择器);
     return { 宽: 设计宽, 高: 设计高 };
   };
 
@@ -3067,26 +3073,81 @@
   };
 
   /**
-   * 挂输入监听（**只挂一次**）。
+   * 挂输入监听。
    *
-   * ⚠️ 挂在 `window` 上而不是画布上：画布要能拿到焦点才收键盘，而刚插进去的
-   * `<canvas>` 没有 `tabindex`，`keydown` 根本不来（M186 的坑，写在这儿）。
-   * 代价是「页面里别再依赖全局按键」—— 记在文档里。
+   * ## M338（D20）：键盘**不再默认挂在整页 window 上**
+   *
+   * 老做法挂 `window` 是因为画布没有 `tabindex` 收不到 `keydown`；代价是整个页面
+   * 的方向键 / 空格 / Tab 都被吃掉（输入框里打字都受影响，桌面营造 D20 实测）。
+   * 现在：
+   * - `键盘` = `"画布"`（**默认**）：给画布 `tabindex = 0` 并聚焦，keydown/keyup
+   *   只挂在画布上；焦点移到输入框/别的元素就不再收键，也不 `preventDefault`；
+   * - `"页面"`：旧的全页收键（兼容），但**目标是输入框/可编辑元素时一律不理、不拦**；
+   * - `"关"`：不挂键盘（只留鼠标/触摸）。
+   *
+   * 鼠标 / 触摸 / 滚轮 / 右键菜单仍挂在 window（拖出画布也要收得到）；只挂一次。
+   * 假画布 / 小游戏 Canvas 没有 `addEventListener` 时，`"画布"` 退回 window 老路
+   *（Node 判据的假环境靠这一条继续跑）。
    */
-  Jishi.prototype._挂输入 = function () {
-    if (this._输入已挂) return;
-    this._输入已挂 = true;
+  Jishi.prototype._挂输入 = function (cv, 键盘模式) {
     var w = root;
-    if (!w || !w.addEventListener) return;   // 假环境：判据直接喂状态
+    if (!this._输入已挂) {
+      this._输入已挂 = true;
+      if (w && w.addEventListener) this._挂鼠标触摸(w);
+    }
+    // ---- 键盘：按模式挂 / 换 / 摘 ----
+    var 模 = 键盘模式 == null ? "画布" : String(键盘模式);
+    if (模 !== "画布" && 模 !== "页面" && 模 !== "关") 模 = "画布";
+    var 目标 = 模 === "页面" ? w : (模 === "关" ? null : cv);
+    if (模 === "画布" && (!目标 || typeof 目标.addEventListener !== "function")) {
+      // 假画布 / 小游戏 Canvas：没有事件接口 ⇒ 退回 window（老行为）
+      目标 = w;
+    }
+    if (目标 && typeof 目标.addEventListener !== "function") 目标 = null;
+    var 旧 = this._键盘挂;
+    if (模 === "关") 目标 = null;
+    if (旧 && 目标 && 旧.目标 === 目标 && 旧.模式 === 模) return; // 幂等：不重挂、不抢焦点
+    if (旧) {
+      try {
+        旧.目标.removeEventListener("keydown", 旧.下);
+        旧.目标.removeEventListener("keyup", 旧.上);
+      } catch (_) {}
+      this._键盘挂 = null;
+    }
+    if (!目标) { this._键 = {}; return; }
+    if (模 === "画布" && 目标 === cv) {
+      try { cv.tabIndex = 0; } catch (_) {}
+      try {
+        if (typeof cv.focus === "function") {
+          try { cv.focus({ preventScroll: true }); } catch (_2) { cv.focus(); }
+        }
+      } catch (_) {}
+    }
     var 自 = this;
-    w.addEventListener("keydown", function (e) {
+    var 是编辑 = function (t) {
+      if (!t) return false;
+      if (t.isContentEditable) return true;
+      var 名 = t.tagName ? String(t.tagName).toUpperCase() : "";
+      return 名 === "INPUT" || 名 === "TEXTAREA" || 名 === "SELECT";
+    };
+    var 下 = function (e) {
+      // 焦点在输入框 / 可编辑区域：不收键、不 preventDefault（Tab/空格/方向键还给页面）
+      if (是编辑(e.target) || (自._doc && 是编辑(自._doc.activeElement))) return;
       var k = 自._键名(e.key);
       自._键[k] = true;
       if (!e.repeat) 自._按过[k] = true;
-      // 方向键 / 空格会滚页面 —— 游戏里那是灾难
+      // 方向键 / 空格在游戏里会滚页面 —— 吃掉默认行为（Tab 不再截：它得能离开画布）
       if (e.preventDefault && 自._要拦(e.key)) e.preventDefault();
-    });
-    w.addEventListener("keyup", function (e) { 自._键[自._键名(e.key)] = false; });
+    };
+    var 上 = function (e) { 自._键[自._键名(e.key)] = false; };
+    目标.addEventListener("keydown", 下);
+    目标.addEventListener("keyup", 上);
+    this._键盘挂 = { 目标: 目标, 下: 下, 上: 上, 模式: 模 };
+  };
+
+  /** 鼠标 / 触摸 / 滚轮 / 右键菜单：仍挂 window，只挂一次（M338 从 `_挂输入` 拆出）。 */
+  Jishi.prototype._挂鼠标触摸 = function (w) {
+    var 自 = this;
     w.addEventListener("mousemove", function (e) {
       自._鼠标.x = e.clientX; 自._鼠标.y = e.clientY;
       // M307：鼠标按住拖动 = 指针 0 的触摸移动（与手机触摸同一套抽象）
@@ -3175,10 +3236,11 @@
     };
   };
 
-  /** 哪些键要吃掉默认行为（只吃方向键 / 空格 —— 别把 F5 也吃了）。 */
+  /** 哪些键要吃掉默认行为（只吃方向键 / 空格 —— 别把 F5 / Tab 也吃了）。
+   *  M338（D20）：Tab 从拦截名单里去掉 —— 截了它焦点就出不了画布、键盘用户被关在里面。 */
   Jishi.prototype._要拦 = function (k) {
     return k === "ArrowLeft" || k === "ArrowRight" || k === "ArrowUp"
-        || k === "ArrowDown" || k === " " || k === "Tab";
+        || k === "ArrowDown" || k === " ";
   };
 
   /**

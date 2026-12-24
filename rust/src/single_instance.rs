@@ -112,9 +112,10 @@ pub fn 抢(
                         let Ok(mut 流) = 流 else { continue };
                         let mut 收 = String::new();
                         let _ = 流.read_to_string(&mut 收);
-                        if !收.is_empty() {
-                            回调(收);
-                        }
+                        // M338（D28）：**空正文也要回调** —— 「再点一次图标」第二份进程
+                        // 不带参数，参数列表是空的；以前 `if !收.is_empty()` 把它吞掉，
+                        // 头一份永远收不到「再次启动」。要不要理空载荷是回调方（页面）的事。
+                        回调(收);
                     }
                 });
                 return Ok(true);

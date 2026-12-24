@@ -147,13 +147,19 @@ struct 窗件 {
     询问关闭: bool,
 }
 
-/// 事件循环 + 「跑过没」。**一个进程一份**（tao 的硬约束）。
+/// 事件循环 + 「跑过没」。**一个进程一份**（tao 的硬约束：一个线程只能建一个）。
 ///
 /// `循环` 是 `Option`：`等` 要把它**借出来**才能 `run_return`（要 `&mut`），
-/// 借出去期间这里是 `None`。跑过之后不再放回去 —— 事件循环只能跑一次。
+/// 借出去期间这里是 `None`。
+///
+/// M338（D21）：**Windows 上跑完放回去、可再进** —— tao 的 `run_return` 末尾会
+/// `reset_runner()`（状态回 `Uninitialized`），同一 EventLoop 能再次 `run_return`；
+/// 「等/常驻返回后再开窗口」由此可行。macOS/Linux 的 tao 后端不保证可重入，
+/// 仍保持「一个进程只跑一次」并在 `借循环` 里给人话。
 struct 循环件 {
     循环: Option<EventLoop<事件>>,
     跑过: bool,
+    运行中: bool,
 }
 
 /// M175：菜单栏 / 右键菜单 / 托盘必须**一直活着** —— 它们 drop 了，原生资源就没了。
@@ -165,8 +171,13 @@ struct 循环件 {
 /// 系统托盘本来就没有「每个窗口一个图标」这个概念。
 #[derive(Default)]
 struct 桌面件 {
-    菜单栏: HashMap<u64, muda::Menu>,
-    右键: HashMap<u64, muda::Menu>,
+    /// M338（D27）：**必须 `Box` 存**！`muda::Menu::init_for_hwnd` 会把 `&self` 的
+    /// 裸指针塞进窗口子类数据（`dwrefdata`）；直接放 HashMap 的话，`insert` 一搬家
+    /// 这个指针就悬空了 —— 之后窗口收到 `WM_NCACTIVATE` / `WM_NCPAINT` / `WM_COMMAND`
+    /// 时 muda 去解引用旧地址，偶发崩进程（exit 127，D27 实测 3~4/100）。
+    /// `Box` 让 Menu 的地址在 HashMap 里搬来搬去也稳定。
+    菜单栏: HashMap<u64, Box<muda::Menu>>,
+    右键: HashMap<u64, Box<muda::Menu>>,
     托盘: Option<tray_icon::TrayIcon>,
 }
 
@@ -198,6 +209,10 @@ thread_local! {
     /// 时必须**直接关**，否则「派发 → 页面再请求关 → 再派发」原地打转。
     static 询问中: RefCell<std::collections::HashSet<u64>> =
         RefCell::new(std::collections::HashSet::new());
+    /// M338（D27）：窗口关了、但 HWND 还没真销毁时的菜单先放这儿（见 `摘菜单`）。
+    /// tao 的 `Window::drop` 只 **PostMessage** 一条销毁消息，HWND 要等消息循环再转
+    /// 才真销毁；菜单如果当场 drop，muda 会 `SetMenu/DrawMenuBar` 一个正在关的窗口。
+    static 退休菜单: RefCell<Vec<Box<muda::Menu>>> = RefCell::new(Vec::new());
 }
 
 /// 菜单项 id → `(窗口号, 动作名)`。
@@ -296,19 +311,43 @@ fn 借循环() -> Result<EventLoop<事件>, String> {
             // ⚠️ 必须带自定义事件类型：IPC 里要发 `事件::关窗`。
             //    tao 0.34 的 `build()` 不返回 `Result`（建不出来它会自己 panic）——
             //    它 panic 的唯一原因是「本线程已经有事件循环了」，这里保证只建一次。
-            let 循环: EventLoop<事件> = EventLoopBuilder::with_user_event().build();
+            //
+            // M338（D29）：Windows 上装消息钩子，吃掉「单按 Alt 的松键」——
+            // 它是发给有焦点的 WebView2 子窗口的，只套顶层窗口子类拦不到。
+            let 循环: EventLoop<事件> = {
+                #[cfg(target_os = "windows")]
+                {
+                    use tao::platform::windows::EventLoopBuilderExtWindows;
+                    let mut 建: EventLoopBuilder<事件> = EventLoopBuilder::with_user_event();
+                    建.with_msg_hook(|msg| unsafe { 单按alt::消息要吃掉(msg) });
+                    建.build()
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    EventLoopBuilder::with_user_event().build()
+                }
+            };
             let 代理 = 循环.create_proxy();
             *代理槽().lock().unwrap() = Some(代理.clone());
             // 菜单与托盘的点击事件在**它们自己的线程**里回调 —— 只能靠 proxy 发回循环。
             // 一个事件循环只装一次（handler 是全局的，装两次只会留最后一个）。
             装菜单事件(代理.clone());
             装托盘事件(代理.clone());
-            *槽 = Some(循环件 { 循环: Some(循环), 跑过: false });
+            *槽 = Some(循环件 { 循环: Some(循环), 跑过: false, 运行中: false });
         }
         let 件 = 槽.as_mut().expect("上面刚保证过不是 None");
+        if 件.运行中 {
+            return Err(
+                "事件循环正在运行：不能在事件循环回调（常驻每拍 / 页面派发 / 菜单）里再开窗口 \
+                 —— 等它返回后再开（Windows 上事件循环可重入，M338）；运行中要弹原生窗口 \
+                 用页面内浮层或系统对话框（窗口.选文件 / 存文件）"
+                    .to_string(),
+            );
+        }
         if 件.跑过 {
             return Err(
-                "窗口已经全关过了（事件循环一个进程只跑一次）—— 这一次运行里不能再开窗口"
+                "窗口已经全关过了（这个平台上事件循环一个进程只跑一次；Windows 可重入）—— \
+                 这一次运行里不能再开窗口"
                     .to_string(),
             );
         }
@@ -413,6 +452,103 @@ fn 打开页(
     r.map(|_| 窗号)
 }
 
+// ---------------------------------------------------------------------------
+// M338（D29）：拦「单按 Alt」的松键，别让窗口进系统菜单模态循环
+// ---------------------------------------------------------------------------
+
+/// 为什么要有它（桌面营造 D29 实测）：
+/// 焦点在窗口里时单按一下 Alt 再松开，DefWindowProc 会收到 `WM_SYSKEYUP(VK_MENU)`
+/// 并进入「系统菜单」模态循环 —— 之后宿主↔页面的事件被挂住 / 重复投递，看起来像
+/// 应用卡死（表现间歇：跟页面前面有过事件有关，纯窗口+空页不触发）。
+///
+/// 做法：窗户过程**再套一层子类**（`SetWindowSubclass`），把「孤零零的 Alt 松键」吃掉：
+/// 只拦 `WM_SYSKEYUP` + `wParam == VK_MENU` + `lParam` 的 context 位为 0（说明中间
+/// 没按别的键）—— 直接返回 0、不交给 DefSubclassProc（也就到不了 DefWindowProc）。
+/// 带修饰键的组合（`Alt+F4` / `Alt+Tab` / 菜单助记符 `Alt+F`）的按键消息不受影响。
+#[cfg(target_os = "windows")]
+mod 单按alt {
+    type 子类过程 =
+        unsafe extern "system" fn(isize, u32, usize, isize, usize, usize) -> isize;
+
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(
+            hwnd: isize,
+            pfn: Option<子类过程>,
+            uidsubclass: usize,
+            dwrefdata: usize,
+        ) -> i32;
+        fn RemoveWindowSubclass(hwnd: isize, pfn: Option<子类过程>, uidsubclass: usize) -> i32;
+        fn DefSubclassProc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+
+    /// 这个子类 id（避免和 tao / 其它库的子类撞）。
+    const 子类号: usize = 0x4A53_4838; // 'JSH8'
+    const WM_SYSKEYUP: u32 = 0x0105;
+    const VK_MENU: usize = 0x12;
+
+    /// 纯判断（可单测）：是不是「单按 Alt 后的松键」？
+    ///
+    /// `WM_SYSKEYUP` 的 lParam 第 29 位（context）为 0 = 这轮 Alt 中间没夹别的键
+    ///（夹了的话那个键的 up 消息 context=1；菜单助记符在各自的 WM_SYSKEYDOWN
+    /// 里就处理完了）。只吃这一种，组合键照旧。
+    pub(crate) fn 是单按alt松开(msg: u32, wparam: usize, lparam: isize) -> bool {
+        msg == WM_SYSKEYUP && wparam == VK_MENU && ((lparam as usize) & (1 << 29)) == 0
+    }
+
+    unsafe extern "system" fn 过程(
+        hwnd: isize,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        uidsubclass: usize,
+        _dwrefdata: usize,
+    ) -> isize {
+        if uidsubclass == 子类号 && 是单按alt松开(msg, wparam, lparam) {
+            return 0; // 吃掉：不进 DefWindowProc，也就不会进系统菜单模态循环
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    pub fn 装(hwnd: isize) {
+        unsafe {
+            let _ = SetWindowSubclass(hwnd, Some(过程), 子类号, 0);
+        }
+    }
+
+    pub fn 卸(hwnd: isize) {
+        unsafe {
+            let _ = RemoveWindowSubclass(hwnd, Some(过程), 子类号);
+        }
+    }
+
+    /// Win32 `MSG`（`repr(C)` 与 SDK 布局一致：64 位 `message` 后有一格对齐填充）。
+    #[repr(C)]
+    struct Msg {
+        hwnd: isize,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        pt: [i32; 2],
+        lprivate: u32,
+    }
+
+    /// tao 的**消息钩子**（`EventLoopBuilderExtWindows::with_msg_hook`）：
+    /// 线程 GetMessage 拿到的每一条消息（包括 WebView2 子窗口的！）都先过这里。
+    ///
+    /// 为什么要它：单按 Alt 的 `WM_SYSKEYUP` 是发给**有焦点的子窗口**（WebView2 的
+    /// 渲染/宿主窗口）的，只给顶层 tao 窗口套子类拦不到它；消息钩子在天还是
+    /// DispatchMessage 之前，返回 `true` = 这条消息被吃掉、谁也不用看见。
+    pub(crate) unsafe fn 消息要吃掉(msg: *const std::ffi::c_void) -> bool {
+        if msg.is_null() {
+            return false;
+        }
+        let m = &*(msg as *const Msg);
+        是单按alt松开(m.message, m.wparam, m.lparam)
+    }
+}
+
 fn 建窗口(
     窗号: u64,
     循环: &EventLoop<事件>,
@@ -441,6 +577,12 @@ fn 建窗口(
         ));
     }
     let 窗口 = Rc::new(建.build(循环).map_err(|e| format!("建窗口失败：{e}"))?);
+    // M338（D29）：单按 Alt 的松键拦掉，别进系统菜单模态循环
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        单按alt::装(窗口.hwnd());
+    }
 
     // IPC 处理器：**在主线程被调用**（WebView2 的 WebMessageReceived 就在 UI 线程），
     // 所以里面可以放心走 thread_local。
@@ -612,10 +754,11 @@ pub fn 等(
     else {
         return 0;
     };
-    // 从这一刻起就算「跑过」：事件循环只能跑一次（tao 的硬约束）。
+    // 从这一刻起就算「跑过」；`运行中` 用来区分「正跑着」与「跑完了（不可重入的平台）」。
     循环槽.with(|c| {
         if let Some(件) = c.borrow_mut().as_mut() {
             件.跑过 = true;
+            件.运行中 = true;
         }
     });
 
@@ -782,9 +925,34 @@ pub fn 等(
         b.右键.clear();
         b.托盘 = None;
     });
+    // M338（D27）：这时候窗口已经真销毁（收尾 150ms 让销毁消息走完了），
+    // 退休菜单可以安全 drop（muda 的 Drop 对失效 hwnd 的 SetMenu/DrawMenuBar 直接失败吞掉）。
+    退休菜单.with(|v| v.borrow_mut().clear());
     调试("收尾完成");
-    // 事件循环本身**不还回去**（跑过的 EventLoop 不能再用，tao 会 panic）。
-    // `循环槽` 里留着 `跑过 = true`，之后再 `打开` 会拿到一句人话。
+    // M338（D21）：Windows 上把事件循环**还回去**（tao 的 `run_return` 结束时会
+    // reset_runner，同一 EventLoop 还能再跑）；之后可以再 `窗口.打开` 新窗口（比如
+    // 主界面退出后弹一个原生对话框窗口）再 `窗口.等 / 常驻`。其它平台保持老口径
+    //（路过的 EventLoop 不放回，`跑过 = true` 留一句人话）。
+    #[cfg(target_os = "windows")]
+    {
+        循环槽.with(|c| {
+            if let Some(件) = c.borrow_mut().as_mut() {
+                件.循环 = Some(循环);
+                件.跑过 = false;
+                件.运行中 = false;
+            }
+        });
+        调试("事件循环还回去了（Windows 可重入）");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        drop(循环);
+        循环槽.with(|c| {
+            if let Some(件) = c.borrow_mut().as_mut() {
+                件.运行中 = false;
+            }
+        });
+    }
     0
 }
 
@@ -803,24 +971,60 @@ fn 关掉(窗号: u64) -> bool {
     待发们.with(|c| {
         c.borrow_mut().remove(&窗号);
     });
+    // 🔴 **先扔页面、再摘菜单/子类、最后才扔窗口**：
+    // - WebView2 控制器比窗口活得久会崩（M275 的规矩）；
+    // - 菜单子类的 `dwrefdata` 指向我们的 `Box<Menu>`，必须在窗口还活着时先解绑；
+    // - 菜单本身不能当场 drop（muda 的 Drop 会 SetMenu/DrawMenuBar 一个正在关闭的
+    //   窗口 + 漏解绑子类），交给 `摘菜单` 放进退休区，等窗口真销毁后的 `等` 收尾再 drop
+    //   （M338/D27；tao 的 `Window::drop` 只是 PostMessage 销毁消息，HWND 不是当场没的）。
     let 有页 = 网们.with(|c| c.borrow_mut().remove(&窗号).is_some());
+    卸alt子类(窗号);
+    摘菜单(窗号);
     let 有窗 = 窗们.with(|c| c.borrow_mut().remove(&窗号).is_some());
-    // 🔴 **菜单必须最后扔**（M178 用崩溃换来的顺序）。
-    //
-    // `muda::Menu::drop` 会对每个挂过的 hwnd 做 `SetMenu(hwnd, NULL)` +
-    // `DrawMenuBar(hwnd)`。我们这时正**在那扇窗的窗口过程里**（CloseRequested /
-    // 关窗事件都在消息处理中途），窗口还活着 —— `DrawMenuBar` 会在一个正在被
-    // 销毁的窗口上重画菜单，实测会把进程打成 `0xC0000409`（fail-fast，没有
-    // panic 消息，日志停在「关掉窗口 N」）。
-    // 窗口先销毁、再 drop 菜单就没事：那时 `SetMenu` 拿到的是失效 hwnd，
-    // 系统直接返回 FALSE，什么也不做（`let _ =` 吞掉）。
-    桌面.with(|d| {
-        let mut b = d.borrow_mut();
-        b.菜单栏.remove(&窗号);
-        b.右键.remove(&窗号);
-    });
     调试(&format!("关掉窗口 {窗号}"));
     有页 || 有窗
+}
+
+/// M338（D29）：窗口销毁前摘掉「单按 Alt」子类（Windows 也会在 WM_NCDESTROY 自动摘，
+/// 这里先摘是卫生习惯）。
+fn 卸alt子类(窗号: u64) {
+    #[cfg(target_os = "windows")]
+    if let Some(窗) = 窗们.with(|c| c.borrow().get(&窗号).map(|x| x.窗口.clone())) {
+        use tao::platform::windows::WindowExtWindows;
+        单按alt::卸(窗.hwnd());
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = 窗号;
+}
+
+/// M338（D27）：把窗口的菜单栏 / 右键菜单从窗口上摘下来（解绑窗口子类），
+/// 但**先不 drop** —— 放进 `退休菜单`，等 `等` 收尾（窗口真销毁后）再一起 drop。
+fn 摘菜单(窗号: u64) {
+    let 旧们 = 桌面.with(|d| {
+        let mut b = d.borrow_mut();
+        let mut v = Vec::new();
+        if let Some(m) = b.菜单栏.remove(&窗号) {
+            v.push(m);
+        }
+        if let Some(m) = b.右键.remove(&窗号) {
+            v.push(m);
+        }
+        v
+    });
+    if 旧们.is_empty() {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(窗) = 窗们.with(|c| c.borrow().get(&窗号).map(|x| x.窗口.clone())) {
+        use muda::ContextMenu;
+        use tao::platform::windows::WindowExtWindows;
+        unsafe {
+            for m in &旧们 {
+                m.detach_menu_subclass_from_hwnd(窗.hwnd());
+            }
+        }
+    }
+    退休菜单.with(|v| v.borrow_mut().extend(旧们));
 }
 
 /// tao 的 `WindowId` → 我们的窗口号（找不到 = 不是我们的窗口）。
@@ -1559,26 +1763,59 @@ pub fn 设菜单(窗号: u64, 定义: &str) -> Result<(), String> {
     // 写错；先报「现在没有原生窗口」会把人引到错误的方向（M175 的判据专门钉住
     // 这条：没有窗口时也必须先看到定义本身的错）。
     let 号 = 解析号(窗号);
-    let 菜单 = 建菜单(号, 定义)?;
+    let mut 菜单 = Box::new(建菜单(号, 定义)?);
     if 号 == 0 {
         return Err("现在没有原生窗口（先 窗口.打开）".to_string());
     }
-    挂菜单栏(号, &菜单)?;
+    // 同一窗口重复 `设菜单`：先把旧菜单从窗口上解绑再换（否则旧菜单 drop 时
+    // `SetMenu(hwnd, NULL)` 会把刚挂上的新菜单一起清掉）。
+    let 旧 = 桌面.with(|d| d.borrow_mut().菜单栏.remove(&号));
+    if let Some(旧) = 旧 {
+        卸菜单栏(号, 旧);
+    }
+    挂菜单栏(号, &mut 菜单)?;
+    // `菜单` 是 `Box` —— `init_for_hwnd` 记进窗口子类数据的是 `*Box` 的地址，
+    // 放进 HashMap 不改变它（D27 根因见 `桌面件` 注释）。
     桌面.with(|d| d.borrow_mut().菜单栏.insert(号, 菜单));
     调试(&format!("窗口 {号} 的菜单栏挂上了"));
     Ok(())
 }
 
+/// 把菜单从还在的窗口上**干净解绑**（替换菜单 / 窗口还活着时用）。
+///
+/// 🔴 muda 0.17 的 `Menu::drop` 有个坑：它先 `for hwnd in hwnds { remove_for_hwnd(hwnd) }`
+/// —— 而 `remove_for_hwnd` 会把 hwnd 从 `hwnds` 里删掉；紧接着 Drop 里那段
+/// `RemoveWindowSubclass` 再遍历 `hwnds` 时已经是空的 ⇒ **子类过程永远解绑不掉**，
+/// 留下指向已释放 `Menu` 的 `dwrefdata`。所以这里在 drop 前手动
+/// `detach_menu_subclass_from_hwnd`。
 #[cfg(target_os = "windows")]
-fn 挂菜单栏(窗号: u64, 菜单: &muda::Menu) -> Result<(), String> {
+fn 卸菜单栏(窗号: u64, mut 菜单: Box<muda::Menu>) {
+    use muda::ContextMenu;
+    use tao::platform::windows::WindowExtWindows;
+    if let Ok(w) = 某窗口(窗号) {
+        unsafe {
+            let _ = 菜单.remove_for_hwnd(w.hwnd());
+            菜单.detach_menu_subclass_from_hwnd(w.hwnd());
+        }
+    }
+    drop(菜单);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn 卸菜单栏(_窗号: u64, 菜单: Box<muda::Menu>) {
+    drop(菜单);
+}
+
+#[cfg(target_os = "windows")]
+fn 挂菜单栏(窗号: u64, 菜单: &mut muda::Menu) -> Result<(), String> {
     use tao::platform::windows::WindowExtWindows;
     let w = 某窗口(窗号)?;
-    // SAFETY: 窗口还活着（`Rc` 在我们手里），hwnd 有效。
+    // SAFETY: 窗口还活着（`Rc` 在我们手里），hwnd 有效；菜单是 `Box` 里的稳定地址。
     unsafe { 菜单.init_for_hwnd(w.hwnd()) }.map_err(|e| format!("挂菜单栏失败：{e}"))
 }
 
 #[cfg(target_os = "macos")]
-fn 挂菜单栏(_窗号: u64, 菜单: &muda::Menu) -> Result<(), String> {
+fn 挂菜单栏(_窗号: u64, 菜单: &mut muda::Menu) -> Result<(), String> {
     // macOS 的菜单栏归**应用**（不在窗口上），所以是 init_for_nsapp。
     // ⇒ 多窗口下**最后一次设的生效**（系统的限制，不是我们的选择）。
     菜单.init_for_nsapp();
@@ -1586,7 +1823,7 @@ fn 挂菜单栏(_窗号: u64, 菜单: &muda::Menu) -> Result<(), String> {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn 挂菜单栏(窗号: u64, 菜单: &muda::Menu) -> Result<(), String> {
+fn 挂菜单栏(窗号: u64, 菜单: &mut muda::Menu) -> Result<(), String> {
     use tao::platform::unix::WindowExtUnix;
     let w = 某窗口(窗号)?;
     菜单.init_for_gtk_window(w.gtk_window(), w.default_vbox())
@@ -1597,7 +1834,7 @@ fn 挂菜单栏(窗号: u64, 菜单: &muda::Menu) -> Result<(), String> {
 pub fn 设右键菜单(窗号: u64, 定义: &str) -> Result<(), String> {
     // 同 `设菜单`：定义错先报，再说窗口的事。
     let 号 = 解析号(窗号);
-    let 菜单 = 建菜单(号, 定义)?;
+    let 菜单 = Box::new(建菜单(号, 定义)?);
     if 号 == 0 {
         return Err("现在没有原生窗口（先 窗口.打开）".to_string());
     }

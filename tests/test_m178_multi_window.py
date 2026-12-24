@@ -25,6 +25,7 @@
 """
 
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -91,8 +92,10 @@ def test_菜单是每窗口一套_托盘仍然只有一个():
     建出三个图标，而 Windows 通知区只有一个位置给同一个程序。
     """
     s = _源码()
-    assert "菜单栏: HashMap<u64, muda::Menu>" in s, "菜单栏没有按窗口分开"
-    assert "右键: HashMap<u64, muda::Menu>" in s, "右键菜单没有按窗口分开"
+    # M338（D27）：菜单必须 Box 存（muda 把 &Menu 的裸指针记进窗口子类数据，
+    # 放 HashMap 里 insert 一搬家指针就悬空 ⇒ 关窗偶发崩）。
+    assert "菜单栏: HashMap<u64, Box<muda::Menu>>" in s, "菜单栏没有按窗口分开 / 不是 Box 稳定地址"
+    assert "右键: HashMap<u64, Box<muda::Menu>>" in s, "右键菜单没有按窗口分开 / 不是 Box 稳定地址"
     assert "托盘: Option<tray_icon::TrayIcon>" in s, "托盘不该按窗口分开（它本来就是进程级）"
 
 
@@ -400,17 +403,29 @@ class _跑着的程序:
         try:
             self.进程.wait(timeout=秒)
         except Exception:
-            self.进程.kill()
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.进程.pid)],
+                               capture_output=True, timeout=60)
+            else:
+                self.进程.kill()
             self.进程.wait(timeout=30)
         if not self._f.closed:
             self._f.flush()
         return self.进程.returncode
 
     def 关(self):
-        """最终收尾（`finally` 里调）：杀掉进程 + 关掉日志文件。"""
+        """最终收尾（`finally` 里调）：杀掉进程 + 关掉日志文件。
+
+        M338：Windows 上连 WebView2 子进程一起杀（`taskkill /T`）—— 只 kill 父进程
+        会留下一串 msedgewebview2 挂在后台（用户 2026-12-24 反馈）。
+        """
         if self.进程.poll() is None:
             try:
-                self.进程.kill()
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.进程.pid)],
+                                   capture_output=True, timeout=60)
+                else:
+                    self.进程.kill()
                 self.进程.wait(timeout=30)
             except Exception:
                 pass

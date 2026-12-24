@@ -362,8 +362,17 @@ def test_装到别的目录_双击快捷方式能开窗(tmp_path):
             break
     还开着 = p.poll() is None
     if 还开着:
-        p.kill()
-        p.wait(timeout=30)
+        # M338：连 WebView2 子进程一起收（只 kill 父进程会留下 msedgewebview2
+        # 挂在后台、拖住用户数据目录；用户 2026-12-24 反馈）
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                           capture_output=True, timeout=60)
+        else:
+            p.kill()
+        try:
+            p.wait(timeout=30)
+        except Exception:
+            pass
     文 = 跑日志.read_text(encoding="utf-8", errors="replace")
     assert 还开着, f"进程自己退了（窗口没起来）：{文[:600]}"
     assert "页面到了" in 文, f"页面没跑起来（白窗口）：{文[:800]}"
