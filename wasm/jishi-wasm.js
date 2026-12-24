@@ -1922,13 +1922,20 @@
     var mime = String(a[1] || "font/ttf");
     var b64 = String(a[2] || "");
     var 回退 = String(a[3] || "sans-serif");
+    var 字重 = null;
+    if (a.length > 4 && a[4] !== null && a[4] !== undefined && String(a[4]).length) {
+      var w = Number(a[4]);
+      if (isFinite(w)) 字重 = w;
+    }
     var dataUrl = "data:" + mime + ";base64," + b64;
     var 后 = this._启用 && this._启用["图形"] ? this._宿主后端("图形") : null;
     if (后 && typeof 后.载字体 === "function") {
-      后.载字体(族, 回退, dataUrl, b64);
+      后.载字体(族, 回退, dataUrl, b64, 字重);
     } else if (root.FontFace && this._doc && this._doc.fonts
                && typeof this._doc.fonts.add === "function") {
-      var face = new root.FontFace(族, "url(" + dataUrl + ")");
+      var 描 = 字重 != null ? { weight: String(字重) } : undefined;
+      var face = 描 ? new root.FontFace(族, "url(" + dataUrl + ")", 描)
+                    : new root.FontFace(族, "url(" + dataUrl + ")");
       var 自 = this;
       var p = face.load();
       if (p && typeof p.then === "function") {
@@ -1941,12 +1948,13 @@
     } else if (this._doc && this._doc.head && typeof this._doc.createElement === "function") {
       var st = this._doc.createElement("style");
       if (!st) throw new Error("这个平台不能载字体：造不出 <style>，也没有 opts.host.图形.载字体");
-      st.textContent = '@font-face{font-family:"' + 族 + '";src:url(' + dataUrl + ');}';
+      st.textContent = '@font-face{font-family:"' + 族 + '";src:url(' + dataUrl + ');'
+        + (字重 != null ? "font-weight:" + 字重 + ";" : "") + "}";
       this._doc.head.appendChild(st);
     } else {
       throw new Error("这个平台不能载字体：没有 FontFace / document，也没有 opts.host.图形.载字体");
     }
-    this._字体族[族] = { 回退: 回退 };
+    this._字体族[族] = { 回退: 回退, 字重: 字重 };
     this._默认字体 = 族;       // 载入后 `图形.文本` 默认用它（带回退链）
     return 族;
   };
@@ -2035,7 +2043,8 @@
     if (!族) return 配.字号 + "px sans-serif";
     var 记 = this._字体族[族];
     var 回 = (记 && 记.回退) ? 记.回退 : "sans-serif";
-    return 配.字号 + 'px "' + String(族).replace(/"/g, "") + '", ' + 回;
+    var 重 = (记 && 记.字重 != null) ? (记.字重 + " ") : "";
+    return 重 + 配.字号 + 'px "' + String(族).replace(/"/g, "") + '", ' + 回;
   };
 
   /** 位图字库里某个字的字形（缺字回退到 `缺省` 字形；都没有给 null）。 */

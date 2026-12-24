@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""基石标准库：字体（M299 glyf / M300 CFF）。TrueType 与 CFF 解析 + 光栅化，零依赖。
+"""基石标准库：字体（M299 glyf / M300 CFF / M342 可变实例）。TrueType 与 CFF 解析 + 光栅化，零依赖。
 
 **为什么需要**：`中文字形数据集` 的第一步「字 → 位图」现在靠 PowerShell + GDI+（全项目唯一
 外挂点）。这一站把「解析 + 光栅化」搬进语言本身 —— 于是「用基石做字形数据集」这件事
@@ -12,6 +12,7 @@
 | `head` / `maxp` / `hhea` / `hmtx` | em、ascent/descent/行距、字形数、字形前进 |
 | `loca` / `glyf` | TrueType **二次**轮廓（简单 + 复合，含位移与三种缩放） |
 | `cmap` | format 4（BMP）+ format 12（增补平面）；format 6 顺带 |
+| `fvar` / `gvar` / `avar` / `HVAR` | 可变实例（M342）：wght 轴、glyph 点增量（含 IUP）、轴映射、前进映射 |
 
 M300 补上 **CFF / Type 2 charstring**（`.otf`，思源黑/宋那种 CID 键字体）：
 CFF 表结构（Header / Name / Top DICT / String / Global Subrs / CharStrings /
@@ -19,8 +20,13 @@ Private + Local Subrs / FDArray + FDSelect / FontMatrix）+ Type 2 算子
 （moveto/lineto/curveto 家族 / callsubr / callgsubr / return / endchar / stem /
 hintmask / flex 家族）。CFF2 不做。
 
+M342 补上 **可变字体普通实例**：`字体.栅格化(f, 字, 尺寸, {"字重": 400})`（`字形前进`
+第三参 `{"字重": …}`、`载入` 选项同），只做 `wght` 轴（`glyf` + `gvar`；含共享/私有
+点号、IUP 插值、复合字形组件位移、`avar` 映射；前进优先 `HVAR`、无 HVAR 走 phantom）。
+不传 `字重` = 默认实例，行为与 M299 逐字节相同；**不做** CFF2 可变 / hinting / 竖排 / 彩色。
+
 **明确不做**：彩色字体、TrueType hinting（`fpgm`/`prep`/`cvt`；CFF 的 stem/hintmask
-**只用来算掩码长度，不真的调坐标**）、字距、竖排、`gvar` 轴变形（只读默认实例）。
+**只用来算掩码长度，不真的调坐标**）、字距、竖排、CFF2 可变字体（`gvar` 只做 `wght` 普通实例）。
 
 ## 光栅化口径
 
@@ -30,6 +36,7 @@ hintmask / flex 家族）。CFF2 不做。
 * **非零环绕 + 扫描线**，每像素 **4×4 超采样**（17 级灰度）；`抗锯齿=假` 时取像素中心。
 * 坐标全用 `f64`（与 Rust 宿主同一个 IEEE 双精度、同一串运算顺序 ⇒ 像素逐字节相同）。
 """
+
 
 from __future__ import annotations
 
@@ -46,6 +53,28 @@ _ADAM7 = None  # 占位（本模块不用）
 #: 轮廓来源（M299 只做 glyf；CFF 在 `打开` 时就明确报错）
 _GLYF = "glyf"
 _CFF = "cff"
+
+
+def _ot取整(x: float) -> int:
+    """OpenType 的取整（四舍五入到最近整数，.5 向 +∞）：`floor(x + 0.5)`。"""
+    return _math.floor(x + 0.5)
+
+
+def _f2(b, o):
+    """F2Dot14（有符号 16 位 / 16384）。"""
+    v = (_u8(b, o) << 8) | _u8(b, o + 1)
+    return (v - 0x10000 if v & 0x8000 else v) / 16384.0
+
+
+def _数文本(x) -> str:
+    """数字 → 报错文案里的写法（整数值不带 `.0`，两宿主一致）。"""
+    if isinstance(x, int):
+        return str(x)
+    if isinstance(x, float) and _math.isnan(x):
+        return "nan"
+    if isinstance(x, float) and _math.isfinite(x) and x == int(x) and abs(x) < 1e15:
+        return str(int(x))
+    return str(x)
 
 
 # ---------------------------------------------------------------------------
@@ -517,7 +546,8 @@ class _字体:
     """解析好的字体（`打开` 的返回值就是它包在一个句柄里）。"""
 
     __slots__ = ("数据", "表", "em", "字形数", "ascent", "descent", "行距",
-                 "hmetrics", "长loca", "轮廓", "cff", "_cmap4", "_cmap6", "_cmap12")
+                 "hmetrics", "长loca", "轮廓", "cff", "_cmap4", "_cmap6", "_cmap12",
+                 "fvar轴们", "avar图", "gvar信息", "hvar信息")
 
     # -- 基础读取 -----------------------------------------------------------
     def _u16(self, o):
@@ -604,6 +634,7 @@ class _字体:
         f.descent = int.from_bytes(数据[hhea + 6:hhea + 8], "big", signed=True)
         f.行距 = int.from_bytes(数据[hhea + 8:hhea + 10], "big", signed=True)
         f.hmetrics = int.from_bytes(数据[hhea + 34:hhea + 36], "big")
+        f._读可变表()
         return f
 
     # -- cmap ---------------------------------------------------------------
@@ -673,17 +704,484 @@ class _字体:
         return u16(sub + 10 + (cp - first) * 2)
 
     # -- 前进 ---------------------------------------------------------------
-    def 前进(self, gid: int) -> int:
+    def 前进(self, gid: int, 坐标们=None) -> int:
         if b"hmtx" not in self.表:
-            return 0
-        off = self.表[b"hmtx"][0]
-        if self.hmetrics == 0:
-            i = 0
-        elif gid < self.hmetrics:
-            i = gid
+            基 = 0
         else:
-            i = self.hmetrics - 1
-        return self._u16(off + i * 4)
+            off = self.表[b"hmtx"][0]
+            if self.hmetrics == 0:
+                i = 0
+            elif gid < self.hmetrics:
+                i = gid
+            else:
+                i = self.hmetrics - 1
+            基 = self._u16(off + i * 4)
+        if 坐标们 is None:
+            return 基
+        if self.hvar信息 is not None:
+            return _ot取整(基 + self._hvar增量(gid, 坐标们))
+        if self.gvar信息 is not None:
+            # 没有 HVAR：前进增量在 gvar 的 phantom point[1].x 上
+            n = self._字形点数(gid)
+            if n is not None:
+                dxs, _dys = self._gvar增量(gid, [0.0] * n, [0.0] * n, None, True, 坐标们)
+                if n + 1 < len(dxs):
+                    return _ot取整(基 + dxs[n + 1])
+        return 基
+
+    # -- 可变字体（M342：fvar / gvar / avar / HVAR）--------------------------
+    def _读可变表(self):
+        b = self.数据
+        self.fvar轴们 = None
+        self.avar图 = []
+        self.gvar信息 = None
+        self.hvar信息 = None
+        if b"fvar" not in self.表:
+            return
+        off, ln = self.表[b"fvar"]
+        if ln < 16:
+            raise ValueError("fvar 表被截断了")
+        _maj, _min, axoff, _res, acount, asz, _ic, _isz = _struct.unpack_from(">HHHHHHHH", b, off)
+        if axoff < 16 or asz < 20 or off + axoff + acount * asz > len(b):
+            raise ValueError("fvar 表的轴记录不合法")
+        轴们 = []
+        for i in range(acount):
+            q = off + axoff + i * asz
+            tag_b = bytes(b[q:q + 4])
+            try:
+                tag = tag_b.decode("ascii")
+            except UnicodeDecodeError:
+                tag = tag_b.decode("latin-1")
+            mn = _i32(b, q + 4) / 65536.0
+            df = _i32(b, q + 8) / 65536.0
+            mx = _i32(b, q + 12) / 65536.0
+            if not (mn <= df <= mx):
+                raise ValueError(
+                    f"fvar 轴「{tag}」的取值不合法（最小 {_数文本(mn)} / 默认 {_数文本(df)} / 最大 {_数文本(mx)}）")
+            轴们.append((tag, mn, df, mx))
+        self.fvar轴们 = 轴们
+        if b"avar" in self.表:
+            aoff, alen = self.表[b"avar"]
+            if alen >= 8:
+                _amaj, _amin, _ares, ac = _struct.unpack_from(">HHHH", b, aoff)
+                q = aoff + 8
+                maps = []
+                for _i in range(ac):
+                    if q + 2 > aoff + alen:
+                        raise ValueError("avar 表被截断了")
+                    cnt = _u16(b, q)
+                    q += 2
+                    if q + cnt * 4 > aoff + alen:
+                        raise ValueError("avar 表被截断了")
+                    ps = []
+                    for j in range(cnt):
+                        ps.append((_f2(b, q + j * 4), _f2(b, q + j * 4 + 2)))
+                    maps.append(ps)
+                    q += cnt * 4
+                if ac == len(轴们):
+                    self.avar图 = maps
+        if b"gvar" in self.表:
+            goff, glen = self.表[b"gvar"]
+            if glen < 20:
+                raise ValueError("gvar 表被截断了")
+            _gmaj, _gmin, axc, stc, sto, gc, flags, gvdo = _struct.unpack_from(">HHHHIHHI", b, goff)
+            if axc != len(轴们):
+                raise ValueError("gvar 的轴数与 fvar 不一致")
+            offsize = 4 if (flags & 1) else 2
+            if goff + 20 + (gc + 1) * offsize > len(b):
+                raise ValueError("gvar 表的偏移表被截断了")
+            self.gvar信息 = {
+                "off": goff, "axc": axc, "stc": stc, "sto": sto,
+                "gc": gc, "offsize": offsize, "gvdo": gvdo, "len": glen,
+            }
+        if b"HVAR" in self.表:
+            hoff, hlen = self.表[b"HVAR"]
+            if hlen < 20:
+                raise ValueError("HVAR 表被截断了")
+            _hmaj, _hmin, ivs_off, awm_off, _lsb, _rsb = _struct.unpack_from(">HHIIII", b, hoff)
+            if ivs_off <= 0 or ivs_off + 8 > hlen:
+                raise ValueError("HVAR 表被截断了")
+            ivs = hoff + ivs_off
+            fmt = _u16(b, ivs)
+            if fmt != 1:
+                raise ValueError("HVAR 的 ItemVariationStore 格式不支持")
+            rlo = self._u32(ivs + 2)
+            dcnt = _u16(b, ivs + 6)
+            rl = ivs + rlo
+            if rl + 4 > hoff + hlen:
+                raise ValueError("HVAR 表被截断了")
+            ac = _u16(b, rl)
+            rc = _u16(b, rl + 2)
+            if rl + 4 + rc * ac * 6 > hoff + hlen:
+                raise ValueError("HVAR 表被截断了")
+            区们 = []
+            for r in range(rc):
+                q = rl + 4 + r * ac * 6
+                区们.append([
+                    (_f2(b, q + a * 6), _f2(b, q + a * 6 + 2), _f2(b, q + a * 6 + 4))
+                    for a in range(ac)
+                ])
+            块们 = []
+            for k in range(dcnt):
+                do = self._u32(ivs + 8 + k * 4)
+                dq = ivs + do
+                if dq + 6 > hoff + hlen:
+                    raise ValueError("HVAR 表被截断了")
+                items = _u16(b, dq)
+                wdc = _u16(b, dq + 2)
+                ric = _u16(b, dq + 4)
+                if dq + 6 + ric * 2 > hoff + hlen:
+                    raise ValueError("HVAR 表被截断了")
+                ris = [_u16(b, dq + 6 + j * 2) for j in range(ric)]
+                start = dq + 6 + ric * 2
+                longw = bool(wdc & 0x8000)
+                wc = wdc & 0x7FFF
+                if wc > ric:
+                    raise ValueError("HVAR 的 wordDeltaCount 不合法")
+                row = (wc * 4 + (ric - wc) * 2) if longw else (wc * 2 + (ric - wc))
+                if start + items * row > hoff + hlen:
+                    raise ValueError("HVAR 表被截断了")
+                块们.append({"items": items, "long": longw, "wc": wc,
+                            "ris": ris, "start": start, "row": row})
+            amap = None
+            if awm_off:
+                q = hoff + awm_off
+                if q + 4 > hoff + hlen:
+                    raise ValueError("HVAR 表被截断了")
+                afmt = b[q]
+                ef = b[q + 1]
+                if afmt == 0:
+                    mc = _u16(b, q + 2)
+                    q += 4
+                elif afmt == 1:
+                    if q + 6 > hoff + hlen:
+                        raise ValueError("HVAR 表被截断了")
+                    mc = self._u32(q + 2)
+                    q += 6
+                else:
+                    raise ValueError("HVAR 的 DeltaSetIndexMap 格式不支持")
+                esz = ((ef & 0x30) >> 4) + 1
+                inside = (ef & 0x0F) + 1
+                if q + mc * esz > hoff + hlen:
+                    raise ValueError("HVAR 表被截断了")
+                amap = {"mc": mc, "q": q, "esz": esz, "inside": inside}
+            self.hvar信息 = {"ac": ac, "区们": 区们, "块们": 块们, "amap": amap}
+
+    def _wght轴(self):
+        if self.fvar轴们 is None:
+            return None
+        for a in self.fvar轴们:
+            if a[0] == "wght":
+                return a
+        return None
+
+    def _实例坐标(self, 字重: float):
+        """用户字重 → 各轴归一化坐标（已过 avar）；只认 wght，其余轴取默认 0。"""
+        轴们 = self.fvar轴们
+        widx = -1
+        for i, a in enumerate(轴们):
+            if a[0] == "wght":
+                widx = i
+                break
+        if widx < 0:
+            raise ValueError("这个可变字体没有 wght 轴")
+        mn, df, mx = 轴们[widx][1], 轴们[widx][2], 轴们[widx][3]
+        v = float(字重)
+        if v < df:
+            n = (v - df) / (df - mn)
+        elif v > df:
+            n = (v - df) / (mx - df)
+        else:
+            n = 0.0
+        坐标们 = [0.0] * len(轴们)
+        坐标们[widx] = n
+        for i in range(len(坐标们)):
+            m = self.avar图[i] if i < len(self.avar图) else None
+            if m:
+                坐标们[i] = _avar映(m, 坐标们[i])
+        return 坐标们
+
+    def _hvar增量(self, gid: int, 坐标们) -> float:
+        h = self.hvar信息
+        outer, inner = 0, gid
+        amap = h["amap"]
+        if amap is not None and amap["mc"] > 0:
+            idx = gid if gid < amap["mc"] else amap["mc"] - 1
+            q = amap["q"] + idx * amap["esz"]
+            b = self.数据
+            val = 0
+            for k in range(amap["esz"]):
+                val = (val << 8) | b[q + k]
+            inner = val & ((1 << amap["inside"]) - 1)
+            outer = val >> amap["inside"]
+        if outer >= len(h["块们"]):
+            return 0.0
+        d = h["块们"][outer]
+        if inner >= d["items"]:
+            return 0.0
+        b = self.数据
+        pos = d["start"] + inner * d["row"]
+        total = 0.0
+        for c, ri in enumerate(d["ris"]):
+            if d["long"]:
+                if c < d["wc"]:
+                    val = _i32(b, pos)
+                    pos += 4
+                else:
+                    val = _i16(b, pos)
+                    pos += 2
+            else:
+                if c < d["wc"]:
+                    val = _i16(b, pos)
+                    pos += 2
+                else:
+                    v = b[pos]
+                    val = v - 256 if v >= 128 else v
+                    pos += 1
+            if ri >= len(h["区们"]):
+                continue
+            sc = _区域标量(h["区们"][ri], 坐标们)
+            if sc != 0.0:
+                total += val * sc
+        return total
+
+    def _字形点数(self, gid: int):
+        """字形本身的点数（不含 4 个 phantom）：空字形 0；复合字形 = 组件数。"""
+        界 = self._字形区间(gid)
+        if 界 is None:
+            return 0
+        起, 止 = 界
+        n = self._i16(起)
+        if n >= 0:
+            if n == 0:
+                return 0
+            return self._u16(起 + 10 + (n - 1) * 2) + 1
+        p = 起 + 10
+        cnt = 0
+        while p + 4 <= 止:
+            f = self._u16(p)
+            p += 4
+            p += 4 if f & 0x0001 else 2
+            if f & 0x0008:
+                p += 2
+            elif f & 0x0040:
+                p += 4
+            elif f & 0x0080:
+                p += 8
+            cnt += 1
+            if f & 0x0020 == 0:
+                break
+        return cnt
+
+    def _gvar增量(self, gid, 原x, 原y, 端们, 复合, 坐标们):
+        """gvar 对 `gid` 的点增量（含 4 个 phantom 点位置）；返回 `(dx列表, dy列表)`。"""
+        信息 = self.gvar信息
+        n0 = len(原x)
+        总 = n0 + 4
+        dx = [0.0] * 总
+        dy = [0.0] * 总
+        if 信息 is None or gid >= 信息["gc"]:
+            return dx, dy
+        b = self.数据
+        goff = 信息["off"]
+        if 信息["offsize"] == 4:
+            a = self._u32(goff + 20 + gid * 4)
+            z = self._u32(goff + 20 + gid * 4 + 4)
+        else:
+            a = self._u16(goff + 20 + gid * 2) * 2
+            z = self._u16(goff + 20 + gid * 2 + 2) * 2
+        if z <= a or z - a < 4:
+            return dx, dy
+        起 = goff + 信息["gvdo"] + a
+        止 = goff + 信息["gvdo"] + z
+        if 止 > len(b):
+            止 = len(b)
+        tvc = self._u16(起)
+        元数 = tvc & 0x0FFF
+        共享点 = (tvc & 0x8000) != 0
+        数据起 = self._u16(起 + 2)
+        if 数据起 < 4 or 起 + 数据起 > 止:
+            raise ValueError("gvar 的数据偏移不合法")
+        axc = 信息["axc"]
+        p = 起 + 4
+        头止 = 起 + 数据起
+        元们 = []
+        for _k in range(元数):
+            if p + 4 > 头止:
+                raise ValueError("gvar 的元组头被截断了")
+            vsize = self._u16(p)
+            ti = self._u16(p + 2)
+            p += 4
+            if ti & 0x8000:
+                if p + 2 * axc > 头止:
+                    raise ValueError("gvar 的元组头被截断了")
+                peak = [_f2(b, p + j * 2) for j in range(axc)]
+                p += 2 * axc
+            else:
+                idx = ti & 0x0FFF
+                if idx >= 信息["stc"]:
+                    raise ValueError("gvar 引用了不存在的共享元组")
+                sq = goff + 信息["sto"] + idx * 2 * axc
+                peak = [_f2(b, sq + j * 2) for j in range(axc)]
+            if ti & 0x4000:
+                if p + 4 * axc > 头止:
+                    raise ValueError("gvar 的元组头被截断了")
+                lo = [_f2(b, p + j * 2) for j in range(axc)]
+                hi = [_f2(b, p + 2 * axc + j * 2) for j in range(axc)]
+                p += 4 * axc
+            else:
+                lo = [min(0.0, x) for x in peak]
+                hi = [max(0.0, x) for x in peak]
+            元们.append((vsize, ti, lo, peak, hi))
+        q = 起 + 数据起
+
+        def 读点列(qq):
+            if qq >= 止:
+                raise ValueError("gvar 的点号被截断了")
+            b0 = b[qq]
+            qq += 1
+            总数 = b0
+            if b0 & 0x80:
+                if qq >= 止:
+                    raise ValueError("gvar 的点号被截断了")
+                总数 = ((b0 & 0x7F) << 8) | b[qq]
+                qq += 1
+            if 总数 == 0:
+                return None, qq
+            pts = []
+            while len(pts) < 总数:
+                if qq >= 止:
+                    raise ValueError("gvar 的点号被截断了")
+                hdr = b[qq]
+                qq += 1
+                n = (hdr & 0x7F) + 1
+                字 = bool(hdr & 0x80)
+                if len(pts) + n > 总数:
+                    raise ValueError("gvar 的点号不合法")
+                for _i in range(n):
+                    if 字:
+                        if qq + 2 > 止:
+                            raise ValueError("gvar 的点号被截断了")
+                        v = (b[qq] << 8) | b[qq + 1]
+                        qq += 2
+                    else:
+                        if qq >= 止:
+                            raise ValueError("gvar 的点号被截断了")
+                        v = b[qq]
+                        qq += 1
+                    pts.append(v)
+            出 = []
+            cur = 0
+            for v in pts:
+                cur += v
+                出.append(cur)
+            return 出, qq
+
+        def 读增量列(qq, n):
+            出 = []
+            while len(出) < n:
+                if qq >= 止:
+                    raise ValueError("gvar 的增量数据被截断了")
+                ctl = b[qq]
+                qq += 1
+                cnt = (ctl & 0x3F) + 1
+                种 = ctl & 0xC0
+                if len(出) + cnt > n:
+                    raise ValueError("gvar 的增量数据不合法")
+                if 种 == 0x80:
+                    出.extend([0] * cnt)
+                elif 种 == 0x40:
+                    if qq + cnt * 2 > 止:
+                        raise ValueError("gvar 的增量数据被截断了")
+                    for _j in range(cnt):
+                        v = (b[qq] << 8) | b[qq + 1]
+                        qq += 2
+                        if v & 0x8000:
+                            v -= 0x10000
+                        出.append(v)
+                elif 种 == 0xC0:
+                    if qq + cnt * 4 > 止:
+                        raise ValueError("gvar 的增量数据被截断了")
+                    for _j in range(cnt):
+                        v = (b[qq] << 24) | (b[qq + 1] << 16) | (b[qq + 2] << 8) | b[qq + 3]
+                        qq += 4
+                        if v & 0x80000000:
+                            v -= 0x100000000
+                        出.append(v)
+                else:
+                    if qq + cnt > 止:
+                        raise ValueError("gvar 的增量数据被截断了")
+                    for _j in range(cnt):
+                        v = b[qq]
+                        qq += 1
+                        if v >= 128:
+                            v -= 256
+                        出.append(v)
+            return 出, qq
+
+        共享列 = None
+        if 共享点:
+            共享列, q = 读点列(q)
+
+        已触 = [False] * 总
+        for (vsize, ti, lo, peak, hi) in 元们:
+            tq0 = q
+            if ti & 0x2000:
+                列, tq = 读点列(q)
+            else:
+                列 = 共享列
+                tq = q
+            npt = 总 if 列 is None else len(列)
+            xd, tq = 读增量列(tq, npt)
+            yd, tq = 读增量列(tq, npt)
+            q = tq0 + vsize
+            if q > 止:
+                raise ValueError("gvar 的元组数据越界")
+            sc = _区域标量(list(zip(lo, peak, hi)), 坐标们)
+            if sc == 0.0:
+                continue
+            if 列 is None:
+                for i in range(总):
+                    dx[i] += xd[i] * sc
+                    dy[i] += yd[i] * sc
+                    已触[i] = True
+            else:
+                for j, pi in enumerate(列):
+                    if 0 <= pi < 总:
+                        dx[pi] += xd[j] * sc
+                        dy[pi] += yd[j] * sc
+                        已触[pi] = True
+
+        if not 复合:
+            start = 0
+            for k in range(len(端们)):
+                end = 端们[k]
+                if end < start or end >= n0:
+                    break
+                inds = [i for i in range(start, end + 1) if 已触[i]]
+                if inds:
+                    if len(inds) == 1:
+                        di = inds[0]
+                        for i in range(start, end + 1):
+                            if not 已触[i]:
+                                dx[i] = dx[di]
+                                dy[i] = dy[di]
+                    else:
+                        解法 = []
+                        m = len(inds)
+                        for a_i in range(m):
+                            p_i = inds[a_i]
+                            q_i = inds[(a_i + 1) % m]
+                            if p_i < q_i:
+                                rng = range(p_i + 1, q_i)
+                            else:
+                                rng = list(range(p_i + 1, end + 1)) + list(range(start, q_i))
+                            for i in rng:
+                                if not 已触[i]:
+                                    dx[i] = _iup插(原x, dx, i, p_i, q_i)
+                                    dy[i] = _iup插(原y, dy, i, p_i, q_i)
+                start = end + 1
+        return dx, dy
 
     # -- 轮廓 ---------------------------------------------------------------
     def _字形区间(self, gid):
@@ -704,21 +1202,23 @@ class _字体:
             return None
         return glyf + a, glyf + min(z, glyf_len)
 
-    def 路径们(self, gid: int):
+    def 路径们(self, gid: int, 坐标们=None):
         """通用路径：glyf 走二次贝塞尔、CFF 走三次（光栅化只用这一个入口）。"""
         if self.轮廓 == _GLYF:
-            return _glyf路径(self.轮廓们(gid))
+            return _glyf路径(self.轮廓们(gid, 坐标们))
+        if 坐标们 is not None:
+            raise ValueError("这个字体是 CFF 轮廓，不支持可变实例（只做 glyf + gvar）")
         if self.cff is None:
             raise ValueError("这个字体标着 CFF，却没解出 CFF 表")
         return _type2路径(self.cff, self.数据, gid)
 
-    def 轮廓们(self, gid: int):
+    def 轮廓们(self, gid: int, 坐标们=None):
         """取一个字形的轮廓（复合递归展开）：`[[_点, …], …]`。"""
         出 = []
-        self._收轮廓(gid, 0, 0.0, 0.0, 出, None)
+        self._收轮廓(gid, 0, 0.0, 0.0, 出, None, 坐标们)
         return 出
 
-    def _收轮廓(self, gid, 深度, 平移x, 平移y, 出, 变换):
+    def _收轮廓(self, gid, 深度, 平移x, 平移y, 出, 变换, 坐标们=None):
         if 深度 > 8:
             raise ValueError("字形的复合嵌套太深（可能是坏字体）")
         变 = 变换 if 变换 is not None else [1.0, 0.0, 0.0, 1.0, 平移x, 平移y]
@@ -767,6 +1267,16 @@ class _字体:
                     y += i16(p)
                     p += 2
                 ys.append(y)
+            if 坐标们 is not None and self.gvar信息 is not None and 点数 > 0:
+                端们 = [u16(末端们 + k * 2) for k in range(n)]
+                dxs, dys = self._gvar增量(
+                    gid, [float(v) for v in xs], [float(v) for v in ys], 端们, False, 坐标们)
+                xs2 = []
+                ys2 = []
+                for i in range(点数):
+                    xs2.append(float(xs[i]) + dxs[i])
+                    ys2.append(float(ys[i]) + dys[i])
+                xs, ys = xs2, ys2
             起i = 0
             for k in range(n):
                 末 = u16(末端们 + k * 2)
@@ -783,6 +1293,7 @@ class _字体:
                 起i = 末 + 1
         else:
             p = 起 + 10
+            组件们 = []
             while True:
                 if p + 4 > 止:
                     break
@@ -818,6 +1329,21 @@ class _字体:
                     tx, ty = a1, a2      # ARGS_ARE_XY_VALUES：参数就是位移
                 else:
                     tx, ty = 0.0, 0.0    # 点对齐（罕见）：忽略位移，只保留缩放
+                组件们.append((f, gi, tx, ty, m))
+                if f & 0x0020 == 0:
+                    break
+            if 坐标们 is not None and self.gvar信息 is not None and 组件们:
+                ncomp = len(组件们)
+                dxs, dys = self._gvar增量(
+                    gid, [0.0] * ncomp, [0.0] * ncomp, None, True, 坐标们)
+                新 = []
+                for ci, (f, gi, tx, ty, m) in enumerate(组件们):
+                    if f & 0x0002:
+                        tx = tx + dxs[ci]
+                        ty = ty + dys[ci]
+                    新.append((f, gi, tx, ty, m))
+                组件们 = 新
+            for (f, gi, tx, ty, m) in 组件们:
                 局部 = [
                     变[0] * m[0] + 变[2] * m[1],
                     变[1] * m[0] + 变[3] * m[1],
@@ -826,13 +1352,76 @@ class _字体:
                     变[0] * tx + 变[2] * ty + 变[4],
                     变[1] * tx + 变[3] * ty + 变[5],
                 ]
-                self._收轮廓(gi, 深度 + 1, 0.0, 0.0, 出, 局部)
-                if f & 0x0020 == 0:
-                    break
+                self._收轮廓(gi, 深度 + 1, 0.0, 0.0, 出, 局部, 坐标们)
 
 
 def _signed8(v: int) -> int:
     return v - 256 if v >= 128 else v
+
+
+# ---------------------------------------------------------------------------
+# 可变字体帮手（M342）
+# ---------------------------------------------------------------------------
+
+def _avar映(图, n: float) -> float:
+    """avar 的分段线性映射（`图` = [(from, to), …]，按 from 递增）。"""
+    if not 图:
+        return n
+    if n <= 图[0][0]:
+        return 图[0][1]
+    if n >= 图[-1][0]:
+        return 图[-1][1]
+    for i in range(len(图) - 1):
+        a0, t0 = 图[i]
+        a1, t1 = 图[i + 1]
+        if n <= a1:
+            if a1 == a0:
+                return t1
+            t = (n - a0) / (a1 - a0)
+            return t0 + t * (t1 - t0)
+    return 图[-1][1]
+
+
+def _区域标量(区, 坐标们) -> float:
+    """一个 variation region 在给定归一化坐标上的标量（OpenType 口径）。"""
+    sc = 1.0
+    for ai in range(len(区)):
+        lo, pk, hi = 区[ai]
+        if pk == 0.0:
+            continue
+        if lo > pk or pk > hi:
+            continue
+        if lo < 0.0 and hi > 0.0:
+            continue
+        v = 坐标们[ai] if ai < len(坐标们) else 0.0
+        if v == pk:
+            continue
+        if v <= lo or hi <= v:
+            return 0.0
+        if v < pk:
+            sc *= (v - lo) / (pk - lo)
+        else:
+            sc *= (v - hi) / (pk - hi)
+    return sc
+
+
+def _iup插(原, 增量, i: int, p: int, q: int) -> float:
+    """IUP：单个未触点在前后两个已触点之间插值（与 fontTools `iup_segment` 同式）。"""
+    x1, x2 = 原[p], 原[q]
+    d1, d2 = 增量[p], 增量[q]
+    if x1 == x2:
+        return d1 if d1 == d2 else 0.0
+    if x1 > x2:
+        x1, x2 = x2, x1
+        d1, d2 = d2, d1
+    scale = (d2 - d1) / (x2 - x1)
+    x = 原[i]
+    if x <= x1:
+        return d1
+    if x >= x2:
+        return d2
+    nudge = (x - x1) * scale
+    return d1 + nudge
 
 
 # ---------------------------------------------------------------------------
@@ -1083,16 +1672,62 @@ def 包含(句柄, 字) -> bool:
     return f.字形号(c) != 0
 
 
-def 字形前进(句柄, 字) -> int:
-    """`hmtx` 里的 advance（font units；`em` 就是 unitsPerEm）。缺字报错。"""
-    f = _取字体("字形前进", [句柄, 字], 0)
-    c = _取一字("字形前进", [句柄, 字], 1)
+def _取字重选项(名: str, f, 选):
+    """选项里的 `字重`（M342）：没给给 `None`（不取实例，旧行为）；给了校验并返回浮点。"""
+    if "字重" not in 选:
+        return None
+    v = 选["字重"]
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise RunTypeError(
+            f"「{名}」的选项「字重」要数字，但收到「{_display(v)}」")
+    x = float(v)
+    if not _math.isfinite(x):
+        raise RunValueError(
+            f"「{名}」的选项「字重」要有限数字（收到 {_数文本(x)}）")
+    if f.fvar轴们 is None:
+        raise RunValueError(
+            f"「{名}」的选项「字重」用不了：这个字体不是可变字体")
+    ax = f._wght轴()
+    if ax is None:
+        raise RunValueError(
+            f"「{名}」的选项「字重」用不了：这个可变字体没有 wght 轴")
+    if f.轮廓 != _GLYF:
+        raise RunValueError(
+            f"「{名}」的选项「字重」用不了：这个字体是 CFF 轮廓，只支持 glyf + gvar")
+    mn, _df, mx = ax[1], ax[2], ax[3]
+    if x < mn or x > mx:
+        raise RunValueError(
+            f"「{名}」的选项「字重」要在 {_数文本(mn)} 到 {_数文本(mx)} 之间（收到 {_数文本(v)}）")
+    return x
+
+
+def 字形前进(句柄, 字, 选项=None) -> int:
+    """`hmtx` 里的 advance（font units；`em` 就是 unitsPerEm）。缺字报错。
+
+    可变字体（M342）可给第三个参数 `选项` = `{"字重": 400}`（有 HVAR 走 HVAR，
+    否则走 gvar 的 phantom point[1]；不传就是默认实例）。
+    """
+    f = _取字体("字形前进", [句柄, 字, 选项], 0)
+    c = _取一字("字形前进", [句柄, 字, 选项], 1)
+    if 选项 is None:
+        选 = {}
+    elif isinstance(选项, dict):
+        选 = dict(选项)
+    else:
+        raise RunTypeError(
+            f"「字形前进」的选项要字典（或省略），但收到「{_display(选项)}」")
+    for k in 选:
+        if k != "字重":
+            raise RunValueError(
+                f"「字形前进」不认识的选项「{k}」（只有 `字重`）")
+    字重 = _取字重选项("字形前进", f, 选)
     gid = f.字形号(c)
     if gid == 0:
         raise RunValueError(
             f"字「{c}」不在这个字体里",
             hint="先用 `字体.包含(句柄, 字)` 判一下，别拿缺字当正常结果")
-    return f.前进(gid)
+    坐标们 = None if 字重 is None else f._实例坐标(字重)
+    return f.前进(gid, 坐标们)
 
 
 def 栅格化(句柄, 字, 尺寸: int = 64, 选项=None):
@@ -1100,7 +1735,9 @@ def 栅格化(句柄, 字, 尺寸: int = 64, 选项=None):
 
     口径：**字身框（em 方框）等比映射**到 `尺寸 - 2*边距` 的方块，四周留边距
     （默认 `round(尺寸*0.03)`）；非零环绕 + 4×4 超采样。
-    `选项`：`{"边距": 2, "抗锯齿": 真}`。
+    `选项`：`{"边距": 2, "抗锯齿": 真, "字重": 400}`。
+    `字重` 只对可变字体（`fvar` 的 wght 轴 + `gvar`，M342）有效：按实例取字形
+    （例如 Noto Sans/Serif SC 默认 Thin，可栅格化到 Regular 400）；不传 = 默认实例。
     """
     from .图像 import JishiImage
 
@@ -1121,9 +1758,9 @@ def 栅格化(句柄, 字, 尺寸: int = 64, 选项=None):
         raise RunTypeError(
             f"「栅格化」的选项要字典（或省略），但收到「{_display(选项)}」")
     for k in 选:
-        if k not in ("边距", "抗锯齿"):
+        if k not in ("边距", "抗锯齿", "字重"):
             raise RunValueError(
-                f"「栅格化」不认识的选项「{k}」（只有 `边距` 与 `抗锯齿`）")
+                f"「栅格化」不认识的选项「{k}」（只有 `边距`、`抗锯齿` 与 `字重`）")
     默认边距 = round(尺寸 * 0.03)
     if "边距" in 选:
         边距 = 选["边距"]
@@ -1142,13 +1779,15 @@ def 栅格化(句柄, 字, 尺寸: int = 64, 选项=None):
                 f"「栅格化」的选项「抗锯齿」要真/假，但收到「{_display(抗锯齿)}」")
     else:
         抗锯齿 = True
+    字重 = _取字重选项("栅格化", f, 选)
     gid = f.字形号(c)
     if gid == 0:
         raise RunValueError(
             f"字「{c}」不在这个字体里",
             hint="先用 `字体.包含(句柄, 字)` 判一下，别拿缺字当正常结果")
     try:
-        路径们 = f.路径们(gid)
+        坐标们 = None if 字重 is None else f._实例坐标(字重)
+        路径们 = f.路径们(gid, 坐标们)
     except ValueError as e:
         raise RunValueError(str(e))
     em = float(f.em)
@@ -1162,7 +1801,8 @@ def 载入(源, 选项=None) -> str:
     """M311：把字体载入「图形」的文字系统（返回字族名，之后 `图形.文本` 默认用它）。
 
     `源` = 字体文件路径（走 `资源` 统一解析）或字体字节（`.ttf`/`.otf`）；
-    `选项` = `{"名": "标题字", "回退": "serif"}`（都可省；名字缺省按字节算一个稳定名）。
+    `选项` = `{"名": "标题字", "回退": "serif", "字重": 400}`（都可省；名字缺省按字节
+    算一个稳定名；`字重` 只对可变字体的 wght 轴有效，M342）。
     坏文件明确报错（与 `字体.打开` 同一套文案）。**只在页面 / 窗口 / 小游戏里有。**
     """
     from ..errors import RunError

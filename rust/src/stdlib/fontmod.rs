@@ -94,6 +94,75 @@ fn 选项布尔(名: &str, 选: &HashMap<String, Val>, 键: &str, 默认: bool) 
     }
 }
 
+/// 数字输入 → `(f64, 文案写法)`；只收整数与小数（布尔 / 文本 / 精确小数不算，与 Python 一致）。
+fn 取数字(v: &Val) -> Option<(f64, String)> {
+    match v {
+        Val::Int(i) => Some((i.get() as f64, i.get().to_string())),
+        Val::Float(x) => Some((*x, crate::font::数文本(*x))),
+        _ => None,
+    }
+}
+
+/// 选项里的 `字重`（M342）：没给给 `None`；给了按与 Python 逐字一致的文案校验。
+fn 取字重选项(
+    名: &str,
+    f: &crate::font::Font,
+    选: &HashMap<String, Val>,
+) -> Result<Option<f64>, JishiError> {
+    let v = match 选.get("字重") {
+        None => return Ok(None),
+        Some(v) => v,
+    };
+    let (x, txt) = match 取数字(v) {
+        Some(t) => t,
+        None => {
+            return Err(err(
+                "类型错误",
+                format!("「{名}」的选项「字重」要数字，但收到「{}」", display(v)),
+            ))
+        }
+    };
+    if !x.is_finite() {
+        return Err(err(
+            "值错误",
+            format!("「{名}」的选项「字重」要有限数字（收到 {txt}）"),
+        ));
+    }
+    if f.fvar轴们.is_none() {
+        return Err(err(
+            "值错误",
+            format!("「{名}」的选项「字重」用不了：这个字体不是可变字体"),
+        ));
+    }
+    let ax = match f.wght轴() {
+        Some(a) => a,
+        None => {
+            return Err(err(
+                "值错误",
+                format!("「{名}」的选项「字重」用不了：这个可变字体没有 wght 轴"),
+            ))
+        }
+    };
+    if f.轮廓 != crate::font::轮廓源::Glyf {
+        return Err(err(
+            "值错误",
+            format!("「{名}」的选项「字重」用不了：这个字体是 CFF 轮廓，只支持 glyf + gvar"),
+        ));
+    }
+    let (mn, _df, mx) = ax;
+    if x < mn || x > mx {
+        return Err(err(
+            "值错误",
+            format!(
+                "「{名}」的选项「字重」要在 {} 到 {} 之间（收到 {txt}）",
+                crate::font::数文本(mn),
+                crate::font::数文本(mx)
+            ),
+        ));
+    }
+    Ok(Some(x))
+}
+
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "字体";
         "打开" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
@@ -134,9 +203,34 @@ pub(crate) fn module() -> HashMap<String, Val> {
             Ok(Val::Bool(f.字形号(c) != 0))
         },
         "字形前进" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
-            need("字形前进", args, 2)?;
+            need_range("字形前进", args, 2, 3)?;
             let f = 取字体("字形前进", args, 0)?;
             let c = 取一字("字形前进", args, 1)?;
+            let 选: HashMap<String, Val> = match args.get(2) {
+                None | Some(Val::None_) => HashMap::new(),
+                Some(Val::Dict(d)) => {
+                    let mut m = HashMap::new();
+                    for (k, v) in d.borrow().iter() {
+                        m.insert(as_text(k), v.clone());
+                    }
+                    m
+                }
+                Some(other) => {
+                    return Err(err(
+                        "类型错误",
+                        format!("「字形前进」的选项要字典（或省略），但收到「{}」", display(other)),
+                    ))
+                }
+            };
+            for k in 选.keys() {
+                if k != "字重" {
+                    return Err(err(
+                        "值错误",
+                        format!("「字形前进」不认识的选项「{k}」（只有 `字重`）"),
+                    ));
+                }
+            }
+            let 字重 = 取字重选项("字形前进", &f, &选)?;
             let gid = f.字形号(c);
             if gid == 0 {
                 return Err(crate::err_with_hint(
@@ -145,7 +239,11 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     "先用 `字体.包含(句柄, 字)` 判一下，别拿缺字当正常结果".to_string(),
                 ));
             }
-            Ok(Val::Int(JInt::new(f.前进(gid) as i128)))
+            let 坐标们 = match 字重 {
+                None => None,
+                Some(w) => Some(f.实例坐标(w).map_err(|m| err("值错误", m))?),
+            };
+            Ok(Val::Int(JInt::new(f.前进(gid, 坐标们.as_deref()) as i128)))
         },
         "栅格化" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("栅格化", args, 2, 4)?;
@@ -185,10 +283,10 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 }
             };
             for k in 选.keys() {
-                if k != "边距" && k != "抗锯齿" {
+                if k != "边距" && k != "抗锯齿" && k != "字重" {
                     return Err(err(
                         "值错误",
-                        format!("「栅格化」不认识的选项「{k}」（只有 `边距` 与 `抗锯齿`）"),
+                        format!("「栅格化」不认识的选项「{k}」（只有 `边距`、`抗锯齿` 与 `字重`）"),
                     ));
                 }
             }
@@ -202,6 +300,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 ));
             }
             let 抗锯齿 = 选项布尔("栅格化", &选, "抗锯齿", true)?;
+            let 字重 = 取字重选项("栅格化", &f, &选)?;
             let gid = f.字形号(c);
             if gid == 0 {
                 return Err(crate::err_with_hint(
@@ -210,7 +309,11 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     "先用 `字体.包含(句柄, 字)` 判一下，别拿缺字当正常结果".to_string(),
                 ));
             }
-            let 路径们 = f.路径们(gid).map_err(|m| err("值错误", m))?;
+            let 坐标们 = match 字重 {
+                None => None,
+                Some(w) => Some(f.实例坐标(w).map_err(|m| err("值错误", m))?),
+            };
+            let 路径们 = f.路径们(gid, 坐标们.as_deref()).map_err(|m| err("值错误", m))?;
             let em = f.em as f64;
             let 满 = (尺寸u as f64) - 2.0 * (边距 as f64);
             let 线们 = crate::font::摊平路径(&路径们, em, 满, 边距 as f64, 0.1);
@@ -241,10 +344,11 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 }
             };
             // 用自带解析器验一遍：坏文件在这里明确报错（文案与「字体.打开」同一套）
-            crate::font::Font::打开(数据.clone(), &标签).map_err(|m| err("文件错误", m))?;
+            let 字体 = crate::font::Font::打开(数据.clone(), &标签).map_err(|m| err("文件错误", m))?;
 
             let mut 名: Option<String> = None;
             let mut 回退 = "sans-serif".to_string();
+            let mut 字重: Option<f64> = None;
             if let Some(o) = args.get(1) {
                 if !matches!(o, Val::None_) {
                     let 选 = match o {
@@ -263,10 +367,10 @@ pub(crate) fn module() -> HashMap<String, Val> {
                         }
                     };
                     for k in 选.keys() {
-                        if k != "名" && k != "回退" {
+                        if k != "名" && k != "回退" && k != "字重" {
                             return Err(err(
                                 "值错误",
-                                format!("「载入」不认识的选项「{k}」（只有 `名` 与 `回退`）"),
+                                format!("「载入」不认识的选项「{k}」（只有 `名`、`回退` 与 `字重`）"),
                             ));
                         }
                     }
@@ -313,6 +417,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                             ));
                         }
                     }
+                    字重 = 取字重选项("载入", &字体, &选)?;
                 }
             }
             // 没起名：按字节算一个稳定名字（同一份字体两次载入同名；不同字体不同名）
@@ -331,15 +436,16 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 "font/ttf"
             };
             let b64 = super::encode::b64_encode_pub(&数据);
-            super::browser::host_call(
-                "载字体",
-                &[
-                    Val::Str(名.as_str().into()),
-                    Val::Str(mime.into()),
-                    Val::Str(b64.into()),
-                    Val::Str(回退.into()),
-                ],
-            )?;
+            let mut 参 = vec![
+                Val::Str(名.as_str().into()),
+                Val::Str(mime.into()),
+                Val::Str(b64.into()),
+                Val::Str(回退.into()),
+            ];
+            if let Some(w) = 字重 {
+                参.push(Val::Str(crate::font::数文本(w).into()));
+            }
+            super::browser::host_call("载字体", &参)?;
             Ok(Val::Str(名.into()))
         },
     }

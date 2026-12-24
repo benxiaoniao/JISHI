@@ -22,7 +22,7 @@
   "stdlib/场景.py": "6fda7dd1f45d9864",
   "stdlib/声音.py": "b2d5a0c8606e18ad",
   "stdlib/外部.py": "24d9f2b46986317b",
-  "stdlib/字体.py": "1046995011f1061a",
+  "stdlib/字体.py": "27f7c05b7415aac5",
   "stdlib/字节.py": "b56865c60745df07",
   "stdlib/存档.py": "7af25c2dd85b9b6e",
   "stdlib/容器.py": "51e9b168b006cf56",
@@ -1342,7 +1342,7 @@
     },
     {
      "name": "字形前进",
-     "sig": "字形前进(句柄, 字)",
+     "sig": "字形前进(句柄, 字, 选项=空)",
      "doc": "`hmtx` 里的 advance（font units；`em` 就是 unitsPerEm）。缺字报错。"
     },
     {
