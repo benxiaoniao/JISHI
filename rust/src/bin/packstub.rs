@@ -1474,20 +1474,24 @@ fn 概况(包: &包, 档: 形态::档, 菜单组参: &str, 已装档: Option<形
     } else {
         包.名字.clone()
     };
-    let 已装 = 已装档
-        .and_then(|d| 形态::已装目录(&包.名字, d))
-        .and_then(|p| jishi_ffi::installer::读已装(&p))
+    let 已装目录 = 已装档.and_then(|d| 形态::已装目录(&包.名字, d));
+    let 已装 = 已装目录
+        .as_ref()
+        .and_then(|p| jishi_ffi::installer::读已装(p))
         .map(|x| x.版本);
     let 菜单组 = if 菜单组参.trim().is_empty() {
         包.开始菜单组.clone()
     } else {
         菜单组参.trim().to_string()
     };
+    // M337（D24）：默认目录**优先装回原处**（读注册表 `InstallLocation`）——
+    // 用户当初装在自定义目录，升级/重装不给 `--目标` 时不该在默认位置再装一份。
+    let 默认目录 = 已装目录.unwrap_or_else(|| 形态::默认目录(&名字, 档));
     向导::概况 {
         名字: 包.显示名.clone(),
         版本: 包.版本.clone(),
         字节数: 包.文件们.iter().map(|(_, 大小, _)| *大小).sum(),
-        默认目录: 形态::默认目录(&名字, 档),
+        默认目录,
         已装,
         许可: 包.许可.clone(),
         组件: 包.组件.clone(),
@@ -1523,17 +1527,13 @@ fn 绝对路径(p: &Path) -> PathBuf {
         .unwrap_or_else(|_| p.to_path_buf())
 }
 
-fn 默认安装目录(名字: &str) -> PathBuf {
-    // %LOCALAPPDATA% 是「当前用户、不需要管理员」的安装位置（Chrome / VS Code
-    // 的用户级安装都在这）。**装到 Program Files 要提权，那不是这一版要的。**
-    let 基 = env::var("LOCALAPPDATA")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            let home = env::var("USERPROFILE").unwrap_or_else(|_| ".".to_string());
-            format!("{home}\\AppData\\Local")
-        });
-    Path::new(&基).join("Programs").join(名字)
+/// M337（D24）：不给 `--目标` 时装到哪 —— 原来装过就**装回原处**（注册表
+/// `InstallLocation` 且目录里清单还在），否则走该档默认目录。
+///
+/// 以前这里只写不读 `InstallLocation`：用户当初选自定义目录，升级装出第二份。
+fn 默认目标目录(名字: &str, 档: 形态::档) -> PathBuf {
+    let 名 = if 名字.is_empty() { "程序" } else { 名字 };
+    形态::已装目录(名, 档).unwrap_or_else(|| 形态::默认目录(名, 档))
 }
 
 /// 进度回调：`(0..=1, 一句话)` —— 装到哪一步了。
@@ -3350,7 +3350,9 @@ fn main() -> ExitCode {
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
-                    默认安装目录(if 包.名字.is_empty() { "程序" } else { &包.名字 })
+                    // M337（D24）：不给 `--目标` 时按「原来装在哪」算
+                    let 档 = 形态::已装档(&包.名字).unwrap_or(形态::档::每用户);
+                    默认目标目录(&包.名字, 档)
                 });
             let 已装 = jishi_ffi::installer::读已装(&绝对路径(&查目录));
             match &已装 {
@@ -3381,10 +3383,8 @@ fn main() -> ExitCode {
             let 目录 = 目标参数
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
-                    形态::默认目录(
-                        if 包.名字.is_empty() { "程序" } else { &包.名字 },
-                        形态::档::每用户,
-                    )
+                    let 档 = 形态::已装档(&包.名字).unwrap_or(形态::档::每用户);
+                    默认目标目录(&包.名字, 档)
                 });
             let 文 = 诊断文(&包, &目录);
             if !导出诊断 {
@@ -3701,12 +3701,11 @@ fn main() -> ExitCode {
                 };
             }
 
-            let 目标 = 目标参数.map(PathBuf::from).unwrap_or_else(|| {
-                形态::默认目录(
-                    if 包.名字.is_empty() { "程序" } else { &包.名字 },
-                    档,
-                )
-            });
+            // M337（D24）：不给 `--目标` 时 —— 升级/重装**装回原处**（读回
+            // `InstallLocation`），全新安装才用该档默认目录。
+            let 目标 = 目标参数
+                .map(PathBuf::from)
+                .unwrap_or_else(|| 默认目标目录(&包.名字, 档));
             // 命令行 > 清单里的默认（`开始菜单组`）> 空（直接放「所有程序」下）
             let 菜单组 = if 菜单组参.trim().is_empty() {
                 包.开始菜单组.clone()

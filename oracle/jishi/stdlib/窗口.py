@@ -134,12 +134,16 @@ _锁 = threading.Lock()
 def _找引擎():
     """`jishi-wasm.js` 与 `jishi_wasm.wasm` 在哪个目录（找不到返回空串）。
 
-    顺序：装好的发行布局（可执行文件旁边）→ 开发时的 `site/` → `wasm/` 构建产物。
+    顺序：装好的发行布局（可执行文件旁边 → 旁边的 `bin/` / 上一级的 `bin/`
+    ——M337 起后者给 `--自带运行时` 的 `app/应用.exe` 用）→ 开发时的 `site/` → `wasm/` 构建产物。
     """
     这里 = os.path.dirname(os.path.abspath(__file__))
     仓库 = os.path.abspath(os.path.join(这里, "..", "..", ".."))
+    程序目录 = os.path.dirname(os.path.abspath(sys.executable))
     候选 = [
-        os.path.dirname(os.path.abspath(sys.executable)),
+        程序目录,
+        os.path.join(程序目录, "bin"),
+        os.path.join(os.path.dirname(程序目录), "bin"),
         os.path.join(仓库, "site"),
         os.path.join(仓库, "wasm"),
     ]

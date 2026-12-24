@@ -402,9 +402,13 @@ def test_降级页只在往低版本装时出现(tmp_path, 装处):
     assert 码 == 0 and "HAS_DOWNGRADE = false" in 文, 文[-400:]
 
     # 英文页：这一页的文案也得是英文（整页一个中文字都没有）
+    #
+    # ⚠️ M337（D24）起页面默认目录会预填「已装原处」（这里是 `build/m289装<pid>`
+    #    —— 用户数据，路径里有中文不算法案文漏译），扫之前要求先把用户目录剔掉。
     码, 文 = _跑([旧包, "--语言", "en", "--打印页面"])
     assert 码 == 0
-    漏 = "".join(c for c in 文 if "\u4e00" <= c <= "\u9fff")
+    扫 = 文.replace(str(目录), "")
+    漏 = "".join(c for c in 扫 if "\u4e00" <= c <= "\u9fff")
     assert not 漏, f"英文页里混进了中文：{漏}"
 
 

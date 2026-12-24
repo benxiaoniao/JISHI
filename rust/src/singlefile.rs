@@ -86,6 +86,30 @@ pub fn 读自载荷() -> Option<(Vec<u8>, Vec<u8>)> {
     Some((码.to_vec(), 源.to_vec()))
 }
 
+/// 读**另一个文件**尾部的载荷（M337：`bin\jishi.exe "app\应用.exe"` —— 引擎把
+/// 单文件应用当程序跑，D25）。
+///
+/// 先只读末尾 40 字节看魔数，再整份读 —— 普通脚本（`.jsh`）只需一次很便宜的
+/// 尾部读，不会为了「看一眼是不是单文件应用」把大文件整份吞进内存。
+pub fn 读文件载荷(路径: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(路径).ok()?;
+    let 长 = f.metadata().ok()?.len() as usize;
+    if 长 < 尾部长 {
+        return None;
+    }
+    let mut 尾 = [0u8; 尾部长];
+    f.seek(SeekFrom::End(-(尾部长 as i64))).ok()?;
+    f.read_exact(&mut 尾).ok()?;
+    if &尾[32..40] != 魔数 {
+        return None;
+    }
+    drop(f);
+    let 全 = fs::read(路径).ok()?;
+    let (码, 源) = 拆载荷(&全)?;
+    Some((码.to_vec(), 源.to_vec()))
+}
+
 /// 把 `(字节码, 源码)` 打进 `exe 字节` 的副本，返回新文件的字节。
 ///
 /// 纯函数（不碰文件系统）—— 判据可以直接测它，不用真写 exe。

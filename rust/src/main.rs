@@ -362,12 +362,109 @@ fn usage() {
     eprintln!("      jishi-rs mcp               # MCP 服务器（stdio，R7.4）");
 }
 
+/// 单文件应用**自己的**开关（不是传给应用的参数）。
+///
+/// M337：`--查看/--解包` 只在**第一个参数**位置算自有开关；`--停顿/--不停`
+/// （含英文别名）在 `--` 之前任意位置算自有开关 —— 其余参数一律交给应用。
+const 单文件查看: &[&str] = &["--查看", "--info"];
+const 单文件解包: &[&str] = &["--解包", "--unpack"];
+const 单文件停顿开关: &[&str] = &["--停顿", "--pause", "--不停", "--no-pause"];
+
+/// 已知的基石 CLI 子命令（出现在单文件应用第一个参数时 = 「当引擎用」）。
+fn 是引擎子命令(首: &str) -> bool {
+    matches!(
+        首,
+        "单文件" | "--single-file" | "打包单文件"
+            | "打包" | "--pack"
+            | "格式化" | "--format"
+            | "源码静态检查" | "静态检查" | "--check"
+            | "安装" | "卸载" | "列表" | "发布" | "索引" | "检查"
+            | "升级" | "医生" | "--doctor"
+            | "新项目" | "--new" | "新包" | "--new-package" | "新建包"
+            | "新服务" | "--new-service" | "新建服务" | "建站" | "--site"
+            | "教程" | "--tutorial" | "测试" | "--test" | "自测"
+            | "错误" | "--errcode" | "调试" | "--debug"
+            | "lsp" | "--lsp" | "dap" | "--dap" | "mcp" | "--mcp"
+            | "构建wasm" | "--build-wasm" | "帮助"
+    )
+}
+
+/// M337：单文件应用这次**是不是跑内置程序**（而不是当 CLI 引擎）。
+///
+/// 规则（写进 `docs/嵌入指南.md`；改这里必须同步文档）：
+/// 1. 没有参数（双击）/ 第一个参数是 `--` / 第一个是 `--停顿` 等自有开关 → 跑应用；
+/// 2. 第一个是 `--查看` / `--解包` → 不跑（交给下面那两段元信息动作）；
+/// 3. 第一个是**现存 `.jsh` 文件**（`应用.后台` 之类拿自己当引擎跑脚本）或
+///    **已知 CLI 子命令** → 不跑，走 CLI（旧行为，给 `--当引擎` 留的明确入口）；
+///    旗标（`--help` / `--version` / …）默认交给应用，要引擎的走 `--当引擎`；
+/// 4. 其余一律交给应用（DB W15：`probe.exe 甲 "乙 丙"` 不再被当脚本路径）。
+fn 单文件应跑应用(余: &[String]) -> bool {
+    let Some(首) = 余.first() else {
+        return true; // 双击
+    };
+    if 首 == "--" {
+        return true; // `--` 之后全是应用参数
+    }
+    if 首 == "--当引擎" || 首 == "--as-engine" {
+        return false; // 显式要求当引擎（正常在入口就剥掉了）
+    }
+    if 单文件查看.contains(&首.as_str()) || 单文件解包.contains(&首.as_str()) {
+        return false;
+    }
+    if 单文件停顿开关.contains(&首.as_str()) {
+        return true;
+    }
+    if 首.starts_with('-') {
+        // 旗标（`--help` / `--version` / 应用自己的 `--verbose` …）**默认交给应用** ——
+        // 要拿引擎的版本/自检就走 `--当引擎`。只有上面那几个自有开关例外。
+        return true;
+    }
+    if 是引擎子命令(首) {
+        return false;
+    }
+    let 低 = 首.to_lowercase();
+    if 低.ends_with(".jsh") && Path::new(首).is_file() {
+        return false; // 「单文件 exe 当引擎跑脚本」的旧行为
+    }
+    true
+}
+
+/// 把单文件应用的参数分成 `(交给应用的, 停顿开关们)`。
+///
+/// `--` 之后一律交给应用（哪怕长得像 `--停顿`）；作为分隔符的那个 `--` 本身不传。
+fn 分单文件参数(余: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut 应用 = Vec::new();
+    let mut 停顿 = Vec::new();
+    let mut 见到双横 = false;
+    for a in 余 {
+        if !见到双横 && a == "--" {
+            见到双横 = true;
+            continue;
+        }
+        if !见到双横 && 单文件停顿开关.contains(&a.as_str()) {
+            停顿.push(a.clone());
+        } else {
+            应用.push(a.clone());
+        }
+    }
+    (应用, 停顿)
+}
+
 /// 跑尾部载荷里的字节码（M253）。
 ///
 /// ⚠️ 与 `jishi 文件.jsh` 的差别只有一处：**输出直接进终端**（用户双击等的是
 /// 控制台里的结果）。错误也照常渲染 —— 单文件应用的报错要和平时一模一样，
 /// 不然用户拿着一个 exe 去问人，没人看得懂。
-fn 跑内置程序(字节码: &[u8], 源码: &[u8], args: &[String]) -> ExitCode {
+///
+/// M337：`应用参数` 交给 `系统.参数()`（以前一个都不设 ⇒ 应用里永远是空列表）；
+/// `基准目录` 交给 `窗口` 做相对页面路径的兜底（单文件 exe 旁边的 html/资源）。
+fn 跑内置程序(
+    字节码: &[u8],
+    源码: &[u8],
+    应用参数: &[String],
+    停顿开关: &[String],
+    基准目录: Option<&Path>,
+) -> ExitCode {
     let 文本 = match std::str::from_utf8(字节码) {
         Ok(s) => s,
         Err(_) => {
@@ -384,6 +481,16 @@ fn 跑内置程序(字节码: &[u8], 源码: &[u8], args: &[String]) -> ExitCode
     };
     #[cfg(feature = "jit")]
     vm.设jit(true);
+    // M337：传给应用的参数（之前一个都不设 ⇒ 单文件应用里 `系统.参数()` 恒空）
+    jishi_ffi::set_args(应用参数.to_vec());
+    if let Some(基) = 基准目录 {
+        let 选 = if 基.as_os_str().is_empty() { Path::new(".") } else { 基 };
+        if let Ok(全) = std::fs::canonicalize(选) {
+            let s = 全.display().to_string();
+            let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+            jishi_ffi::设脚本目录(s);
+        }
+    }
     jishi_ffi::set_stream_output(&mut vm, true);
     let 码 = match vm.run() {
         Ok(()) => 0,
@@ -417,9 +524,9 @@ fn 跑内置程序(字节码: &[u8], 源码: &[u8], args: &[String]) -> ExitCode
     // ⚠️ **为什么「自动档」是这样判的**：Windows 双击控制台程序会**新开一个控制台**，
     // 所以 `is_terminal()` 是 true ⇒ 会停 ✓。重定向到文件时是 false ⇒ 不停 ✓。
     // 这比「检测是不是双击」可靠得多（那件事根本没法可靠判断）。
-    let 停顿 = if args.iter().any(|a| a == "--不停" || a == "--no-pause") {
+    let 停顿 = if 停顿开关.iter().any(|a| a == "--不停" || a == "--no-pause") {
         false
-    } else if args.iter().any(|a| a == "--停顿" || a == "--pause") {
+    } else if 停顿开关.iter().any(|a| a == "--停顿" || a == "--pause") {
         true
     } else {
         use std::io::IsTerminal;
@@ -437,25 +544,44 @@ fn 跑内置程序(字节码: &[u8], 源码: &[u8], args: &[String]) -> ExitCode
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().collect();
+    let mut args: Vec<String> = env::args().collect();
 
-    // ---- M253：单文件应用 ----
-    // 只在**没有任何参数**时看自己尾部 —— 有参数说明用户想用 CLI
-    // （`我的程序.exe --解包` / `--version` 都得照常工作）。
-    // ⚠️ **不只看「参数个数为 0」**：`我的程序.exe --停顿` / `--不停` 也是
-    // 「想跑内置程序」，那两档只是控制「跑完停不停」。
-    //
-    // 🔴 第一版只判 `args.len() < 2` ⇒ `--停顿` 被当成 CLI 参数 ⇒ **进了 REPL**
-    // （打印「输入「退出」离开」）。单文件应用的开关必须是**它自己的**，
-    // 不能和 CLI 的参数混在一起判断。
-    //
-    // 判据：**除了这几个专属开关，别的参数一个都没有** ⇒ 跑内置程序。
-    // 带别的参数（`--version` / `格式化` / …）就老老实实当 CLI。
-    const 单文件专属开关: &[&str] = &["--停顿", "--pause", "--不停", "--no-pause"];
-    let 只有专属开关 = args.iter().skip(1).all(|a| 单文件专属开关.contains(&a.as_str()));
-    if 只有专属开关 {
+    // ---- M337：`--当引擎` / `--as-engine` ----
+    // 单文件应用要「当完整 CLI 引擎用」时的**明确开关**（旧行为也能靠首参是
+    // 已知子命令 / `.jsh` 脚本自动走到 CLI，但显式写出来最不含糊）。
+    // 普通 `jishi.exe` 上写不写都一样（剥掉即可）。
+    let mut 强制引擎 = false;
+    if args.len() >= 2 && (args[1] == "--当引擎" || args[1] == "--as-engine") {
+        args.remove(1);
+        强制引擎 = true;
+    }
+
+    // ---- M253 / M337：单文件应用 ----
+    // M337 改的口径（详见 `单文件应跑应用`）：**带参数启动默认把参数交给应用**
+    // （DB W15：`probe.exe 甲 "乙 丙"` / 文件关联点开）；只有自有开关
+    // `--查看`/`--解包` 与「当引擎用」（已知 CLI 子命令/旗标、现存 `.jsh`
+    // 脚本、或显式 `--当引擎`）才走 CLI —— 旧行为留了明确入口。
+    if !强制引擎 {
         if let Some((字节码, 源码)) = jishi_ffi::singlefile::读自载荷() {
-            return 跑内置程序(&字节码, &源码, &args);
+            if 单文件应跑应用(&args[1..]) {
+                let (应用参数, 停顿开关) = 分单文件参数(&args[1..]);
+                let 自己目录 = env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|x| x.to_path_buf()));
+                return 跑内置程序(&字节码, &源码, &应用参数, &停顿开关, 自己目录.as_deref());
+            }
+        }
+    }
+
+    // ---- M337：引擎把**单文件应用**当程序跑（`bin\jishi.exe "app\应用.exe"`，D25）----
+    // `--自带运行时` 的安装器快捷方式就是这样起程序的；以前引擎把 `应用.exe`
+    // 当 `.jsh` 源码读，报「不是 UTF-8」。这里按尾部魔数认出来，直接跑载荷并把
+    // 后面的参数交给应用。
+    if args.len() >= 2 && !args[1].starts_with('-') {
+        if let Some((字节码, 源码)) = jishi_ffi::singlefile::读文件载荷(&args[1]) {
+            let (应用参数, 停顿开关) = 分单文件参数(&args[2..]);
+            let 基准 = Path::new(&args[1]).parent().map(|p| p.to_path_buf());
+            return 跑内置程序(&字节码, &源码, &应用参数, &停顿开关, 基准.as_deref());
         }
     }
     // `--查看`：只打元信息，不跑程序（M254）
@@ -504,6 +630,20 @@ fn main() -> ExitCode {
     if args[1] == "--dump-builtins" || args[1] == "--dump_builtins" {
         println!("{}", jishi_ffi::dump_builtins());
         return ExitCode::SUCCESS;
+    }
+    // M337：自检「窗口用的 wasm 素材被认到哪个目录」—— 不真开窗就能查白窗口
+    // （`--自带运行时` 布局 `app/应用.exe` ↔ `bin/` 素材这一条就靠它验）。
+    if args[1] == "--窗口素材" || args[1] == "--window-assets" {
+        return match jishi_ffi::窗口素材目录() {
+            Some(d) => {
+                println!("{d}");
+                ExitCode::SUCCESS
+            }
+            None => {
+                eprintln!("找不到 wasm 引擎素材（jishi-wasm.js + jishi_wasm.wasm）");
+                ExitCode::from(1)
+            }
+        };
     }
     // 2026-10-05：报 `Val` 的实际字节数（结构钉）。加变体时若把大载荷内联进来，
     // 它就会悄悄膨胀 —— 「没报错、只是变慢」那类退化，对拍抓不住。

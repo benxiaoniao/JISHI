@@ -71,6 +71,9 @@ fn 找引擎() -> Option<PathBuf> {
         for 上 in 自己.ancestors().skip(1).take(5) {
             候选.push(上.join("site"));
             候选.push(上.join("wasm"));
+            // M337：`--自带运行时` 桌面布局（`app/应用.exe` ↔ `bin/` 里的素材，D25）——
+            // 直接双击 `app\应用.exe` 时素材在上一层的 `bin/` 里，不认这个就白窗口。
+            候选.push(上.join("bin"));
         }
         if let Some(父) = 自己.parent() {
             候选.push(父.to_path_buf());
@@ -82,6 +85,14 @@ fn 找引擎() -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// M337：页面引擎素材（`jishi-wasm.js` + `jishi_wasm.wasm`）在哪个目录。
+///
+/// 给 `jishi --窗口素材` 自检用（白窗口时查「素材到底被认到哪里去了」），
+/// 也给判据在不真开窗的前提下验素材查找顺序。
+pub fn 素材目录() -> Option<String> {
+    找引擎().map(|p| p.display().to_string())
 }
 
 fn 找浏览器() -> Result<Vec<String>, crate::JishiError> {
