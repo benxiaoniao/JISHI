@@ -139,7 +139,7 @@ def test_内容长度按字节算(tmp_path):
 def test_请求头名字统一小写且查询已解码(tmp_path):
     文本 = _一致('导入 HTTP服务端\n'
               '令 请求 = HTTP服务端.解析请求('
-              '"GET /查?a=1&b=%E4%BD%A0 HTTP/1.1\\r\\nContent-Type: text/plain\\r\\n\\r\\n")\n'
+              '"GET /%E6%9F%A5?a=1&b=%E4%BD%A0 HTTP/1.1\\r\\nContent-Type: text/plain\\r\\n\\r\\n")\n'
               '打印(请求["查询"])\n'
               '打印(请求["请求头"])\n', tmp_path)
     行 = 文本.strip().splitlines()

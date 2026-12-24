@@ -15,7 +15,8 @@
 
 
 # -- 解析请求：方法 / 路径 / 查询 / 版本 --
-令 甲 = "GET /todo?名字=%E4%B9%B0%E8%8F%9C&空= HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n\r\n"
+# M340：请求行只认 ASCII —— 查询里的中文键也做百分号编码（解析后仍是 名字 / 空）
+令 甲 = "GET /todo?%E5%90%8D%E5%AD%97=%E4%B9%B0%E8%8F%9C&%E7%A9%BA= HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n\r\n"
 令 请求 = HTTP服务端.解析请求(甲)
 打印(请求["方法"], 请求["路径"], 请求["版本"])
 打印(请求["查询"])

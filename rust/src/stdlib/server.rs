@@ -293,7 +293,7 @@ fn 尝试流式(
 ///
 /// ⚠️ 给 `None` 时返回的字典**与以前逐字节相同**（不多那个键）—— 老调用方不受影响。
 pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> Result<Val, JishiError> {
-    let (头部, 正文) = match 原始.find("\r\n\r\n") {
+    let (头部, 文本正文) = match 原始.find("\r\n\r\n") {
         Some(i) => (&原始[..i], &原始[i + 4..]),
         None => (原始, ""),
     };
@@ -302,6 +302,30 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
     if 首行.trim_matches(|c| c == ' ' || c == '\t').is_empty() {
         return Err(err("值错误", "这不是一个 HTTP 请求：第一行是空的"));
     }
+    // M340（D195）：**请求行只认 ASCII**（HTTP 规范）。
+    //
+    // 原始非 ASCII 字节（`GET /文档 HTTP/1.1` / 0xFF 这类）以前被 `from_utf8_lossy`
+    // 吞成 U+FFFD 后照样往下走 —— 磐石 O-25 报过它能把单线程服务拖死。统一口径：
+    // 解析阶段直接报错（纯函数抛值错误、服务端回 400 并关连接），提示给百分号编码。
+    if 首行.bytes().any(|b| b >= 0x80) {
+        return Err(err_with_hint(
+            "值错误",
+            "请求行里有非 ASCII 字节（HTTP 请求行只认 ASCII）",
+            "路径里的中文先做百分号编码（编码.url编码）再拼请求行；浏览器会自动编码".into(),
+        ));
+    }
+    // M340（D195）：**`正文` / `正文字节` 两路统一**。
+    //
+    // - 给了 `正文字节`（真实 socket 恒给；纯函数给了第二参）：`正文字节` = 原样字节，
+    //   `正文` = **能按严格 UTF-8 解码时给文本，否则给空串**（不再把二进制替换成
+    //   U+FFFD 混在文本里；二进制请读 `正文字节`）。正文来源以字节为准 —— 服务端
+    //   读到的就是字节，不再有两份「头里的正文」与「字节」打架。
+    // - 没给（纯函数老调用）：`正文` 取请求文本里空行后的部分，**不加 `正文字节` 键**
+    //   （与以前逐字节相同，M263 契约）。
+    let 正文 = match 正文字节 {
+        Some(b) => std::str::from_utf8(b).map(|t| t.to_string()).unwrap_or_default(),
+        None => 文本正文.to_string(),
+    };
     let 片段 = 切段(首行);
     if 片段.len() < 2 {
         return Err(err(
@@ -378,7 +402,7 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
         (Val::Str("查询多值".into()), dict_new(查询多)),
         (Val::Str("版本".into()), Val::Str(版本.into())),
         (Val::Str("请求头".into()), dict_new(头对)),
-        (Val::Str("正文".into()), Val::Str(正文.to_string().into())),
+        (Val::Str("正文".into()), Val::Str(正文.into())),
     ];
     // 🔴 M263：**只在调用方给了字节时才加这个键**（老调用方返回逐字节不变）。
     if let Some(b) = 正文字节 {
@@ -930,6 +954,66 @@ fn 借可变(对象: &crate::NativeObj) -> std::cell::RefMut<'_, 服务状态> {
     })
 }
 
+/// M340（D195）：**真阻塞等监听可读**（最多 `毫秒`，被信号打断不算可读）。
+///
+/// 为什么不再 `sleep(1ms)` 轮询（M279 的权宜）：每秒白醒 1000 次，空闲 CPU 不是 0；
+/// 而 `std` 没有 poll/select，引 `libc`/`socket2` 只为了这一处不值（D115）。
+/// 于是像 `native_window.rs` 那样手工声明系统调用：Windows `WSAPoll`（ws2_32）、
+/// 其它 Unix `poll`。两边都是「阻塞直到可读或超时」，超时/出错返回 `false`。
+#[cfg(not(target_arch = "wasm32"))]
+fn 等可读(监听: &std::net::TcpListener, 毫秒: u64) -> bool {
+    let 限 = 毫秒.min(i32::MAX as u64) as i32;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        #[repr(C)]
+        struct Wsapollfd {
+            fd: usize,
+            events: i16,
+            revents: i16,
+        }
+        #[link(name = "ws2_32")]
+        extern "system" {
+            fn WSAPoll(fds: *mut Wsapollfd, nfds: u32, timeout: i32) -> i32;
+        }
+        const POLLRDNORM: i16 = 0x0100;
+        let mut p = Wsapollfd {
+            fd: 监听.as_raw_socket() as usize,
+            events: POLLRDNORM,
+            revents: 0,
+        };
+        // SAFETY: 单元素缓冲，fd 有效（监听还活着）。
+        unsafe { WSAPoll(&mut p, 1, 限) > 0 }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        #[repr(C)]
+        struct Pollfd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        extern "C" {
+            fn poll(fds: *mut Pollfd, nfds: usize, timeout: i32) -> i32;
+        }
+        const POLLIN: i16 = 0x0001;
+        let mut p = Pollfd {
+            fd: 监听.as_raw_fd(),
+            events: POLLIN,
+            revents: 0,
+        };
+        // SAFETY: 单元素缓冲，fd 有效（监听还活着）。
+        unsafe { poll(&mut p, 1, 限) > 0 }
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = 监听;
+        std::thread::sleep(std::time::Duration::from_millis(毫秒));
+        false
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn 服务_处理一轮(对象: &std::rc::Rc<crate::NativeObj>, args: &[Val],
                  vm: &mut dyn BuiltinHost) -> R {
@@ -950,19 +1034,28 @@ fn 服务_处理一轮(对象: &std::rc::Rc<crate::NativeObj>, args: &[Val],
     // 要么**不停空转**（CPU 100%），要么**睡一下**（`时间.睡眠(30)`）——
     // 后者每个请求都要等最多一个间隔（磐石 IDE 实测 p50 30.4ms）。
     // 有了它：`处理一轮(1, 50)` 有请求立刻醒、没请求睡着。
-    let mut 等到 = match args.get(1) {
-        None | Some(Val::None_) => 0f64,
-        Some(v) => {
-            let n = crate::stdlib::as_num(v).map_err(|_| {
-                err("类型错误", "「处理一轮」的 `等待毫秒` 要给整数")
-            })?;
-            if n < 0.0 {
+    // M340：`等待毫秒` 与 Python 侧同口径 —— **只收整数**（与 `最多` 一样），
+    // 负数当场报错；不再偷偷接受浮点。单位就是毫秒（`处理一轮(1, 50)` = 最多等 50ms）。
+    let mut 等毫秒: u64 = match args.get(1) {
+        None | Some(Val::None_) => 0,
+        Some(Val::Int(i)) => {
+            let n = i.get();
+            if n < 0 {
                 return Err(err(
                     "值错误",
                     format!("「处理一轮」的 `等待毫秒` 不能是负数，现在是 {n}"),
                 ));
             }
-            n / 1000.0
+            n.min(u64::MAX as i128) as u64
+        }
+        Some(other) => {
+            return Err(err(
+                "类型错误",
+                format!(
+                    "「处理一轮」的 `等待毫秒` 要给整数，给的是「{}」",
+                    crate::type_label(other)
+                ),
+            ))
         }
     };
     let mut 做了 = 0i128;
@@ -976,18 +1069,18 @@ fn 服务_处理一轮(对象: &std::rc::Rc<crate::NativeObj>, args: &[Val],
             match st.监听.accept() {
                 Ok((流, _)) => break (流, st.处理函数.clone()),
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    // 🔴 **这一轮一个都还没收到、又让等** ⇒ 等第一个连接。
-                    //    ⚠️ 用 `sleep(1ms)` 轮询而不是 `select`：`std` 没有 select，
-                    //    而引 `libc` / `socket2` 就为了这一处不值（本项目第三方依赖
-                    //    只剩 GUI 那几件，见 D115）。1ms 粒度对「交互式服务」够用：
-                    //    实测 p50 < 2ms，空闲 10 秒的 CPU 也远低于 0.1s。
-                    if 做了 == 0 && 等到 > 0.0 {
-                        std::thread::sleep(std::time::Duration::from_millis(1));
-                        等到 -= 0.001;
-                        if 等到 < 0.0 {
-                            等到 = 0.0;
+                    // 🔴 **这一轮一个都还没收到、又让等** ⇒ 真阻塞等第一个连接。
+                    //
+                    // M340（D195）：把 M279 的 `sleep(1ms)` 轮询换成**真阻塞**
+                    // （Windows `WSAPoll` / POSIX `poll`，零第三方依赖 —— 与 native_window
+                    // 手工 extern 同一个做法）。轮询每秒白醒 1000 次、CPU 不是零；
+                    // 真阻塞时线程一直睡着，有连接由内核唤醒。
+                    if 做了 == 0 && 等毫秒 > 0 {
+                        let 可读 = 等可读(&st.监听, 等毫秒);
+                        等毫秒 = 0;
+                        if 可读 {
+                            continue;
                         }
-                        continue;
                     }
                     return Ok(Val::Int(crate::jint::JInt::new(做了 as i128)));
                 }

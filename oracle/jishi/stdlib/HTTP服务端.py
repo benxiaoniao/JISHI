@@ -132,12 +132,43 @@ def 解析请求(请求文本, 正文字节=None) -> dict:
     """
     原始 = _要文本(请求文本, "「解析请求」的参数")
     if "\r\n\r\n" in 原始:
-        头部, 正文 = 原始.split("\r\n\r\n", 1)
+        头部, 文本正文 = 原始.split("\r\n\r\n", 1)
     else:
-        头部, 正文 = 原始, ""
+        头部, 文本正文 = 原始, ""
     行们 = 头部.split("\r\n")
     if not 行们 or not _去空白(行们[0]):
         raise RunValueError("这不是一个 HTTP 请求：第一行是空的")
+    # M340（D195）：**请求行只认 ASCII**（HTTP 规范）。原始非 ASCII 字节（中文原样进
+    # 请求行、或 0xFF 这类非法字节）在解析阶段就报错 —— 纯函数抛值错误、服务端回 400
+    # 并关连接（磐石 O-25：以前整台单线程服务会被一行非法字节拖住）。与 Rust 侧同文案。
+    if any(ord(c) > 0x7F for c in 行们[0]):
+        raise RunValueError(
+            "请求行里有非 ASCII 字节（HTTP 请求行只认 ASCII）",
+            hint="路径里的中文先做百分号编码（编码.url编码）再拼请求行；浏览器会自动编码",
+        )
+    # M340（D195）：**`正文` / `正文字节` 两路统一**（与 Rust 侧同口径）：
+    # - 给了 `正文字节`（真实 socket 恒给；纯函数给了第二参）：`正文字节` = 原样字节，
+    #   `正文` = **能按严格 UTF-8 解码时给文本，否则给空串**（不把二进制替换成 U+FFFD
+    #   混进文本；二进制请读 `正文字节`）。正文来源以字节为准。
+    # - 没给（纯函数老调用）：`正文` 取请求文本里空行后的部分，**不加 `正文字节` 键**。
+    体值 = None
+    if 正文字节 is not None:
+        if isinstance(正文字节, JishiBytes):
+            体值 = 正文字节.value
+        elif isinstance(正文字节, (bytes, bytearray)):
+            体值 = bytes(正文字节)
+        elif isinstance(正文字节, str):
+            体值 = 正文字节.encode("utf-8")
+        else:
+            raise RunTypeError(
+                "「解析请求」的第二参要是文本或字节，"
+                f"得到了「{type_name(正文字节)}」")
+        try:
+            正文 = 体值.decode("utf-8")
+        except UnicodeDecodeError:
+            正文 = ""
+    else:
+        正文 = 文本正文
     首行 = _切段(行们[0])
     if len(首行) < 2:
         raise RunValueError(
@@ -184,8 +215,8 @@ def 解析请求(请求文本, 正文字节=None) -> dict:
         "正文": 正文,
     }
     # 🔴 M263：**只在调用方给了字节时才加这个键** —— 老调用方的返回逐字节不变。
-    if 正文字节 is not None:
-        结果["正文字节"] = 正文字节
+    if 体值 is not None:
+        结果["正文字节"] = JishiBytes(体值)
     return 结果
 
 
@@ -508,8 +539,8 @@ def 启动(端口: int = 8000, 处理函数=None, 最多请求数: int = 0,
             from ..errors import JishiError
             try:
                 头文本, 体字节 = _读原始请求(self)
-                请求 = 解析请求(头文本 + "\r\n\r\n" + 体字节.decode("utf-8", "replace"),
-                                体字节)
+                # M340：正文由第二参（原始字节）统一决定 —— 不再拼一份替换解码的文本
+                请求 = 解析请求(头文本, 体字节)
                 # 🔴 M268：补 `远端`（客户端 IP）—— 直连时 `X-Forwarded-For` 不存在，
                 # 以前「谁在访问我的服务」对本地小服务来说是空的。
                 请求["远端"] = self.client_address[0] if self.client_address else "未知"
@@ -616,8 +647,8 @@ class 服务句柄:
         if not 头文本:
             return None
         try:
-            请求 = 解析请求(头文本 + "\r\n\r\n" + 体字节.decode("utf-8", "replace"),
-                            体字节)
+            # M340：同阻塞版 —— 只传头文本 + 原始字节，正文口径由 `解析请求` 一处决定
+            请求 = 解析请求(头文本, 体字节)
             # 🔴 M268：补 `远端`（同阻塞版口径）
             try:
                 请求["远端"] = 连接.getpeername()[0]

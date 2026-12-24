@@ -278,8 +278,8 @@
     },
     {
       "id": "examples__tutorial__13_HTTP接口",
-      "产物哈希": "sha256:ed2df8f98a99f9ba",
-      "内容哈希": "sha256:441584f08368d82b",
+      "产物哈希": "sha256:d2cde970fb12b254",
+      "内容哈希": "sha256:1ce8e180355a4450",
       "类别": "examples",
       "路径": "examples/tutorial/13_HTTP接口.jsh"
     },
@@ -677,8 +677,8 @@
     },
     {
       "id": "tests__cases__34_标准库_M115",
-      "产物哈希": "sha256:baebd61dcb4a664f",
-      "内容哈希": "sha256:95ac0d77a56db10c",
+      "产物哈希": "sha256:0304d2c0e1956b9c",
+      "内容哈希": "sha256:097900d737763315",
       "类别": "lang",
       "路径": "tests/cases/34_标准库_M115.jsh"
     },
