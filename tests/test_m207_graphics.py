@@ -443,14 +443,19 @@ def test_截图是合法PNG且像素对得上(结果, tmp_path):
 # 七、PNG 编码器本身（Rust 侧单测式判据）
 # ---------------------------------------------------------------------------
 
-def test_PNG编码器用stored块也能被解码():
-    """`pngenc` 不压缩（stored 块），但必须**合法** —— 拿我们的解码器验一遍。"""
-    # 这条不用跑脚本：直接看源码里的两处关键实现（stored 块与 zlib 头）
+def test_PNG编码器用真deflate():
+    """M341：`pngenc` 的 IDAT 走 `deflate::zlib_压缩`（真 deflate），不再写 stored 块。
+
+    合法性由真行为判据盯着：`截图` 判据把 PNG 用 `--png信息` 解回来比 RGBA 哈希。
+    """
     rs = (ROOT / "rust" / "src" / "pngenc.rs").read_text(encoding="utf-8")
-    assert "0x78" in rs and "0x01" in rs, "zlib 头不是 0x78 0x01"
-    assert "adler32" in rs, "zlib 尾部要有 Adler32"
-    assert "if 末 { 0x01 } else { 0x00 }" in rs, "stored 块的 BFINAL 位写错了"
+    assert "crate::deflate::zlib_压缩" in rs, "pngenc 的 IDAT 没走真 deflate"
+    assert "zlib存块" not in rs, "stored 块的旧实现还在"
     assert "crate::zip::crc32" in rs, "块校验要用现成的 crc32"
+    df = (ROOT / "rust" / "src" / "deflate.rs").read_text(encoding="utf-8")
+    assert "out.push(0x78)" in df and "out.push(0x01)" in df, "zlib 头不是 0x78 0x01"
+    assert "adler32" in df, "zlib 尾部要有 Adler32"
+    assert "pub(crate) fn deflate_raw" in df and "pub(crate) fn zlib_压缩" in df
 
 
 # ---------------------------------------------------------------------------

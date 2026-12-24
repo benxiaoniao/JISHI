@@ -2,21 +2,26 @@
 //!
 //! **zip 容器与 deflate 解压都自己写**（没有 `zip` / `flate2` crate）。
 //!
-//! ## 打包为什么是「不压缩」的
+//! ## 写出：打包 / 压缩文件 / 压缩字节（M341 起是真 deflate）
 //!
-//! 写 zip 需要 DEFLATE **压缩器**（LZ77 + 两套霍夫曼树），那是几百行的活；
-//! 而 zip 规范里本来就有 `stored`（方法 0，原样存）这种合法形式。
-//! 所以 `打包` 写的是 stored 条目：**文件大一点，但完全合规**，
-//! Python 的 `zipfile` 读得出来（测试里就是拿它当裁判的）。
+//! M341 之前这里写的是 **stored（不压缩）** 条目/块（合法但文件不变小：营造
+//! N11 / 磐石 O-19）。现在 `deflate.rs` 有了自己的 DEFLATE 压缩器（LZ77 +
+//! 左右两套霍夫曼树），于是：
+//!
+//! - `压缩.打包` / `压缩.打包确定` 的 ZIP 条目用 **deflate（方法 8）**；
+//! - `压缩.压缩文件` / `压缩.压缩字节` 用 **gzip + deflate**；
+//! - **内部发布包/安装器用的 [`build_stored`] / [`gzip_stored`] 仍是 stored**：
+//!   那是「Python 侧 `packages.py` 也按 stored 打包、两边 sha256 要对得上」的口径
+//!   （M129 / M313 金标准），与标准库 `压缩` 是两件事，不改。
+//!
+//! ⚠️ 与 Python 侧的字节**仍不完全相同**（两边 deflate 实现的选择不同：Python
+//! 用 zlib，这边是自写实现）—— 口径是「同一引擎可复现 + 解压内容／互通一致」。
 //!
 //! ## 解压必须支持 deflate
 //!
 //! 别人打的包（Python 的 `zipfile` 默认 `ZIP_DEFLATED`、Node 的也是）
 //! 全是压缩过的，所以**解压器躲不掉**：`inflate.rs` 里是完整的
 //! DEFLATE 解码（stored / 固定霍夫曼 / 动态霍夫曼三种块都支持）。
-//!
-//! 与 Python 侧的行为差异只有一处、且不影响正确性：`打包` 出来的
-//! **字节不同**（stored vs deflate），但**解出来的内容完全一样**。
 
 use crate::BuiltinHost;
 use std::collections::HashMap;
@@ -164,8 +169,19 @@ impl Out {
         b.extend_from_slice(&v.to_le_bytes());
     }
 
-    /// 加一个 stored 条目。
+    /// 加一个 **stored** 条目（内部发布包用；`压缩.打包` 走 [`Out::add_deflated`]）。
     fn add(&mut self, arc_name: &str, data: &[u8]) {
+        self.add_raw(arc_name, data, data, 0);
+    }
+
+    /// 加一个 **deflated（方法 8）** 条目（M341：标准库 `压缩.打包/打包确定`）。
+    fn add_deflated(&mut self, arc_name: &str, data: &[u8]) {
+        let 压 = crate::deflate::deflate_raw(data);
+        self.add_raw(arc_name, data, &压, 8);
+    }
+
+    /// `存` 是写进 zip 的数据（method=0 时就是原数据，method=8 时是裸 deflate）。
+    fn add_raw(&mut self, arc_name: &str, data: &[u8], 存: &[u8], method: u16) {
         // zip 规范要求条目名用 `/`（Windows 的 `\` 要换掉）
         let name = arc_name.replace('\\', "/");
         let nb = name.as_bytes();
@@ -176,27 +192,27 @@ impl Out {
         Self::push_u32(b, 0x0403_4B50);
         Self::push_u16(b, 20); // 解压所需版本
         Self::push_u16(b, 0x0800); // 通用标志：文件名是 UTF-8
-        Self::push_u16(b, 0); // 方法 0 = stored
+        Self::push_u16(b, method); // 方法 0 = stored / 8 = deflate
         Self::push_u16(b, 0); // 时间
         Self::push_u16(b, 0x21); // 日期（1980-01-01，与「不写时间」等价的占位）
         Self::push_u32(b, crc);
-        Self::push_u32(b, data.len() as u32);
+        Self::push_u32(b, 存.len() as u32);
         Self::push_u32(b, data.len() as u32);
         Self::push_u16(b, nb.len() as u16);
         Self::push_u16(b, 0); // extra 长度
         b.extend_from_slice(nb);
-        b.extend_from_slice(data);
+        b.extend_from_slice(存);
 
         let c = &mut self.central;
         Self::push_u32(c, 0x0201_4B50);
         Self::push_u16(c, 20); // 制作版本
         Self::push_u16(c, 20); // 所需版本
         Self::push_u16(c, 0x0800);
-        Self::push_u16(c, 0);
+        Self::push_u16(c, method);
         Self::push_u16(c, 0);
         Self::push_u16(c, 0x21);
         Self::push_u32(c, crc);
-        Self::push_u32(c, data.len() as u32);
+        Self::push_u32(c, 存.len() as u32);
         Self::push_u32(c, data.len() as u32);
         Self::push_u16(c, nb.len() as u16);
         Self::push_u16(c, 0);
@@ -372,6 +388,18 @@ pub(crate) const MAX_UNPACK_BYTES: usize = 512 * 1024 * 1024;
 ///
 /// 头里的 `MTIME` 写 **0**（不写当前时间）：同一份内容每次压出来字节相同，
 /// 否则「内容一样」的两份产物永远不一样。
+/// M341：**真 gzip**（`1f 8b` 头 + `deflate.rs` 压出来的 deflate + CRC32 + 长度）。
+///
+/// `压缩.压缩文件` / `压缩.压缩字节` 用它；`gzip_stored` 留给内部发布包
+/// （`packcmd.rs` 的 `.tar.gz`，跟 Python 侧 stored 的金标准要对得上）。
+pub(crate) fn gzip_deflate(data: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = vec![0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff];
+    out.extend_from_slice(&crate::deflate::deflate_raw(data));
+    out.extend_from_slice(&crc32(data).to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out
+}
+
 pub(crate) fn gzip_stored(data: &[u8]) -> Vec<u8> {
     // 1f 8b | CM=8(deflate) | FLG=0 | MTIME=0 | XFL=0 | OS=255(未知)
     let mut out: Vec<u8> = vec![0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff];
@@ -512,7 +540,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 let data = fs::read(full).map_err(|e| {
                     err("运行期错误", format!("读「{full}」失败：{e}"))
                 })?;
-                out.add(arc, &data);
+                // M341：条目用 deflate（以前 stored —— Python 那边是 ZIP_DEFLATED）
+                out.add_deflated(arc, &data);
             }
             let bytes = out.finish();
             fs::write(&zip_path, &bytes).map_err(|e| {
@@ -561,7 +590,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 let data = fs::read(full).map_err(|e| {
                     err("运行期错误", format!("读「{full}」失败：{e}"))
                 })?;
-                out.add(arc, &data);
+                out.add_deflated(arc, &data);
             }
             fs::write(&zip_path, out.finish())
                 .map_err(|e| err("运行期错误", format!("打包到「{zip_path}」失败：{e}")))?;
@@ -657,7 +686,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
             need("压缩文件", args, 2)?;
             let gz_path = as_text(&args[0]);
             let data = as_text(&args[1]).into_bytes();
-            let bytes = gzip_stored(&data);
+            // M341：真 gzip（deflate）；旧 stored `.gz` 仍能解（gunzip 走 inflate）
+            let bytes = gzip_deflate(&data);
             if let Some(dir) = Path::new(&gz_path).parent() {
                 if !dir.as_os_str().is_empty() {
                     let _ = fs::create_dir_all(dir);
@@ -679,7 +709,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "压缩字节" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("压缩字节", args, 1, 1)?;
             let data = 转字节(&args[0])?;
-            Ok(Val::Bytes(gzip_stored(&data).into()))
+            // M341：真 gzip（deflate）；比原来小得多（营造 N11 / 磐石 O-19）
+            Ok(Val::Bytes(gzip_deflate(&data).into()))
         },
         "解压字节" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("解压字节", args, 1, 1)?;

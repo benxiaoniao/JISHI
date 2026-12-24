@@ -1955,7 +1955,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "截图" => |_a: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             要画布()?;
             // 让宿主把**当前目标画布**的像素整块给我（base64 的 RGBA），
-            // 再由这里的 `pngenc` 编成 PNG —— 编码器在我们手里，判据才能逐字节验。
+            // 再由这里的 `pngenc` 编成 PNG（M341 起 IDAT 真 deflate）—— 编码器在我们手里，判据才能逐字节验。
             let r = host_call("像素块", &[])?;
             let d = 字典(&r, "截图", "结果")?;
             let 宽 = 取数(&d, "宽", "截图")?;

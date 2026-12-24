@@ -260,15 +260,18 @@ rust/target/release/jishi-rs.exe 字节码.json   # 由 jishi --dump-bytecode �
    所以报中文错而不是给近似值。
 5. **`类型标注` 表里 `空` / `函数` 两条写不出来**：它们是关键字，语法上不能作
    类型名（三个侧同样如此，不是 Rust 独有）。
-6. **`压缩.打包` 与 `压缩.压缩文件` 都写 `stored`（不压缩）**。零依赖下没有
-   DEFLATE **压缩器**（LZ77 + 两套霍夫曼树，几百行的活），而 zip 的 `stored`
-   条目、gzip 的 `stored` 块（`BFINAL|BTYPE=00`）本来就是合法形式。
-   **解压**躲不掉——别人打的包 / 压的 gz 默认都是 deflate，所以 inflate 是
-   完整实现的（三种块都支持，见 `inflate.rs`）。
-   结果：Rust 产出的 **zip / gz 文件大一点、但完全合规**，
-   Python 的 `zipfile` / `gzip` 照样读得出来（测试里拿它当裁判）。
-   ⚠️ 推论：**压缩后的字节各宿主不同** ⇒ 判据只比「解压结果 + 互相能否解开」，
-   不比压缩产物本身。
+6. **`压缩` / `图像.写` 的压缩口径（M341 起是真 deflate）**。Rust 侧自带零依赖
+   DEFLATE 压缩器 `deflate.rs`（LZ77 + 固定/动态 Huffman；stored / fixed / dynamic
+   按位数取最小；码长 ≤15、码长码 ≤7；`inflate.rs` 解压三种块都支持）：
+   - `压缩.压缩字节` / `压缩.压缩文件` → **真 gzip deflate**（旧 stored `.gz` 仍能解）；
+   - `压缩.打包` / `压缩.打包确定` → ZIP 条目 **deflate（方法 8）**；
+   - `图像.写` / `图像.到字节` → PNG IDAT **真 zlib deflate**（Python 侧 `zlib.compress(…,9)`）；
+   - **内部发布包/安装器**（`jishi 发布`、`jishi 打包` CLI 的 zip、`.tar.gz`：
+     `build_stored` / `gzip_stored`）**仍是 stored** —— 那是与 Python `packages.py`
+     的 sha256 对齐口径（M129 / M313 金标准），不随标准库 `压缩` 改。
+   ⚠️ **压缩后的字节各宿主不保证相同**（Python zlib vs Rust 自写实现）⇒ 判据只比
+   「双向互通 + 解压/像素逐字节相同 + 体积明显变小」，不比压缩产物本身；
+   同一引擎自己两次压缩确定（可复现）。
 7. ~~**非 Windows 平台上 `https://` 用不了**~~ —— **M206 已补上**：
    Windows 走 `winhttp.dll`；Linux / macOS 走 `dlopen` 系统自带的 **OpenSSL**
    （只做「设 SNI + 主机名校验 + 看校验结果」，加密与证书链交给 libssl）。

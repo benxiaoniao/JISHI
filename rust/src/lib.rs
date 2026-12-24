@@ -16,12 +16,13 @@ pub mod font;
 // M300：CFF / Type 2 charstring（`.otf` 的三次轮廓）
 pub mod cff;
 pub mod pngdec;  // M205：PNG 解码（自己的，替掉 `png` crate；托盘/窗口图标用）
-pub mod pngenc;  // M207：PNG 编码（`图形.截图`；stored 块，不压缩也合法）
+pub mod pngenc;  // M207：PNG 编码（`图形.截图`；M341 起 IDAT 真 zlib deflate）
 mod fasthash;   // M212：字典/集合的快哈希（FxHash 风格 + 进程随机种子）
 mod jint;       // M214：整数的「对齐 8」存储壳（语义仍是 i128，Val 32 → 24）
 mod jstr;       // M214b：文本的 16 字节表示（≤7B 内联 + 一次分配的堆串）
 mod http;
 mod inflate;
+pub(crate) mod deflate; // M341：DEFLATE 压缩（LZ77 + Huffman；压缩/PNG gzip 用）
 pub mod json;
 mod regex;
 // M194：一个够用就停的 XML 解析器（.docx 的正文是 XML）

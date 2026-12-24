@@ -118,7 +118,9 @@ def _取字节值(名: str, 什么: str, v) -> int:
 
 
 # ---------------------------------------------------------------------------
-# PNG 编码：stored 块 + 过滤器 0（与 Rust `pngenc` 逐字节相同）
+# PNG 编码：M341 起 IDAT 用真 zlib deflate（过滤器 0）
+# ⚠️ Rust 侧 `pngenc.rs` 用自写的 deflate（`deflate.rs`）：两边字节**不要求**
+# 逐字节相同（都合法、解码像素一致、互相能读）。
 # ---------------------------------------------------------------------------
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -129,24 +131,9 @@ def _块(类: bytes, 体: bytes) -> bytes:
             + (_zlib.crc32(类 + 体) & 0xFFFFFFFF).to_bytes(4, "big"))
 
 
-def _zlib存块(数据: bytes) -> bytes:
-    """zlib 包装 + 全 stored 块的 deflate（与 Rust `pngenc::zlib存块` 逐字节相同）。"""
-    出 = bytearray([0x78, 0x01])
-    if not 数据:
-        出 += b"\x01\x00\x00\xff\xff"
-    else:
-        i = 0
-        n = len(数据)
-        while i < n:
-            长 = min(65535, n - i)
-            末 = (i + 长 == n)
-            出.append(0x01 if 末 else 0x00)
-            出 += 长.to_bytes(2, "little")
-            出 += (长 ^ 0xFFFF).to_bytes(2, "little")
-            出 += 数据[i:i + 长]
-            i += 长
-    出 += (_zlib.adler32(数据) & 0xFFFFFFFF).to_bytes(4, "big")
-    return bytes(出)
+def _zlib压(数据: bytes) -> bytes:
+    """zlib 包装 + 真 deflate（M341：以前是全 stored 块，PNG 不压缩）。"""
+    return _zlib.compress(数据, 9)
 
 
 def _编码_png(图: JishiImage) -> bytes:
@@ -169,7 +156,7 @@ def _编码_png(图: JishiImage) -> bytes:
         原始 += rgba[y * 行字节:(y + 1) * 行字节]
     ihdr = (宽.to_bytes(4, "big") + 高.to_bytes(4, "big")
             + bytes([8, 6, 0, 0, 0]))
-    return (_PNG_SIG + _块(b"IHDR", ihdr) + _块(b"IDAT", _zlib存块(bytes(原始)))
+    return (_PNG_SIG + _块(b"IHDR", ihdr) + _块(b"IDAT", _zlib压(bytes(原始)))
             + _块(b"IEND", b""))
 
 

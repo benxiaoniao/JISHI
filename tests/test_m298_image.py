@@ -7,7 +7,9 @@
    `tools/gen_png_fixtures.py` 用 PIL 生成并进了仓库，所以判据**不依赖 PIL**）：
    灰度 / RGB / 调色板 / 带 α / 16 位 / 隔行 —— 每张 `读` 出来的 RGBA 与答案
    **逐字节相同**（比 SHA-256）。两宿主各跑一遍。
-2. **往返**：`读 → 写 → 读` 像素完全相同；同一张图两宿主 `到字节` 的 PNG **逐字节相同**。
+2. **往返**：`读 → 写 → 读` 像素完全相同；M341 起 IDAT 用真 zlib deflate（Rust 自写 / Python zlib），
+   两宿主写出的 PNG **不要求逐字节相同**（都合法、互相能读、解码像素一致）—— 口径改为
+   「像素一致 + 互通 + 体积明显小于 stored」。
 3. **运算口径**：`下采样` 面积平均（对照独立算的参考值，含不能整除的 3×3→2×2）、
    `放大` 最近邻、`灰度` 的 ITU-R 601 式子、`二值` 阈值；**两宿主输出逐字一致**。
 4. **值语义**：`类型` = 图像、`打印` 显示、`==` 按内容、`是` 按身份、能当字典键 / 集合成员。
@@ -146,7 +148,9 @@ _ROUNDTRIP = """导入 图像
 
 
 @需要exe
-def test_读写往返_两宿主写出的PNG逐字节相同(工作目录):
+def test_读写往返_两宿主PNG像素一致且互相能读(工作目录):
+    """M341：IDAT 用真 deflate 后字节不再逐字节相同（Rust 自写 / Python zlib），
+    但都必须是合法 PNG：同宿主读回像素一致、**交叉读**像素一致、体积远小于 stored。"""
     输入 = _路(夹具 / "rgba8.png")
     py中间 = _路(工作目录 / "py.png")
     rs中间 = _路(工作目录 / "rs.png")
@@ -156,8 +160,29 @@ def test_读写往返_两宿主写出的PNG逐字节相同(工作目录):
     码, 出2, 错 = _跑rs(_ROUNDTRIP.format(输入=输入, 中间=rs中间))
     assert 码 == 0, 错
     assert 出2 == 出, (出, 出2)
-    assert Path(py中间).read_bytes() == Path(rs中间).read_bytes(), (
-        "两宿主写出的 PNG 字节不一样（stored 块 + 过滤器 0 应当逐字节相同）")
+    # 两宿主字节**不要求**相同（各自合法就行）
+    pyb = Path(py中间).read_bytes()
+    rsb = Path(rs中间).read_bytes()
+    assert pyb[:8] == rsb[:8] == b"\x89PNG\r\n\x1a\n"
+    # 同一张图（rgba8.png）两宿主写出的像素要一样：让 Python 读 Rust 的、Rust 读 Python 的
+    交叉 = (
+        '导入 图像\n'
+        f'令 甲 = 图像.读("{py中间}")\n'
+        f'令 乙 = 图像.读("{rs中间}")\n'
+        f'令 原 = 图像.读("{输入}")\n'
+        '打印(甲 == 原, 乙 == 原)\n'
+    )
+    码p, 出p, 错p = _跑py(交叉)
+    assert 码p == 0, 错p
+    assert 出p.split() == ["真", "真"], 出p
+    码r, 出r, 错r = _跑rs(交叉)
+    assert 码r == 0, 错r
+    assert 出r == 出p, (出p, 出r)
+    # PNG 体积：至少不能比旧的 stored 写法大（stored ≈ 像素字节 + 每行 1 字节 + 壳）
+    条 = next(x for x in 清单["样例"] if x["名字"] == "rgba8")
+    stored_est = 条["宽"] * 条["高"] * 4 + 条["高"] + 100
+    assert len(pyb) <= stored_est and len(rsb) <= stored_est, (
+        f"PNG 没有压缩（比旧 stored 还大）：py {len(pyb)} / rs {len(rsb)}（stored 约 {stored_est}）")
 
 
 def test_写到非png扩展名要报错_不写一个装着PNG的bmp(工作目录):

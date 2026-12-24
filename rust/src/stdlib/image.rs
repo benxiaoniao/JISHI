@@ -14,7 +14,7 @@
 //!   面积加权全用**整数**算（单位 1/(目标宽×目标高)），两宿主的舍入不可能不同。
 //! - **`灰度` 用 ITU-R 601**：`(299R + 587G + 114B + 500) / 1000`（整数，四舍五入）——
 //!   与 PIL 的 `convert("L")` 同一条式子。
-//! - **只写 PNG**（`pngenc` 的 stored 块，两宿主逐字节相同）；BMP 这站没做。
+//! - **只写 PNG**（`pngenc`；M341 起 IDAT 用真 zlib deflate，两宿主字节不要求相同、像素一致）；BMP 这站没做。
 //!
 //! ⚠️ 报错文案与 Python 侧**逐字一致**（`check_engines` / 判据会把两宿主的报错对拍）。
 
@@ -120,7 +120,8 @@ fn 取字节值(名: &str, 什么: &str, v: &Val) -> Result<u8, JishiError> {
 }
 
 /// 编码成 PNG 字节（1 通道先展开成 RGBA，再走 `pngenc::编码_rgba`）。
-/// 两宿主的输出**逐字节相同**（pngenc 用 stored 块 + 过滤器 0）。
+/// M341 起 IDAT 用真 zlib deflate（`deflate.rs`）；与 Python 的 zlib 输出
+/// 不要求逐字节相同（都合法、解码像素一致、互相能读）。
 fn 编码_png(im: &Img) -> Result<Vec<u8>, JishiError> {
     let rgba: Vec<u8> = if im.通道 == 4 {
         im.像素.clone()
