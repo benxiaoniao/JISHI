@@ -1432,11 +1432,11 @@
       "路径": "tests/error_cases/75_表格_TSV装不下制表符.jsh"
     },
     {
-      "id": "tests__error_cases__76_文本_去空白是字符串方法",
-      "产物哈希": "sha256:cd5a0ec70623108a",
-      "内容哈希": "sha256:fff2587e781fb50b",
+      "id": "tests__error_cases__76_文本_查找是字符串方法",
+      "产物哈希": "sha256:ce102eef8366d031",
+      "内容哈希": "sha256:7aba0ac761a69776",
       "类别": "lang",
-      "路径": "tests/error_cases/76_文本_去空白是字符串方法.jsh"
+      "路径": "tests/error_cases/76_文本_查找是字符串方法.jsh"
     },
     {
       "id": "tests__error_cases__77_容器_追加是列表方法",

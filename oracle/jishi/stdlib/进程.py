@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import os as _py_os
 import queue as _py_queue
+import sys as _py_sys
 import subprocess as _py_subprocess
 import threading as _py_threading
 import time as _py_time
@@ -56,6 +57,8 @@ __all__ = [
     "在运行", "终止", "等待", "退出码",
     # M217 顺带补的一对（数据库的 `.lock` 要用：记属主、强杀之后回收陈旧锁）
     "进程号", "存在",
+    # M344：本进程宿主可执行文件绝对路径（桌面 / 打包 / 自重启要用）
+    "可执行文件",
     # M230（L-13）：字节级读（LSP / DAP 的 Content-Length 分帧要用）
     "读块", "读可用",
     # M278（P-4）：stderr 的字节级读（半行 / 无换行的日志尾巴）
@@ -483,6 +486,16 @@ def 退出码(句柄):
 def 进程号() -> int:
     """本进程的进程号（PID）。写锁文件、打日志前缀时用。"""
     return _py_os.getpid()
+
+
+def 可执行文件() -> str:
+    """本进程**宿主可执行文件**的绝对路径（M344）。
+
+    Rust 发行版是 `jishi-rs.exe`（各平台对应文件名）；Python 宿主是运行它的 `python.exe`。
+    ⚠️ 这是「当前跑着的宿主」的路径，**不是脚本路径**；单文件应用里就是那个 `.exe`。
+    取不到时给空文本（正常从命令行启动不会）。
+    """
+    return str(_py_sys.executable or "")
 
 
 def 存在(号) -> bool:

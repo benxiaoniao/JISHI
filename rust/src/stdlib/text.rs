@@ -754,6 +754,11 @@ pub(crate) fn module() -> HashMap<String, Val> {
             }
             Ok(Val::Int(crate::jint::JInt::new(count)))
         },
+        // M344（O-16）：`去空白` 本来是字符串方法（`s.去空白()`）；这里补同名模块函数薄封装
+        "去空白" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("去空白", args, 1)?;
+            Ok(Val::Str(super::as_text(&args[0]).trim().to_string().into()))
+        },
         "是数字" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("是数字", args, 1)?;
             let s = super::as_text(&args[0]);

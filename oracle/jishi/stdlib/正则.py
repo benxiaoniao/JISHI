@@ -59,51 +59,140 @@ def 查找全部(模式, 文本) -> list:
             for m in _compile(模式).findall(文本)]
 
 
-#: `$1` 或 `${1}`（PCRE / .NET / JS / Rust `regex` 的写法）。
-_美元组 = _py_re.compile(r"\$(\d+)|\$\{(\d+)\}")
+def _全数字(s: str) -> bool:
+    return bool(s) and all("0" <= c <= "9" for c in s)
 
 
-def _换组引用(替: str) -> str:
-    """把 `$1` / `${1}` 换成 Python `re` 认的 `\1`。
+def _展开替换(模板: str, m, 组数: int) -> str:
+    """M344（O-15）：把替换模板展开成文本 —— **与 Rust `regex.rs::expand` 逐条镜像**。
 
-    🔴 **M277 / 磐石 IDE 的 O-15**：以前只认 `\1`，`$1` 会**原样印在结果里**
-    （IDE 的 Markdown 渲染器满屏都是 `$1`，**而且不报错**）。
-
-    **为什么要认 `$1`**：PCRE / .NET / JS / Rust `regex` / Java 全是 `$1`，
-    按直觉写必然错；而 `\1` 在基石字符串里还要**再转义一层**（写成 `\\1`），
-    更难写对。只写文档不改行为，等于让每个用户踩一遍。
-
-    ⚠️ **`\1` 仍然可用**（存量代码不能废）。两种都认，**`\1` 由 Python 自己处理**，
-    这里只动 `$` 那种。
-
-    **字面 `$` 怎么写**（PCRE 的规矩，两种都支持）：
-    - 一个反斜杠加 `$`（基石字符串里要写成两个反斜杠加 `$`）
-    - `$$`
-
-    实现上先把这两种「要当字面 `$` 的」换成占位符，免得「反斜杠+$1」被当成组引用。
+    认的写法（两宿主完全一样）：
+    - 组引用：`$1` / `${1}`（PCRE / JS / Rust `regex` 风格）与 `\\1` / `\\g<1>`；
+    - 字面量：`\\$` 与 `$$` 都是 `$`；`\\n` `\\t` `\\r` `\\\\` 照旧；
+    - 不存在的分组报同一句中文错（`E2005`）；`\\g<名>` 不支持（只认数字）。
     """
-    if "$" not in 替:
-        return 替
-    # 占位符用 \x00 / \x01 —— 用户几乎不可能在替换串里写控制字符
-    保 = 替.replace("\\$", "\x00").replace("$$", "\x01")
-    保 = _美元组.sub(lambda m: "\\" + (m.group(1) or m.group(2)), 保)
-    return 保.replace("\x00", "$").replace("\x01", "$")
+    t = 模板
+    n = len(t)
+    out: list[str] = []
+    i = 0
+
+    def 组(k: int) -> str:
+        s = m.group(k)
+        return "" if s is None else s
+
+    while i < n:
+        c = t[i]
+        if c == "$":
+            if i + 1 < n and t[i + 1] == "$":
+                out.append("$")
+                i += 2
+                continue
+            if i + 1 < n and t[i + 1] == "{":
+                j = i + 2
+                while j < n and "0" <= t[j] <= "9":
+                    j += 1
+                if j > i + 2 and j < n and t[j] == "}":
+                    num = t[i + 2:j]
+                    k = int(num)
+                    if k >= 组数:
+                        raise RunValueError(f"替换模板引用了不存在的分组 `${{{num}}}`")
+                    out.append(组(k))
+                    i = j + 1
+                    continue
+                out.append("$")
+                i += 1
+                continue
+            if i + 1 < n and "0" <= t[i + 1] <= "9":
+                j = i + 1
+                while j < n and "0" <= t[j] <= "9":
+                    j += 1
+                num = t[i + 1:j]
+                k = int(num)
+                if k >= 组数:
+                    raise RunValueError(f"替换模板引用了不存在的分组 `${num}`")
+                out.append(组(k))
+                i = j
+                continue
+            out.append("$")
+            i += 1
+            continue
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        i += 1
+        if i >= n:
+            raise RunValueError("替换模板不该以反斜杠结尾")
+        e = t[i]
+        i += 1
+        if "0" <= e <= "9":
+            k = int(e)
+            if k >= 组数:
+                raise RunValueError(f"替换模板引用了不存在的分组 `\\{k}`")
+            out.append(组(k))
+            continue
+        if e == "g":
+            if i >= n or t[i] != "<":
+                raise RunValueError("替换模板里 `\\g` 后面要跟 `<组号>`")
+            i += 1
+            j = i
+            while j < n and t[j] != ">":
+                j += 1
+            if j >= n:
+                raise RunValueError("替换模板里的 `\\g<` 没有收尾的 `>`")
+            num = t[i:j]
+            i = j + 1
+            s = num.strip()
+            if _全数字(s) and int(s) < 组数:
+                out.append(组(int(s)))
+            else:
+                raise RunValueError(
+                    f"替换模板里的 `\\g<{num}>` 不是有效的分组号（本宿主不支持按名字引用分组）")
+            continue
+        if e == "n":
+            out.append("\n")
+            continue
+        if e == "t":
+            out.append("\t")
+            continue
+        if e == "r":
+            out.append("\r")
+            continue
+        if e == "\\":
+            out.append("\\")
+            continue
+        if e == "$":
+            out.append("$")
+            continue
+        raise RunValueError(
+            f"替换模板里的 `\\{e}` 不是有效的转义（想输反斜杠就写 `\\\\`）")
+    return "".join(out)
 
 
 def 替换(模式, 替换为, 文本) -> str:
-    """把文本中所有符合模式的部分替换成新内容。
+    """把文本中所有符合模式的部分替换成新内容（模板认 `$1`/`${1}`/`\\1`/`\\g<1>`；字面 `$` 写 `$$` 或 `\\$`）。
 
-    **组引用两种写法都认**：`$1` / `${1}`（PCRE 风格）和 `\1`（Python 风格）：
+    **组引用两种写法都认**：`$1` / `${1}`（PCRE 风格）和 `\\1` / `\\g<1>`：
 
     ```
     正则.替换("(\\d+)-(\\d+)", "$2 年 $1 月", "2026-12")   → "12 年 2026 月"
     正则.替换("(\\d+)-(\\d+)", "\\2 年 \\1 月", "2026-12")   → 同上
     ```
 
-    ⚠️ **要字面 `$`**：在 `$` 前面加一个反斜杠，或者写 `$$`
-    （不然 `$1` 会被当成组引用）。
+    ⚠️ **要字面 `$`**：写 `$$` 或 `\\$`（不然 `$1` 会被当成组引用）。
+    **引用了不存在的分组**两宿主都报 `E2005` 同一句中文（M344 起不再漏英文 `PatternError`）。
     """
-    return _compile(模式).sub(_换组引用(str(替换为)), 文本)
+    rx = _compile(模式)
+    模板 = str(替换为)
+    组数 = rx.groups + 1
+    out: list[str] = []
+    last = 0
+    for m in rx.finditer(文本):
+        out.append(文本[last:m.start()])
+        out.append(_展开替换(模板, m, 组数))
+        last = m.end()
+    out.append(文本[last:])
+    return "".join(out)
 
 
 def 拆分(模式, 文本) -> list:

@@ -18,6 +18,7 @@ use crate::BuiltinHost;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 use super::{as_text, need, need_range, table, R};
 use crate::stdlib::datetime::format_system_time;
@@ -451,6 +452,24 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 .modified()
                 .map_err(|e| err("文件错误", format!("读「{p}」的修改时间失败：{e}")))?;
             Ok(Val::Str(format_system_time(mtime).into()))
+        },
+        // M344（P-14）：数字版修改时间（Unix 秒，浮点）—— 能直接比大小 / 算时间差
+        "修改时间戳" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("修改时间戳", args, 1)?;
+            let p = as_text(&args[0]);
+            if !Path::new(&p).exists() {
+                return Err(err("值错误", format!("「{p}」不存在")));
+            }
+            let meta = fs::metadata(&p)
+                .map_err(|e| err("文件错误", format!("读「{p}」的信息失败：{e}")))?;
+            let mtime = meta
+                .modified()
+                .map_err(|e| err("文件错误", format!("读「{p}」的修改时间失败：{e}")))?;
+            let secs = mtime
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            Ok(Val::Float(secs))
         },
         "系统临时目录" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("系统临时目录", args, 0)?;

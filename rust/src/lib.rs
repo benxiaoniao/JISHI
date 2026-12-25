@@ -8294,7 +8294,20 @@ fn 找方法归属(名: &str) -> &'static str {
     ""
 }
 
-/// `模块.名字` 找不到时，给一句**能照做**的话（M121）。三边**逐字一致**。
+/// M344（O-14）：`名` 是不是**别的模块**的函数？是就返回模块名（排序取第一个）。
+///
+/// 与 Python 侧 runtime.py 读 `stdlib_sigs.json` 同一口径 —— 两边都从同一张表来。
+fn 跨模块归属(模块名: &str, 名: &str) -> Option<&'static str> {
+    let mut 候选: Vec<&'static str> = crate::langdata::STDLIB
+        .iter()
+        .filter(|(m, 函数们)| *m != 模块名 && 函数们.iter().any(|(n, _, _)| *n == 名))
+        .map(|(m, _)| *m)
+        .collect();
+    候选.sort_unstable();
+    候选.first().copied()
+}
+
+/// `模块.名字` 找不到时，给一句**能照做**的话（M121 / M344）。三边**逐字一致**。
 fn 模块没有这个的提示(模块名: &str, 函数们: &HashMap<String, Val>, 名: &str) -> String {
     let 归属 = 找方法归属(名);
     if !归属.is_empty() {
@@ -8314,11 +8327,29 @@ fn 模块没有这个的提示(模块名: &str, 函数们: &HashMap<String, Val>
     if 全部.is_empty() {
         return String::new();
     }
+    let 相近: Vec<String> = 全部
+        .iter()
+        .filter(|x| **x != 名 && ((*x).contains(名) || 名.contains(**x)))
+        .take(5)
+        .map(|s| (*s).to_string())
+        .collect();
+    if let Some(他模块) = 跨模块归属(模块名, 名) {
+        let mut 句 = format!("「{名}」是模块「{他模块}」的函数：`{他模块}.{名}(...)`");
+        if !相近.is_empty() {
+            句.push_str(&format!("；模块「{模块名}」里有相近的：{}", 相近.join("、")));
+        }
+        return 句;
+    }
     let 头 = 全部.iter().take(20).cloned().collect::<Vec<_>>().join("、");
-    if 全部.len() > 20 {
+    let 基 = if 全部.len() > 20 {
         format!("模块「{模块名}」里有：{头} 等 {} 个", 全部.len())
     } else {
         format!("模块「{模块名}」里有：{头}")
+    };
+    if 相近.is_empty() {
+        基
+    } else {
+        format!("{基}；相近的有：{}", 相近.join("、"))
     }
 }
 
@@ -9646,7 +9677,19 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 Ok(list_new(out))
             }
             (Val::List(l), "排序按") => {
-                need_args(&name, args, 1, 1)?;
+                // M344（W10）：第二个参数 `降序` 可选（默认 假）—— 同名对齐 `表格.排序按(t, 列, 倒序)`；
+                // 同向多键直接拼复合键 + 降序，不必再回退到逐次回调的 `排序按比较`。
+                need_args(&name, args, 1, 2)?;
+                let 降序 = match args.get(1) {
+                    None => false,
+                    Some(Val::Bool(b)) => *b,
+                    Some(other) => {
+                        return Err(err(
+                            "类型错误",
+                            format!("「排序按」的「降序」要 真/假，但收到「{}」", type_label(other)),
+                        ))
+                    }
+                };
                 let f = ensure_callable(&args[0], "排序按")?;
                 let snapshot: Vec<Val> = l.borrow().clone();
                 let mut keyed: Vec<(Val, Val)> = Vec::with_capacity(snapshot.len());
@@ -9665,7 +9708,10 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                         }
                     }
                 }
-                keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                keyed.sort_by(|a, b| {
+                    let ord = a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal);
+                    if 降序 { ord.reverse() } else { ord }
+                });
                 Ok(list_new(keyed.into_iter().map(|(_, x)| x).collect()))
             }
             // M211：按**比较函数**排（多键排序）。`排序按` 是「算一个键再比」，

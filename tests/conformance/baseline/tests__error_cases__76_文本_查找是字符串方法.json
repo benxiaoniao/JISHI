@@ -6,7 +6,7 @@
         "col": 1,
         "from_local": false,
         "from_python": false,
-        "line": 2,
+        "line": 3,
         "name": "文本",
         "类型": "Import"
       },
@@ -17,29 +17,35 @@
             {
               "args": [
                 {
-                  "col": 12,
-                  "line": 4,
-                  "value": " abc ",
+                  "col": 11,
+                  "line": 5,
+                  "value": "abc",
+                  "类型": "Str"
+                },
+                {
+                  "col": 18,
+                  "line": 5,
+                  "value": "b",
                   "类型": "Str"
                 }
               ],
-              "col": 11,
+              "col": 10,
               "func": {
-                "attr": "去空白",
+                "attr": "查找",
                 "attr_col": 8,
-                "attr_line": 4,
+                "attr_line": 5,
                 "col": 7,
-                "line": 4,
+                "line": 5,
                 "obj": {
                   "col": 4,
                   "id": "文本库",
-                  "line": 4,
+                  "line": 5,
                   "类型": "Name"
                 },
                 "类型": "Attr"
               },
               "keywords": [],
-              "line": 4,
+              "line": 5,
               "类型": "Call"
             }
           ],
@@ -47,14 +53,14 @@
           "func": {
             "col": 1,
             "id": "打印",
-            "line": 4,
+            "line": 5,
             "类型": "Name"
           },
           "keywords": [],
-          "line": 4,
+          "line": 5,
           "类型": "Call"
         },
-        "line": 4,
+        "line": 5,
         "类型": "ExprStmt"
       }
     ],
@@ -63,7 +69,7 @@
     "类型": "Program"
   },
   "bytecode": {
-    "checksum": "991e6eedd036010f673399f2c58b706496896189001437eaef66794ef78c92f3",
+    "checksum": "9870306e82c5e2af3023dd0428edf8c9006ba947765da19f9bf76b1e6f6726e2",
     "format": "jishi-bytecode",
     "payload": {
       "codes": [
@@ -76,55 +82,61 @@
             1,
             0,
             0,
-            2,
+            3,
             1,
             3,
             0,
             0,
             0,
-            2,
+            3,
             1,
             2,
             2,
             0,
             0,
-            4,
+            5,
             1,
             2,
             0,
             0,
             0,
-            4,
+            5,
             4,
             25,
             3,
             0,
             0,
-            4,
+            5,
             7,
             1,
             0,
             0,
             0,
-            4,
-            12,
-            20,
-            1,
-            -1,
-            0,
-            4,
+            5,
             11,
+            1,
+            1,
+            0,
+            0,
+            5,
+            18,
+            20,
+            2,
+            -1,
+            0,
+            5,
+            10,
             20,
             1,
             -1,
             0,
-            4,
+            5,
             3,
             38,
             0,
             0,
             0,
-            4,
+            5,
             1,
             0,
             0,
@@ -149,17 +161,21 @@
       "consts": [
         {
           "t": "str",
-          "v": " abc "
+          "v": "abc"
+        },
+        {
+          "t": "str",
+          "v": "b"
         }
       ],
-      "filename": "tests/error_cases/76_文本_去空白是字符串方法.jsh",
+      "filename": "tests/error_cases/76_文本_查找是字符串方法.jsh",
       "kw_names": [],
       "main": 0,
       "names": [
         "文本库",
         "文本",
         "打印",
-        "去空白"
+        "查找"
       ]
     },
     "version": 4
@@ -169,7 +185,7 @@
     {
       "col": 1,
       "end_col": 2,
-      "line": 2,
+      "line": 3,
       "source_line": "导入 文本 为 文本库",
       "type": "KEYWORD",
       "value": "导入",
@@ -178,7 +194,7 @@
     {
       "col": 4,
       "end_col": 5,
-      "line": 2,
+      "line": 3,
       "source_line": "导入 文本 为 文本库",
       "type": "NAME",
       "value": "文本",
@@ -187,7 +203,7 @@
     {
       "col": 7,
       "end_col": 7,
-      "line": 2,
+      "line": 3,
       "source_line": "导入 文本 为 文本库",
       "type": "KEYWORD",
       "value": "为",
@@ -196,7 +212,7 @@
     {
       "col": 9,
       "end_col": 11,
-      "line": 2,
+      "line": 3,
       "source_line": "导入 文本 为 文本库",
       "type": "NAME",
       "value": "文本库",
@@ -205,7 +221,7 @@
     {
       "col": 1,
       "end_col": 1,
-      "line": 2,
+      "line": 3,
       "source_line": "导入 文本 为 文本库",
       "type": "NEWLINE",
       "value": "\n",
@@ -214,8 +230,8 @@
     {
       "col": 1,
       "end_col": 2,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "NAME",
       "value": "打印",
       "类型": "Token"
@@ -223,8 +239,8 @@
     {
       "col": 3,
       "end_col": 4,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "OP",
       "value": "(",
       "类型": "Token"
@@ -232,8 +248,8 @@
     {
       "col": 4,
       "end_col": 6,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "NAME",
       "value": "文本库",
       "类型": "Token"
@@ -241,53 +257,71 @@
     {
       "col": 7,
       "end_col": 8,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "OP",
       "value": ".",
       "类型": "Token"
     },
     {
       "col": 8,
-      "end_col": 10,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "end_col": 9,
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "NAME",
-      "value": "去空白",
+      "value": "查找",
       "类型": "Token"
     },
     {
-      "col": 11,
-      "end_col": 12,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "col": 10,
+      "end_col": 11,
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "OP",
       "value": "(",
       "类型": "Token"
     },
     {
-      "col": 12,
-      "end_col": 18,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "col": 11,
+      "end_col": 15,
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "STRING",
-      "value": " abc ",
+      "value": "abc",
       "类型": "Token"
     },
     {
-      "col": 19,
+      "col": 16,
+      "end_col": 17,
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 18,
       "end_col": 20,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
+      "type": "STRING",
+      "value": "b",
+      "类型": "Token"
+    },
+    {
+      "col": 21,
+      "end_col": 22,
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "OP",
       "value": ")",
       "类型": "Token"
     },
     {
-      "col": 20,
-      "end_col": 21,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "col": 22,
+      "end_col": 23,
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "OP",
       "value": ")",
       "类型": "Token"
@@ -295,8 +329,8 @@
     {
       "col": 1,
       "end_col": 1,
-      "line": 4,
-      "source_line": "打印(文本库.去空白(\" abc \"))",
+      "line": 5,
+      "source_line": "打印(文本库.查找(\"abc\", \"b\"))",
       "type": "NEWLINE",
       "value": "\n",
       "类型": "Token"
@@ -304,13 +338,13 @@
     {
       "col": 1,
       "end_col": 1,
-      "line": 4,
+      "line": 5,
       "source_line": "",
       "type": "EOF",
       "value": null,
       "类型": "Token"
     }
   ],
-  "内容哈希": "sha256:fff2587e781fb50b",
-  "语料": "tests/error_cases/76_文本_去空白是字符串方法.jsh"
+  "内容哈希": "sha256:7aba0ac761a69776",
+  "语料": "tests/error_cases/76_文本_查找是字符串方法.jsh"
 }

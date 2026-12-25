@@ -318,17 +318,29 @@ fn run_capture(cmd: &Val, timeout: f64) -> Result<(i32, Vec<u8>, Vec<u8>), crate
     run_command(&mut command, timeout)
 }
 
-/// 同上，但接受已经拆好的 `命令形`（**并行时线程里走这条**，不碰 `Val`）。
-fn run_capture_parts(形: &命令形, timeout: f64) -> Result<(i32, Vec<u8>, Vec<u8>), crate::JishiError> {
+/// M344（P-13）：`并行执行` 里**单项失败**的退出码约定（与 Python 侧一致）。
+const 码_启动失败: i32 = 127;   // 找不到程序 / 起不来
+const 码_超时: i32 = 124;       // 超时被杀（GNU timeout 习惯）
+
+/// 并行执行里的**单项**跑法：**不抛错** —— 失败折成 `(退出码, "", 原因)`。
+fn run_capture_parts_项(形: &命令形, timeout: f64) -> (i32, Vec<u8>, Vec<u8>) {
     let mut command = 造命令(形);
-    run_command(&mut command, timeout)
+    match run_command_项(&mut command, timeout) {
+        Ok(v) => v,
+        Err((码, 消息)) => (码, Vec::new(), 消息.into_bytes()),
+    }
 }
 
 fn run_command(command: &mut Command, timeout: f64) -> Result<(i32, Vec<u8>, Vec<u8>), crate::JishiError> {
+    run_command_项(command, timeout).map_err(|(_码, 消息)| err("运行期错误", 消息))
+}
+
+/// 跑命令并收集输出；失败给 `(退出码, 中文原因)`，由调用方决定抛错还是按项返回。
+fn run_command_项(command: &mut Command, timeout: f64) -> Result<(i32, Vec<u8>, Vec<u8>), (i32, String)> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
     let mut child = command
         .spawn()
-        .map_err(|e| err("运行期错误", format!("执行命令失败：{e}")))?;
+        .map_err(|e| (码_启动失败, format!("执行命令失败：{e}")))?;
 
     // 🔴 **必须「边跑边读」**（M293 抓到的真 bug，2026-12-13）：
     //    原来是「轮询 try_wait 等它退出 → 退出后再 read_to_end 收两条流」。
@@ -352,14 +364,11 @@ fn run_command(command: &mut Command, timeout: f64) -> Result<(i32, Vec<u8>, Vec
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(err(
-                        "运行期错误",
-                        format!("命令执行超过 {timeout} 秒，已终止"),
-                    ));
+                    return Err((码_超时, format!("命令执行超过 {timeout} 秒，已终止")));
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
-            Err(e) => return Err(err("运行期错误", format!("执行命令失败：{e}"))),
+            Err(e) => return Err((码_启动失败, format!("执行命令失败：{e}"))),
         }
     };
 
@@ -642,8 +651,9 @@ pub(crate) fn module() -> HashMap<String, Val> {
             // 🔴 **进线程前先拆成 **： 含 、不是 ，
             //    直接传进  编译都过不去（M114 的规矩：线程里不跨 Val）。
             let 形们: Vec<命令形> = 项们.iter().map(拆命令).collect::<Result<_, _>>()?;
+            // M344（P-13）：单项失败**不抛错**（起不来 127 / 超时 124），其它项照常返回
             let 结果们 = crate::stdlib::concurrent::并行做(形们, 路数, |形: &命令形| {
-                run_capture_parts(形, t)
+                Ok::<(i32, Vec<u8>, Vec<u8>), crate::JishiError>(run_capture_parts_项(形, t))
             })?;
             // 回来再包成 Val（主线程）
             let 列表: Vec<Val> = 结果们.into_iter().map(|(code, out, errout)| {

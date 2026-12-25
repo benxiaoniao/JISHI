@@ -331,6 +331,11 @@ pub(crate) fn module() -> std::collections::HashMap<String, Val> {
             need("存在", args, 1)?;
             存在(args)
         },
+        // M344：本进程**宿主可执行文件**的绝对路径（桌面 / 打包 / 自重启要用）
+        "可执行文件" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("可执行文件", args, 0)?;
+            可执行文件()
+        },
     }
 }
 
@@ -801,8 +806,20 @@ fn 存在(args: &[Val]) -> R {
     Ok(Val::Bool(错 == 1))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn 可执行文件() -> R {
+    match std::env::current_exe() {
+        Ok(p) => Ok(Val::Str(p.to_string_lossy().to_string().into())),
+        Err(e) => Err(err("运行期错误", format!("取不到本进程的可执行文件路径：{e}"))),
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 fn 进程号() -> R {
+    Err(平台不支持())
+}
+#[cfg(target_arch = "wasm32")]
+fn 可执行文件() -> R {
     Err(平台不支持())
 }
 #[cfg(target_arch = "wasm32")]

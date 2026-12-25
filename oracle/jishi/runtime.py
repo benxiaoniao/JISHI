@@ -2404,15 +2404,43 @@ def _找方法归属(名: str) -> str:
     return _方法归属表.get(名, "")
 
 
-def _模块没有这个的提示(模块名: str, 函数们, 名: str) -> str:
-    """`模块.名字` 找不到时，给一句**能照做**的话（M121）。
+#: M344（O-14）：`{模块: [函数名…]}` —— 报错提示要查「这个名字其实是**别的模块**
+#: 的函数」（`路径.列出目录` ⇒ 它在 `文件` 里）。只读签名表，按需加载一次。
+_模块函数表: Optional[dict[str, list[str]]] = None
 
-    以前这里是「可以看看模块里有哪些函数，例如：打印(dir(模块名)) 在后续版本可用」——
-    `dir` 根本还没实现，等于**空头承诺**。现在分两种情况：
+
+def _跨模块归属(模块名: str, 名: str) -> str:
+    """`名` 是不是**别的模块**的函数？是就返回那个模块名（按名字排序取第一个）。"""
+    global _模块函数表
+    if _模块函数表 is None:
+        try:
+            import json as _json
+            from pathlib import Path as _P
+            文件 = _P(__file__).with_name("data") / "stdlib_sigs.json"
+            数据 = _json.loads(文件.read_text(encoding="utf-8"))
+            _模块函数表 = {
+                m["module"]: [f["name"] for f in m["functions"]]
+                for m in 数据["stdlib"]
+            }
+        except Exception:                              # noqa: BLE001
+            _模块函数表 = {}
+    for 模块 in sorted(_模块函数表):
+        if 模块 != 模块名 and 名 in _模块函数表[模块]:
+            return 模块
+    return ""
+
+
+def _模块没有这个的提示(模块名: str, 函数们, 名: str) -> str:
+    """`模块.名字` 找不到时，给一句**能照做**的话（M121 / M344）。
+
+    三种情况，按优先级：
 
     1. 这个名字其实是某个类型的方法（`文本.去空白` / `容器.追加`）⇒ **点出来**。
        这是最坑的一类错：函数确实「存在」，只是不能这么调；
-    2. 真的没有 ⇒ 把模块里**有的**列出来（排好序，三个宿主才逐字一致）。
+    2. **M344（O-14）**：它是**别的模块**的函数（`路径.列出目录` 实际在 `文件` 里）
+       ⇒ 直接指路 `文件.列出目录(...)`，并列出本模块里名字相近的；
+    3. 真的没有 ⇒ 有相近的就点出来，最后把模块里**有的**列出来
+       （排好序，三宿主才逐字一致）。
     """
     归属 = _找方法归属(名)
     if 归属:
@@ -2422,9 +2450,19 @@ def _模块没有这个的提示(模块名: str, 函数们, 名: str) -> str:
     全部 = sorted(x for x in 函数们 if not str(x).startswith("_"))
     if not 全部:
         return ""
+    相近 = [x for x in 全部 if x != 名 and (x in 名 or 名 in x)][:5]
+    他模块 = _跨模块归属(模块名, 名)
+    if 他模块:
+        句 = f"「{名}」是模块「{他模块}」的函数：`{他模块}.{名}(...)`"
+        if 相近:
+            句 += f"；模块「{模块名}」里有相近的：{'、'.join(相近)}"
+        return 句
     头 = "、".join(全部[:20])
     尾 = f" 等 {len(全部)} 个" if len(全部) > 20 else ""
-    return f"模块「{模块名}」里有：{头}{尾}"
+    基 = f"模块「{模块名}」里有：{头}{尾}"
+    if 相近:
+        return f"{基}；相近的有：{'、'.join(相近)}"
+    return 基
 
 
 def get_attr(obj, attr, *, line=None, col=None, filename="<输入>"):
@@ -3391,12 +3429,23 @@ def _m_list_filter(obj, args, node):
 
 
 def _m_list_sort_by(obj, args, node):
-    """排序按（M24.4）：按函数算出的「排序键」从小到大排，返回新列表。"""
-    _need_args("排序按", args, node, 1, 1)
+    """排序按（M24.4 / M344 W10）：按函数算出的「排序键」排，返回新列表。
+
+    第二个参数 `降序`（可选，默认 假）：给 `真` 就从大到小；返回新列表、原列表不动；
+    **稳定**（键相等的项保持原顺序，降序也一样 —— 不是排完再整体倒过来）。
+    """
+    _need_args("排序按", args, node, 1, 2)
     f = _as_func(args[0], "排序按", node)
+    降序 = False
+    if len(args) == 2:
+        if not isinstance(args[1], bool):
+            raise RunTypeError(
+                f"「排序按」的「降序」要 真/假，但收到「{type_name(args[1])}」",
+                line=node.line, col=node.col)
+        降序 = args[1]
     try:
         return sorted(obj, key=lambda x: call_value(
-            f, [x], line=node.line, col=node.col))
+            f, [x], line=node.line, col=node.col), reverse=降序)
     except TypeError:
         raise RunTypeError(
             "「排序按」算出来的排序键没法互相比较",

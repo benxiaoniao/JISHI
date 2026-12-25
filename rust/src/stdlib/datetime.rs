@@ -60,6 +60,21 @@ pub(crate) fn 现在秒() -> f64 {
     }
 }
 
+/// 当前 Unix 时间戳（**毫秒整数**，M344/P-14：`时间.时间戳毫秒` 用）。
+pub(crate) fn 现在毫秒() -> i128 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        宿主现在.load(std::sync::atomic::Ordering::Relaxed) as i128
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i128)
+            .unwrap_or(0)
+    }
+}
+
 /// 宿主塞进来的时区偏移（分钟，东八区 = 480；`i64::MIN` = 还没塞）。
 static 宿主偏移: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
 
@@ -933,6 +948,11 @@ pub(crate) fn time_module() -> HashMap<String, Val> {
         "时间戳" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("时间戳", args, 0)?;
             Ok(Val::Float(现在秒()))
+        },
+        // M344（P-14）：epoch 毫秒整数（当唯一号 / 日志时间 / 文件名戳）
+        "时间戳毫秒" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need("时间戳毫秒", args, 0)?;
+            Ok(Val::Int(crate::jint::JInt::new(现在毫秒())))
         },
         "格式化时间戳" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("格式化时间戳", args, 1)?;

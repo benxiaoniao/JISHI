@@ -1004,6 +1004,51 @@ fn expand(tpl: &str, inp: &[char], caps: &Caps) -> Result<String, JishiError> {
     let mut i = 0;
     while i < t.len() {
         let c = t[i];
+        // M344（O-15）：PCRE / JS / Rust `regex` 风格的组引用 `$1` / `${1}`；
+        // `$$` 与 `\$` 都是字面 `$`。与 Python 侧 `_展开替换` **逐条镜像**。
+        if c == '$' {
+            if t.get(i + 1) == Some(&'$') {
+                out.push('$');
+                i += 2;
+                continue;
+            }
+            if t.get(i + 1) == Some(&'{') {
+                let mut j = i + 2;
+                while j < t.len() && t[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > i + 2 && t.get(j) == Some(&'}') {
+                    let num: String = t[i + 2..j].iter().collect();
+                    let n: usize = num.parse().unwrap_or(usize::MAX);
+                    if n >= caps.len() {
+                        return Err(err("值错误", format!("替换模板引用了不存在的分组 `${{{num}}}`")));
+                    }
+                    out.push_str(&slice(inp, caps[n]));
+                    i = j + 1;
+                    continue;
+                }
+                out.push('$');
+                i += 1;
+                continue;
+            }
+            if t.get(i + 1).map_or(false, |x| x.is_ascii_digit()) {
+                let mut j = i + 1;
+                while j < t.len() && t[j].is_ascii_digit() {
+                    j += 1;
+                }
+                let num: String = t[i + 1..j].iter().collect();
+                let n: usize = num.parse().unwrap_or(usize::MAX);
+                if n >= caps.len() {
+                    return Err(err("值错误", format!("替换模板引用了不存在的分组 `${num}`")));
+                }
+                out.push_str(&slice(inp, caps[n]));
+                i = j;
+                continue;
+            }
+            out.push('$');
+            i += 1;
+            continue;
+        }
         if c != '\\' {
             out.push(c);
             i += 1;
@@ -1040,8 +1085,10 @@ fn expand(tpl: &str, inp: &[char], caps: &Caps) -> Result<String, JishiError> {
                     return Err(err("值错误", "替换模板里的 `\\g<` 没有收尾的 `>`"));
                 }
                 i += 1;
-                match num.trim().parse::<usize>() {
-                    Ok(n) if n < caps.len() => out.push_str(&slice(inp, caps[n])),
+                let s = num.trim();
+                let 有效 = !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+                match (有效, s.parse::<usize>()) {
+                    (true, Ok(n)) if n < caps.len() => out.push_str(&slice(inp, caps[n])),
                     // 名字引用（`\g<名>`）这里不支持——分组名只作文档
                     _ => {
                         return Err(err(
@@ -1055,6 +1102,7 @@ fn expand(tpl: &str, inp: &[char], caps: &Caps) -> Result<String, JishiError> {
             't' => out.push('\t'),
             'r' => out.push('\r'),
             '\\' => out.push('\\'),
+            '$' => out.push('$'),
             other => {
                 return Err(err(
                     "值错误",

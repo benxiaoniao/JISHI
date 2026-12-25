@@ -162,17 +162,16 @@ def 执行(命令, 超时: float = 10.0) -> str:
 
 def 退出码(命令, 超时: float = 10.0) -> int:
     """执行命令并只返回退出码（0 表示成功）。"""
+    实超时 = max(0.1, float(超时))
     try:
         if isinstance(命令, (list, tuple)):
             r = _py_subprocess.run(
-                [str(x) for x in 命令], capture_output=True,
-                timeout=max(0.1, float(超时)))
+                [str(x) for x in 命令], capture_output=True, timeout=实超时)
         else:
             r = _py_subprocess.run(
-                str(命令), capture_output=True, shell=True,
-                timeout=max(0.1, float(超时)))
+                str(命令), capture_output=True, shell=True, timeout=实超时)
     except _py_subprocess.TimeoutExpired:
-        raise RunError(f"命令执行超过 {超时:g} 秒，已终止")
+        raise RunError(f"命令执行超过 {实超时:g} 秒，已终止")
     except OSError as e:
         raise RunError(f"执行命令失败：{e}")
     return r.returncode
@@ -207,6 +206,36 @@ def 执行详细(命令, 超时: float = 10.0, 输出编码: str = "自动") -> 
     return {"输出": 出, "错误": 错, "退出码": 码}
 
 
+#: M344（P-13）：`并行执行` 里**单项失败**的退出码约定（与 GNU `timeout` / shell 同习惯）。
+_码_超时 = 124        # 超时被杀（对应 `命令执行超过 N 秒，已终止`）
+_码_启动失败 = 127    # 找不到程序 / 起不来（对应 `执行命令失败：…`）
+
+
+def _并行一项(命令, 超时: float) -> dict:
+    """`并行执行` 的单项跑法：**绝不抛错** —— 起不来 / 超时折成 `{输出, 错误, 退出码}`。
+
+    M344（磐石 P-13）：以前一项不存在就整批抛错（结果全丢）；现在按项返回：
+    找不到程序/启动失败 ⇒ 退出码 127；超时 ⇒ 124；`错误` 里放原因。
+    """
+    实超时 = max(0.1, float(超时))
+    try:
+        if isinstance(命令, (list, tuple)):
+            r = _py_subprocess.run(
+                [str(x) for x in 命令], capture_output=True, timeout=实超时)
+        else:
+            r = _py_subprocess.run(
+                str(命令), capture_output=True, shell=True, timeout=实超时)
+    except _py_subprocess.TimeoutExpired:
+        return {"输出": "", "错误": f"命令执行超过 {实超时:g} 秒，已终止",
+                "退出码": _码_超时}
+    except OSError as e:
+        return {"输出": "", "错误": f"执行命令失败：{e}",
+                "退出码": _码_启动失败}
+    return {"输出": _解码输出(r.stdout or b"", "自动"),
+            "错误": _解码输出(r.stderr or b"", "自动"),
+            "退出码": r.returncode}
+
+
 def 并行执行(命令们, 路数=4, 超时: float = 10.0) -> list:
     """**同时**执行一批命令，返回 `[{输出, 错误, 退出码}, …]`，**顺序与输入一致**。
 
@@ -223,6 +252,12 @@ def 并行执行(命令们, 路数=4, 超时: float = 10.0) -> list:
     ## 超时
 
     `超时` 是**每条命令各自**的上限，不是整批的总时长。
+
+    ## 单项失败不整体抛错（M344 / P-13）
+
+    某一项**程序不存在 / 起不来** ⇒ 该项 `退出码 = 127`、`错误` 一句「执行命令失败：…」；
+    **超时** ⇒ 该项 `退出码 = 124`、`错误` 一句「命令执行超过 N 秒，已终止」。其它项照常返回。
+    （`系统.执行` / `执行详细` 仍是「一条命令、失败就抛错」，口径不变。）
     """
     # 借用 `并发` 的两个校验：**文案三宿主已经对齐过**，自己再写一份必然分岔
     from .并发 import _列出 as _校验列表, _线程数 as _校验路数
@@ -231,13 +266,13 @@ def 并行执行(命令们, 路数=4, 超时: float = 10.0) -> list:
     项们 = _校验列表(命令们, "「并行执行」的第一个参数（命令们）")
 
     if 路数n <= 1 or len(项们) <= 1:
-        return [执行详细(命令, 超时) for 命令 in 项们]
+        return [_并行一项(命令, 超时) for 命令 in 项们]
 
     from concurrent.futures import ThreadPoolExecutor
 
     # `executor.map` **按提交顺序返回**（不是按完成顺序）—— 正是要的语义
     with ThreadPoolExecutor(max_workers=路数n) as 池:
-        return list(池.map(lambda c: 执行详细(c, 超时), 项们))
+        return list(池.map(lambda c: _并行一项(c, 超时), 项们))
 
 
 def _解码输出(数据: bytes, 编码: str) -> str:
@@ -289,17 +324,17 @@ def _跑一次(命令, 超时: float, 编码: str = "自动"):
     把命令输出里的 `\r\n` 悄悄改成 `\n` —— 而 Node / Rust 宿主不转，
     于是同一份程序在三个宿主上输出不同。这里只做解码，不碰换行。
     """
+    实超时 = max(0.1, float(超时))
     try:
         if isinstance(命令, (list, tuple)):
             r = _py_subprocess.run(
-                [str(x) for x in 命令], capture_output=True,
-                timeout=max(0.1, float(超时)))
+                [str(x) for x in 命令], capture_output=True, timeout=实超时)
         else:
             r = _py_subprocess.run(
-                str(命令), capture_output=True, shell=True,
-                timeout=max(0.1, float(超时)))
+                str(命令), capture_output=True, shell=True, timeout=实超时)
     except _py_subprocess.TimeoutExpired:
-        raise RunError(f"命令执行超过 {超时:g} 秒，已终止")
+        # M344：超时文案用**夹紧后的**秒数（与 Rust 侧 `timeout_of().max(0.1)` 同一口径）
+        raise RunError(f"命令执行超过 {实超时:g} 秒，已终止")
     except OSError as e:
         raise RunError(f"执行命令失败：{e}")
     出 = _解码输出(r.stdout or b"", 编码)
