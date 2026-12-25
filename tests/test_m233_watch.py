@@ -89,9 +89,14 @@ def _起监视(tmp_path: Path, 递归: bool = True, 脚本: str = _脚本):
     )
 
 
-def _收工(tmp_path: Path, 进程, 等: float = 40.0):
-    """丢一个 `done.txt` 让引擎自己退出，返回 `(输出行, 退出码)`。"""
-    (tmp_path / "done.txt").write_text("x", encoding="utf-8")
+def _收工(tmp_path: Path, 进程, 等: float = 40.0, 子: Path | None = None):
+    """丢一个 `done.txt` 让引擎自己退出，返回 `(输出行, 退出码)`。
+
+    ⚠️ M345：`done.txt` 要丢进**正在被监视的那个目录**（`子`）—— 以前总丢在
+    `tmp_path` 根上，而这些用例监视的是 `tmp_path/数据`，引擎永远等不到 `done.txt`，
+    每次都要空转满 20 轮（20 秒）才退出 —— 三个用例白等 **~45 秒**。
+    """
+    ((子 or tmp_path) / "done.txt").write_text("x", encoding="utf-8")
     try:
         输出, _ = 进程.communicate(timeout=等)
     except subprocess.TimeoutExpired:
@@ -122,7 +127,7 @@ def test_增改删都能收到(tmp_path):
     (子 / "甲.txt").unlink()
     time.sleep(1.0)
 
-    事件, 码, 全文 = _收工(tmp_path, 进程)
+    事件, 码, 全文 = _收工(tmp_path, 进程, 子=子)
     assert 码 == 0, f"引擎异常退出：\n{全文[:800]}"
 
     行们 = set(事件)
@@ -146,7 +151,7 @@ def test_递归能看到子目录(tmp_path):
     (深 / "乙.txt").write_text("x", encoding="utf-8")
     time.sleep(0.5)
 
-    事件, 码, 全文 = _收工(tmp_path, 进程)
+    事件, 码, 全文 = _收工(tmp_path, 进程, 子=子)
     assert 码 == 0, f"引擎异常退出：\n{全文[:800]}"
     命中 = [行 for 行 in 事件 if "乙.txt" in 行]
     assert 命中, f"递归没看到子目录里的文件：\n{全文[:800]}"
@@ -166,7 +171,7 @@ def test_改名有改名动作(tmp_path):
     os.replace(子 / "旧名.txt", 子 / "新名.txt")
     time.sleep(0.6)
 
-    事件, 码, 全文 = _收工(tmp_path, 进程)
+    事件, 码, 全文 = _收工(tmp_path, 进程, 子=子)
     assert 码 == 0, f"引擎异常退出：\n{全文[:800]}"
     文本 = "\n".join(事件)
     有改名 = any(行.startswith("改名") and "新名.txt" in 行 for 行 in 事件)

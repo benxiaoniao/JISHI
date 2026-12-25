@@ -411,8 +411,13 @@ def _跑一轮(命令: list[str], 标签: str, 额外环境: dict | None = None)
 
 def test_失败清单逐字相同() -> None:
     """同一批夹具、同一批失败的用例 ⇒ 两版的失败清单一条不差、顺序也一样。"""
-    基 = _跑一轮(_基石(), "js")
-    参考 = _跑一轮([sys.executable, str(批跑PY)], "py")
+    # M345：两版互不依赖（各自台账标签不同），并行起省一半墙钟、结论不变
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as 池:
+        f_基 = 池.submit(_跑一轮, _基石(), "js")
+        f_参 = 池.submit(_跑一轮, [sys.executable, str(批跑PY)], "py")
+        基, 参考 = f_基.result(), f_参.result()
 
     assert 参考["用例"] > 0, "批跑一条用例都没跑到 —— " + _诊断("py")
     for 键 in ("失败", "用例", "通过", "跳过", "计数不符"):
@@ -432,8 +437,12 @@ def test_树遍历宿主也一致() -> None:
     """
     if not _有发行宿主():
         pytest.skip("没有 Rust 发行宿主，两路一样，没得比")
-    发行 = _跑一轮(_基石(), "js2")
-    树 = _跑一轮(_树遍历(), "walk")
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as 池:
+        f_发 = 池.submit(_跑一轮, _基石(), "js2")
+        f_树 = 池.submit(_跑一轮, _树遍历(), "walk")
+        发行, 树 = f_发.result(), f_树.result()
     for 键 in ("失败", "用例", "通过", "跳过", "计数不符"):
         assert 树[键] == 发行[键], f"树遍历与发行宿主「{键}」不一致"
 
@@ -448,9 +457,13 @@ def test_颜色不会打乱解析() -> None:
 
     这条判据就是把 `PY_COLORS=1` 塞进环境，要求**结果与没颜色时逐字相同**。
     """
-    干 = _跑一轮([sys.executable, str(批跑PY)], "无色")
-    彩 = _跑一轮([sys.executable, str(批跑PY)], "有色",
-                 额外环境={"PY_COLORS": "1", "FORCE_COLOR": "1"})
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as 池:
+        f_干 = 池.submit(_跑一轮, [sys.executable, str(批跑PY)], "无色")
+        f_彩 = 池.submit(_跑一轮, [sys.executable, str(批跑PY)], "有色",
+                         额外环境={"PY_COLORS": "1", "FORCE_COLOR": "1"})
+        干, 彩 = f_干.result(), f_彩.result()
     for 键 in ("失败", "用例", "通过", "跳过"):
         assert 彩[键] == 干[键], f"上色之后「{键}」就变了：{彩[键]} vs {干[键]}"
     assert 彩["用例"] > 0, "上色那轮一条用例都没跑到 —— " + _诊断("有色")

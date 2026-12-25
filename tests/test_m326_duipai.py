@@ -100,7 +100,12 @@ _全量缓存: dict = {}
 
 
 def _全量一次() -> dict:
-    """全量跑两版各一次（结果与耗时缓存；`计时` 判据复用第一轮）。"""
+    """全量跑两版各一次（结果与耗时缓存；`计时` 判据复用第一轮）。
+
+    ⚠️ 保持**顺序、原参数**（`对拍.jsh` 默认路数）：`test_墙钟不慢于Python版` 拿
+    这里的「秒」和后面两轮比 —— 不能并发跑、也不能改路数，否则计时口径不再是
+    「同机同并发条件」。M345 给并行节的对拍断言单独加只读产物缓存（见下）。
+    """
     if not _全量缓存:
         _全量缓存["py"] = _跑([sys.executable, str(对拍PY)])
         _全量缓存["js"] = _对拍([])
@@ -132,8 +137,30 @@ def test_列出语料与基准收集顺序逐字一致():
     assert len(got) == 221
 
 
-def test_全量对拍结论与check_engines逐字一致():
-    全 = _全量一次()
+def test_全量对拍结论与check_engines逐字一致(tmp_path):
+    # M345：并行节里这条要真跑两套全量工具（~35s CPU，且与 xdist 其他 worker 抢核）。
+    # 输入（工具源码 + 语料 + 宿主二进制）没变就复用上次结果（只读缓存）；改了任何
+    # 输入 / CI 干净检出没有缓存 ⇒ 仍然真跑。存的是「输出/报错/退出码」，断言一条不少。
+    from conftest import 只读产物缓存
+
+    键文件们 = [对拍PY, 对拍JSH, 名单JSON,
+               ROOT / "tools" / "对拍_子进程.py",
+               ROOT / "tools" / "引擎快照.py", RUST]
+    for 模式 in CE.SOURCES:
+        键文件们 += sorted(ROOT.glob(模式))
+    键文件们 += sorted((ROOT / "oracle" / "jishi").rglob("*.py"))
+
+    产物 = tmp_path / "缓存产物"
+
+    def 生成(目标):
+        目标.mkdir(parents=True, exist_ok=True)
+        全0 = _全量一次()
+        d = {k: {"rc": v["rc"], "out": v["out"], "err": v["err"]} for k, v in 全0.items()}
+        (目标 / "结果.json").write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+    只读产物缓存("m326_全量对拍", "全量", 键文件们, 产物, 生成)
+    存 = json.loads((产物 / "结果.json").read_text(encoding="utf-8"))
+    全 = {k: {**v, "秒": 0.0} for k, v in 存.items()}
     py, js = 全["py"], 全["js"]
     assert py["rc"] == 0, py["err"][-800:]
     assert js["rc"] == 0, js["err"][-800:]

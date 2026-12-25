@@ -47,9 +47,17 @@ def _五份(源码: str, tmp_path: Path) -> dict:
     if rs.is_file():
         表["Rust 宿主"] = [str(rs), "程序.jsh"]
     出 = {}
-    for 名字, 命令 in 表.items():
+    # M345：三个执行器只读同一份 `程序.jsh`、互不依赖 —— 并行起（输出字典顺序保持）
+    from concurrent.futures import ThreadPoolExecutor
+
+    def 跑一(项):
+        名字, 命令 = 项
         r = subprocess.run(命令, cwd=str(tmp_path), capture_output=True, timeout=60)
-        出[名字] = 去掉遮蔽提示((r.stdout + r.stderr).decode("utf-8", "replace"))
+        return 名字, 去掉遮蔽提示((r.stdout + r.stderr).decode("utf-8", "replace"))
+
+    with ThreadPoolExecutor(max_workers=3) as 池:
+        for 名字, 文 in 池.map(跑一, 表.items()):
+            出[名字] = 文
     return 出
 
 

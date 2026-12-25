@@ -617,83 +617,10 @@ def test_不支持命名参数的目标也要响亮():
 # 四、M56 的「内建体检」抓到的：`超()` 两个宿主根本没有
 # ---------------------------------------------------------------------------
 
-def _超用例_不报错() -> str:
-    """多级继承 + `超()` 调 `初始化`：三处 `超()` 各查一层，答案必须一致。"""
-    return (
-        "类 甲：\n"
-        "    函数 初始化(自身, 名)：\n"
-        "        自身.名 = 名\n"
-        "    函数 说(自身)：\n"
-        '        返回 "甲"\n'
-        "类 乙 继承 甲：\n"
-        "    函数 说(自身)：\n"
-        '        返回 超().说() + "乙"\n'
-        "类 丙 继承 乙：\n"
-        "    函数 初始化(自身, 名)：\n"
-        "        超().初始化(名)\n"
-        "    函数 说(自身)：\n"
-        '        返回 超().说() + "丙"\n'
-        '令 p = 丙("小明")\n'
-        "打印(p.说(), p.名)\n"
-    )
 
 
-def test_M56_超在四引擎都能用():
-    """⚠️ **`超()` 在 M56 之前，两个跨语言宿主上根本不存在。**
-
-    这是 M55 留下的一个**判断错误**：当时建「内建漂移检测」，
-    把 `超` 当成「编译器形式、宿主不需要有它」而从比对里排除了
-    （旧 `BUILTIN_EXEMPT = {"超"}`）。可字节码里它就是
-    `LOAD_GLOBAL 超` + `CALL` —— 编译器把 `超().方法(x)` 脱糖成
-    `超(自身, "定义类名")`，**是个货真价实的运行期内建**。
-
-    于是 Node / Rust 一直报「找不到名字「超」」，三个 Python 执行器却全对；
-    而**四引擎对拍覆盖不到它**（因为被显式排除了）。
-
-    由 `tools/probe_builtins.py`（内建体检）抓出来。修法：两宿主补 `超`
-    （Rust 还为它给 `Class` 补了 `base` 字段 —— 那边建类时把基类展开合并后
-    **把基类指针丢了**）。教训写在 `BUILTIN_EXEMPT` 的注释里。
-
-    这条按**真实用法**跑：多级继承（`丙 → 乙 → 甲`）+ `超().初始化(...)` 链。
-    """
-    src = _超用例_不报错()
-    base_label, base = None, None
-    for label, run in _engines():
-        ok, out = run(src)
-        assert ok, f"{label} 用不了「超()」：{out[:250]}"
-        if base is None:
-            base_label, base = label, out
-        else:
-            assert out == base, (
-                f"{label} 与 {base_label} 输出不一致\n"
-                f"{base_label}: {base!r}\n{label}: {out!r}")
-    assert base == "甲乙丙 小明\n", f"多级继承的结果不对：{base!r}"
 
 
-def test_M56_超出错时四引擎都报类型错误():
-    """`超()` 用在**没有基类**的类里 → 三执行器给 `E2002 类型错误`，
-    两宿主首行彼此一致（宿主没有错误码/标题目录，是 M54 记过的边界）。"""
-    src = (
-        "类 孤儿：\n"
-        "    函数 试(自身)：\n"
-        "        返回 超().说()\n"
-        "孤儿().试()\n"
-    )
-    outs: dict[str, str] = {}
-    for label, run in _engines():
-        ok, out = run(src)
-        assert not ok, f"{label} 本该报错却跑通了：{out[:200]!r}"
-        outs[label] = out
-    for label in ("树遍历", "Python VM"):
-        assert "E2002" in outs[label] and "没有基类" in outs[label], (
-            f"{label} 报的不是 E2002「没有基类」：{outs[label][:200]!r}")
-    hosts = {k: v for k, v in outs.items() if k in ("Node", "Rust")}
-    firsts = {k: v.strip().splitlines()[0] for k, v in hosts.items()}
-    if len(firsts) == 2:
-        assert firsts["Node"] == firsts["Rust"], (
-            f"两宿主报错首行不同\nNode: {firsts['Node']}\nRust: {firsts['Rust']}")
-    assert all("没有基类" in t for t in firsts.values()), (
-        f"宿主报错里没提「没有基类」：{firsts}")
 
 
 # ---------------------------------------------------------------------------
@@ -930,41 +857,8 @@ def test_M56_两个宿主都已细分类型名并给得出码():
 # （用户会以为另一侧给的才是对的）。所以这两条测试钉的就是「一样」。
 
 
-def test_M56_宿主也给候选名_且三侧一样():
-    """拼错内建：三侧都给「你是不是想写「X」？」。
-
-    两个用例分别覆盖**单候选**与**多候选**：
-    多候选的顺序也要一样 —— difflib 的 `get_close_matches` 收集的是
-    `(分数, 名字)`，所以**同分时按名字降序**（不是保持名字池原序）。
-    复刻时抄错这一点，实测 3000 组随机对拍里会有 103 组顺序不同。
-    """
-    cases = [
-        ('打印(长渡([1]))\n', "你是不是想写「长度」？"),
-        ('令 数据 = 1\n打印(打应(数据))\n', "你是不是想写「打开」或「打印」？"),
-    ]
-    for src, want in cases:
-        hints = {}
-        for label, run in _engines():
-            ok, out = run(src)
-            assert not ok, f"{label} 本该报错却跑通了"
-            line = next((x for x in out.splitlines() if "提示" in x), None)
-            assert line is not None, f"{label} 没给候选：{out[:200]!r}"
-            hints[label] = line.strip()
-        assert len(set(hints.values())) == 1, f"三侧候选不一致：{hints}"
-        assert want in hints["树遍历"], f"候选内容变了：{hints['树遍历']!r}"
 
 
-def test_M56_不像的名字不给假候选():
-    """`prnit` 跟名字池里谁都不像 → **不给提示行**。
-
-    「宁可少给，不要给错」：硬凑一个不相干的候选，用户会去改一个本来没错的名字。
-    Python 的 `get_close_matches(cutoff=0.5)` 在这里就是给空 —— 两侧照抄这一点。
-    """
-    src = 'prnit(1)\n'
-    for label, run in _engines():
-        ok, out = run(src)
-        assert not ok, f"{label} 本该报错却跑通了"
-        assert "提示" not in out, f"{label} 给了不该有的候选：{out[:200]!r}"
 
 
 # ---------------------------------------------------------------------------

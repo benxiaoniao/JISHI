@@ -152,27 +152,40 @@ def test_固定点S1等于S2等于S3():
 def test_种子编译器全语料输出等于基线(tmp_path):
     rels = [rel for _cat, rel in C.collect_corpus()]
     assert len(rels) == 219
-    out = tmp_path / "out"
-    out.mkdir()
-    r = _跑([str(RUST), "--load-bytecode", str(种子文件), "--出", str(out), *rels],
-             timeout=900)
-    assert r["rc"] == 0, r["err"][-1200:]
+    # M345：种子编译器产物做只读缓存（钥匙 = 种子字节 + 宿主二进制 + 语料内容；改了任何
+    # 一个就重跑；CI 干净检出没有缓存 ⇒ 真跑）。产物仍逐条与冻结基线比，不跳过断言。
+    from conftest import 只读产物缓存
+
+    根 = tmp_path / "缓存产物"
+    键文件们 = [种子文件, RUST] + [ROOT / rel for rel in rels]
+    sub = ["tests/cases/01_算术.jsh", "tests/error_cases/82_循环体作用域.jsh",
+           "examples/13_面向对象.jsh"]
+
+    def 生成(目标):
+        目标.mkdir(parents=True, exist_ok=True)
+        out = 目标 / "out"
+        out.mkdir()
+        r = _跑([str(RUST), "--load-bytecode", str(种子文件), "--出", str(out), *rels],
+                 timeout=900)
+        assert r["rc"] == 0, r["err"][-1200:]
+        s2 = 目标 / "s2.jbc"
+        r = _跑([str(RUST), "--load-bytecode", str(种子文件), "--jbc文件", str(s2),
+                 "selfhost/编译.jsh"], timeout=300)
+        assert r["rc"] == 0, r["err"][-800:]
+        out2 = 目标 / "out2"
+        out2.mkdir()
+        r = _跑([str(RUST), "--load-bytecode", str(s2), "--出", str(out2), *sub], timeout=300)
+        assert r["rc"] == 0, r["err"][-800:]
+
+    只读产物缓存("m331_固定点全语料", "\n".join(rels) + "\n" + "\n".join(sub),
+                键文件们, 根, 生成)
+    out, out2, s2 = 根 / "out", 根 / "out2", 根 / "s2.jbc"
     for rel in rels:
         d = _对比基线(out, rel)
         assert d is None, d
 
     # S2 与 S1 逐字节相同：抽 3 条核对输出（成功/编译错/示例各一）
-    s2 = tmp_path / "s2.jbc"
-    r = _跑([str(RUST), "--load-bytecode", str(种子文件), "--jbc文件", str(s2),
-             "selfhost/编译.jsh"], timeout=300)
-    assert r["rc"] == 0, r["err"][-800:]
     assert s2.read_bytes() == 种子文件.read_bytes()
-    sub = ["tests/cases/01_算术.jsh", "tests/error_cases/82_循环体作用域.jsh",
-           "examples/13_面向对象.jsh"]
-    out2 = tmp_path / "out2"
-    out2.mkdir()
-    r = _跑([str(RUST), "--load-bytecode", str(s2), "--出", str(out2), *sub], timeout=300)
-    assert r["rc"] == 0, r["err"][-800:]
     for rel in sub:
         d = _对比基线(out2, rel)
         assert d is None, d

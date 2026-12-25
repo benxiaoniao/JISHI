@@ -139,4 +139,67 @@ def _cleanup_tmp_bytecode():
         except OSError:
             pass
 
+# ---------------------------------------------------------------------------
+# M345：只读产物缓存（测速提速用）
+# ---------------------------------------------------------------------------
 
+def 只读产物缓存(缓存名: str, 键文本: str, 键文件们, 目标: Path, 生成) -> Path:
+    """「输入没变就复用上次产物」的只读缓存（M345，§23.1 允许的提速手段）。
+
+    - 缓存放在 `build/_test_cache/<缓存名>/<内容哈希>/`（`.gitignore` 已挡 `build/`）；
+    - 钥匙 = `键文本` + 每个 `键文件们` 的**相对路径与内容**（文件改了 / 二进制重编了
+      key 就变 —— 不会拿旧产物糊弄新代码；CI 干净检出没有缓存 ⇒ 真跑一遍）；
+    - 命中时把缓存目录内容拷进 `目标`（`目标` 由调用方自己清空或建好）；没命中时调
+      `生成(目标)`，**成功后**才把 `目标` 拷进缓存（生成里断言失败不会缓存坏产物）；
+    - 设 `JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制不用缓存（排查/测冷启动用）。
+    """
+    import hashlib
+    import os as _os
+    import shutil
+
+    h = hashlib.sha256()
+    h.update(键文本.encode("utf-8"))
+    h.update(b"\0")
+    for f in 键文件们:
+        路径 = Path(f)
+        try:
+            数据 = 路径.read_bytes()
+        except OSError:
+            continue
+        try:
+            标识 = str(路径.relative_to(ROOT)).replace("\\", "/")
+        except ValueError:
+            标识 = str(路径)
+        h.update(标识.encode("utf-8"))
+        h.update(b"\0")
+        h.update(数据)
+        h.update(b"\0")
+    键 = h.hexdigest()[:24]
+    缓 = ROOT / "build" / "_test_cache" / 缓存名 / 键
+    产物 = 缓 / "产物"
+    强制 = _os.environ.get("JISHI_NO_TEST_ARTIFACT_CACHE") == "1"
+    目标 = Path(目标)
+    if not 强制 and 产物.is_dir():
+        if 目标.exists():
+            shutil.rmtree(目标)
+        shutil.copytree(产物, 目标)
+        return 目标
+    生成(目标)
+    if 目标.is_dir():
+        try:
+            临时 = ROOT / "build" / "_test_cache" / 缓存名 / f"{键}_{_os.getpid()}.tmp"
+            if 临时.exists():
+                shutil.rmtree(临时)
+            临时.mkdir(parents=True)
+            shutil.copytree(目标, 临时 / "产物")
+            if 缓.exists():
+                shutil.rmtree(缓)
+            临时.rename(缓)
+        except Exception:                                # noqa: BLE001 — 缓存写失败不影响判据
+            pass
+    return 目标
+
+
+# ---------------------------------------------------------------------------
+# M345：并行跑时按基线耗时「重活先上」（受控错峰，防拖尾）
+# ---------------------------------------------------------------------------

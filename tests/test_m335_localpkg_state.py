@@ -84,8 +84,13 @@ def _三执行器一致(脚本: Path, cwd: Path, 家: Path) -> None:
 
 def _两宿主一致(脚本: Path, cwd: Path, 家: Path,
                 额外: dict | None = None) -> str:
-    a = _py(脚本, cwd, 家, (), 额外)
-    b = _rs(脚本, cwd, 家, 额外)
+    # M345：两宿主互不依赖（脚本只读夹具/各写各的临时库），并行起
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as 池:
+        f_a = 池.submit(_py, 脚本, cwd, 家, (), 额外)
+        f_b = 池.submit(_rs, 脚本, cwd, 家, 额外)
+        a, b = f_a.result(), f_b.result()
     assert a["rc"] == 0, f"Python 宿主 rc={a['rc']}：\n{a['out']}\n{a['err']}"
     assert b["rc"] == 0, f"Rust 宿主 rc={b['rc']}：\n{b['out']}\n{b['err']}"
     assert a["out"] == b["out"], (

@@ -32,6 +32,7 @@ wasm 是构建产物 ⇒ `skipif` 掉（`tools/build_wasm.py` 才产）。
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -72,12 +73,15 @@ SHIM = ROOT / "wasm" / "jishi-wasm.js"
 def _跑(源码: str, tmp_path: Path, 引擎: str) -> str:
     from oracle.jishi import serialize
     from oracle.jishi.compiler import compile_source
+    import hashlib
 
-    (tmp_path / "程序.jsh").write_text(源码, encoding="utf-8", newline="\n")
+    # M345：文件名带源码 + 引擎摘要（并发用例/宿主不能共用同一个 `程序.jsh`）
+    名 = f"程序_{hashlib.md5((引擎 + 源码).encode('utf-8')).hexdigest()[:8]}.jsh"
+    (tmp_path / 名).write_text(源码, encoding="utf-8", newline="\n")
     if 引擎 == "Rust":
-        命令 = [str(rust_exe_path()), "程序.jsh"]
+        命令 = [str(rust_exe_path()), 名]
     else:
-        命令 = [sys.executable, "-m", "oracle.jishi.cli", "程序.jsh"]
+        命令 = [sys.executable, "-m", "oracle.jishi.cli", 名]
     r = subprocess.run(命令, cwd=str(tmp_path), capture_output=True, timeout=120, input=b"")
     return (r.stdout + r.stderr).decode("utf-8", "replace")
 
@@ -122,10 +126,18 @@ def test_命令行上报平台错_新增的十九个也报同一句(tmp_path):
         '图形.设混合("相乘")',
         "图形.设透明度(0.5)",
     ]
-    for i, 句 in enumerate(片段):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def 查一个(项):
+        i, 句 = 项
         源 = "导入 图形\n" + 句 + "\n"
         出 = {名: _跑(源, tmp_path, 名) for 名 in ("Python", "Rust", "Node") if
               (名 != "Rust" or rust_exe_path().is_file())}
+        return 句, 出
+
+    with ThreadPoolExecutor(max_workers=4 if (os.cpu_count() or 4) >= 8 else 2) as 池:
+        结果们 = list(池.map(查一个, enumerate(片段)))
+    for 句, 出 in 结果们:
         assert len(出) >= 2, "一个宿主都没跑起来"
         for 名, 文 in 出.items():
             assert 平台错 in 文, f"{名} 跑 `{句}` 没报平台错：{文[:300]}"

@@ -74,6 +74,17 @@ def _corpus() -> list[Path]:
     return files
 
 
+def _并发数() -> int:
+    """语料循环里开几条子进程（M345 提速）。
+
+    这里的时间几乎全花在**等子进程启动**（Python CLI 每次 0.3s 左右），是 I/O 等待型；
+    适当并发只改变先后、不改变每个文件比的是同一对 `(rust输出, py输出)`。
+    按本机核数分两档（CI 的 4 核机器上别跟外层 xdist 抢太狠）。
+    """
+    n = os.cpu_count() or 4
+    return 4 if n >= 8 else 2
+
+
 # ---------------------------------------------------------------------------
 # 一、全语料逐字节一致（文本输出 + 退出码）
 # ---------------------------------------------------------------------------
@@ -89,10 +100,30 @@ def test_全语料格式化逐字节一致():
     """
     files = _corpus()
     assert len(files) >= 100, f"语料太少（{len(files)}）—— 判据是不是没覆盖到？"
+
+    # ⚠️ **Python 侧在主线程里直接调 `cli.main`（进程内）**（M345）：
+    #    这里比的是「Rust CLI 的输出 / 报错 / 退出码」vs「Python CLI 同一子命令的」，
+    #    用 `cli.main(["格式化", ...])` 调的就是同一条命令入口（只是省掉 150 次
+    #    解释器冷启动 —— 实测 132.7s → 十几秒）。Rust 侧仍是真起子进程，线程并发。
+    import contextlib
+    import io
+    from oracle.jishi import cli as _pycli
+
+    def 跑rust(f: Path):
+        return _rust_run("格式化", str(f))
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=_并发数()) as 池:
+        结果们 = []
+        for f, a in zip(files, 池.map(跑rust, files)):   # map 保序
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = _pycli.main(["格式化", str(f)])
+            b = (out.getvalue(), err.getvalue(), rc)
+            结果们.append((f, a, b))
     bad: list[str] = []
-    for f in files:
-        a = _rust_run("格式化", str(f))
-        b = _py_run("格式化", str(f))
+    for f, a, b in 结果们:
         if a != b:
             bad.append(str(f.relative_to(ROOT)))
             if len(bad) == 1:
@@ -112,16 +143,24 @@ def test_全语料格式化逐字节一致():
 @_need_rust
 def test_幂等_格式化两次等于一次(tmp_path: Path):
     """把 `jishi-rs` 的输出**再喂一次**，逐字节不变。"""
-    bad: list[str] = []
-    for f in _corpus():
+    files = _corpus()
+
+    def 幂等一个(项: tuple[int, Path]):
+        i, f = 项
         a = _rust_run("格式化", str(f))
         if a[2] != 0:
-            continue  # 词法错的文件没有格式化输出，跳过
-        out = tmp_path / "再格式化.jsh"
+            return f, True                      # 词法错的文件没有格式化输出，跳过
+        # 每个文件独立临时名（并发时不能共用同一个「再格式化.jsh」）
+        out = tmp_path / f"再格式化_{i}.jsh"
         out.write_text(a[0], encoding="utf-8")
         c = _rust_run("格式化", str(out))
-        if c[0] != a[0] or c[2] != 0:
-            bad.append(str(f.relative_to(ROOT)))
+        return f, (c[0] == a[0] and c[2] == 0)
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=_并发数()) as 池:
+        结果们 = list(池.map(幂等一个, enumerate(files)))
+    bad = [str(f.relative_to(ROOT)) for f, 好 in 结果们 if not 好]
     assert not bad, f"不幂等 {len(bad)} 处：{bad[:5]}"
 
 

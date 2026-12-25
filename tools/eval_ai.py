@@ -222,21 +222,31 @@ def self_check(tasks: list[Task], verbose: bool = True) -> list[str]:
     返回问题列表（空 = 全通过）。这道检查防的是**题目本身写错**——
     比如「给一段有 bug 的代码让模型修」，而那段代码其实跑对了。
     """
-    problems: list[str] = []
-    for t in tasks:
-        if not t.起始代码:
-            continue
+    def 查一题(t: Task):
         ok, r = judge(t.起始代码, t.标准输出, tag=f"chk_{t.id}")
+        问题 = ""
         if t.类型 == "调试":
             # 调试题：起始代码**必须**失败，否则题目无效
             if ok:
-                problems.append(f"{t.id}：缺陷代码竟然直接跑出正确输出，题目无效")
+                问题 = f"{t.id}：缺陷代码竟然直接跑出正确输出，题目无效"
         elif t.类型 == "重构":
             # 重构题：起始代码**必须**能跑出标准输出（题目才自洽）
             if not ok:
-                problems.append(
-                    f"{t.id}：原始代码跑不出标准输出（实际 {r.stdout.strip()[:60]!r}"
-                    f"，rc={r.returncode}）")
+                问题 = (f"{t.id}：原始代码跑不出标准输出（实际 {r.stdout.strip()[:60]!r}"
+                      f"，rc={r.returncode}）")
+        return t, ok, 问题
+
+    要查 = [t for t in tasks if t.起始代码]
+    # M345：每道题起一次 Python CLI（I/O 等待型）—— 并行跑、按题目原顺序收结果
+    if 要查:
+        with ThreadPoolExecutor(max_workers=min(4, max(2, (os.cpu_count() or 4) // 4))) as 池:
+            结果们 = list(池.map(查一题, 要查))
+    else:
+        结果们 = []
+    problems: list[str] = []
+    for t, ok, 问题 in 结果们:
+        if 问题:
+            problems.append(问题)
         if verbose:
             flag = "✓" if not (t.类型 == "调试") == ok else "✓"
             print(f"    {flag} {t.id}")

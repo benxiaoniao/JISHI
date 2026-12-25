@@ -162,6 +162,8 @@ def 查_实现细节(p: Path, 源码: str) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="测试用例体检（只报告，不删）")
     ap.add_argument("--简", action="store_true", help="只打「需要看一眼」的，不铺开")
+    ap.add_argument("--重复", action="store_true", help="只看重复覆盖候选与退役台账（M345）")
+    ap.add_argument("--跳过全部", action="store_true", help="跳过项全部列出（默认只列 8 条）")
     args = ap.parse_args(argv)
 
     文件们 = _测试文件们()
@@ -181,7 +183,32 @@ def main(argv: list[str] | None = None) -> int:
         细节 += 查_实现细节(p, 源码)
         陈旧.append(查_陈旧度(p))
 
+    import audit_duplicates as _重复审
+
+    台账 = _重复审.读退役台账()
+    台账问题 = _重复审.查_台账(台账, _读)
+    重复 = _重复审.查_重复候选(文件们, _读)
+
+    if args.重复:
+        print(f"测试文件 {len(文件们)} 个 · 退役台账：退役 {len(台账.get('退役用例', []))} 条 / "
+              f"死代码清理 {len(台账.get('死代码清理', []))} 条")
+        _重复审.显示_重复(重复)
+        if 台账问题:
+            print("\n❌ 退役台账对不上：")
+            for q in 台账问题:
+                print("  ", q)
+            return 1
+        print("\n退役台账对账通过。流程见 docs/测试退役流程.md")
+        return 0
+
     print(f"测试文件 {len(文件们)} 个\n")
+
+    if 台账问题:
+        print("=" * 60)
+        print(f"⚠️ 退役台账对不上（{len(台账问题)} 处）—— 见 `python tools/audit_tests.py --重复`：")
+        for q in 台账问题[:8]:
+            print("  ", q)
+        print()
 
     if 退役:
         print("=" * 60)
@@ -201,9 +228,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  🔴 其中 {len(应过期)} 处像是「**临时跳过、等做完再回来**」—— 该复查了：")
             for s in 应过期:
                 print(f"    {s['文件']}:{s['行']} {s['用例']}  [{s['类型']}] {s['原因']}")
-        if 永久 and not args.简:
+        if 永久 and (not args.简 or args.跳过全部):
             print(f"  ✅ 另 {len(永久)} 处看着是**永久边界**（平台差异等）：")
-            for s in 永久[:8]:
+            for s in (永久 if args.跳过全部 else 永久[:8]):
                 print(f"    {s['文件']}:{s['行']} {s['用例']}  {s['原因'][:60]}")
         print()
 
@@ -215,6 +242,9 @@ def main(argv: list[str] | None = None) -> int:
         if len(细节) > 10:
             print(f"  …另 {len(细节) - 10} 处")
         print()
+
+    if not args.简:
+        _重复审.显示_重复(重复)
 
     if not args.简:
         print("=" * 60)

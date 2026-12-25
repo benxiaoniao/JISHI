@@ -46,7 +46,10 @@ _无触摸 = ("这个平台没有触摸屏：「操控」的触摸接口只在�
 
 
 def _跑(源: str, tmp_path: Path, 引擎: str) -> str:
-    p = tmp_path / f"m307_{引擎}_{os.getpid()}.jsh"
+    # M345：文件名带源码摘要 —— 并发跑多个用例时不能共用同一个文件
+    import hashlib
+    签 = hashlib.md5(源.encode("utf-8")).hexdigest()[:8]
+    p = tmp_path / f"m307_{引擎}_{os.getpid()}_{签}.jsh"
     p.write_text(源, encoding="utf-8", newline="\n")
     if 引擎 == "Rust":
         命令 = [str(rust_exe_path()), str(p)]
@@ -57,9 +60,12 @@ def _跑(源: str, tmp_path: Path, 引擎: str) -> str:
 
 
 def _两宿主(源: str, tmp_path: Path) -> str:
-    出 = {}
-    for 名 in ("Python", "Rust"):
-        出[名] = _跑(源, tmp_path, 名)
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as 池:      # M345：两宿主并行
+        f_py = 池.submit(_跑, 源, tmp_path, "Python")
+        f_rs = 池.submit(_跑, 源, tmp_path, "Rust")
+        出 = {"Python": f_py.result(), "Rust": f_rs.result()}
     assert 出["Python"] == 出["Rust"], (
         f"两宿主输出不一致：\n--- Python ---\n{出['Python']}\n--- Rust ---\n{出['Rust']}")
     return 出["Python"]
@@ -128,9 +134,17 @@ def test_触摸接口参数校验_两宿主逐字相同(tmp_path):
         '操控.文本输入({"最多": "十"})',
         '操控.文本输入({"最多": -3})',
     ]
-    for i, 句 in enumerate(用例):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def 查一个(项):
+        i, 句 = 项
         源 = f'导入 操控\n尝试：\n    {句}\n捕获 异常 为 e：\n    打印(e.类型 + "|" + e.消息)\n'
         出 = _两宿主(源, tmp_path).strip()
+        return 句, 出
+
+    with ThreadPoolExecutor(max_workers=4 if (os.cpu_count() or 4) >= 8 else 2) as 池:
+        结果们 = list(池.map(查一个, enumerate(用例)))
+    for 句, 出 in 结果们:
         assert "|" in 出, f"`{句}` 没抛出：{出[:200]}"
         assert "类型错误" in 出 or "值错误" in 出, f"`{句}` 类型不对：{出[:200]}"
 

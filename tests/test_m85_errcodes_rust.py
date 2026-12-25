@@ -107,9 +107,17 @@ def test_每个码的输出逐字一致():
     """逐个码比 `jishi-rs 错误 <码>` 与 `jishi 错误 <码>` 的 stdout。"""
     _, codes, _ = _py_tables()
     assert codes, "Python 侧一个码都没抽到？"
-    for code, _title in codes:
-        rs = _rust_errcode(code)
-        py = _py_errcode(code)
+
+    def 查一个(code: str):
+        return code, _rust_errcode(code), _py_errcode(code)
+
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    路数 = 4 if (os.cpu_count() or 4) >= 8 else 2
+    with ThreadPoolExecutor(max_workers=路数) as 池:      # M345：每个码两次 CLI 启动，并发
+        结果们 = list(池.map(查一个, [c for c, _ in codes]))
+    for code, rs, py in 结果们:
         assert rs == py, f"「{code}」两边输出不一致：\n  Rust: {rs!r}\n  Py  : {py!r}"
 
 

@@ -101,11 +101,24 @@ def _参考诊断(src: str, filename: str) -> dict:
 
 @pytest.fixture(scope="module")
 def 语料产物(tmp_path_factory):
-    """对 219 个 conformance 语料跑一次自举编译器（`--出`）。"""
+    """对 219 个 conformance 语料跑一次自举编译器（`--出`）。
+
+    M345：产物按「自举源码 + 语料内容 + 宿主二进制」做只读缓存 —— 输入没变直接复用
+    （首次/改了源码/CI 干净检出仍真跑一次）；`JISHI_NO_TEST_ARTIFACT_CACHE=1` 可强制重跑。
+    """
     rels = [rel for _cat, rel in C.collect_corpus()]
-    out = tmp_path_factory.mktemp("m330_out")
-    r = _跑(_宿主前缀() + [str(编译JSH), "--出", str(out), *rels])
-    assert r["rc"] == 0, f"自举编译器批量跑失败：{r['err'][-1200:]}"
+    out = tmp_path_factory.mktemp("m330_out") / "产物"
+    键文件们 = [编译JSH, RUST] + [ROOT / rel for rel in rels] + sorted(
+        (ROOT / "selfhost").glob("*.jsh")) + sorted(
+        (ROOT / "oracle" / "jishi" / "stdlib-jishi").glob("*.jsh"))
+    from conftest import 只读产物缓存
+
+    def 生成(目标):
+        目标.mkdir(parents=True, exist_ok=True)
+        r = _跑(_宿主前缀() + [str(编译JSH), "--出", str(目标), *rels])
+        assert r["rc"] == 0, f"自举编译器批量跑失败：{r['err'][-1200:]}"
+
+    只读产物缓存("m330_自举编译器", "\n".join(rels), 键文件们, out, 生成)
     return rels, out
 
 

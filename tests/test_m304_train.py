@@ -52,28 +52,37 @@ def _临时(源码: str, 后缀: str = ".jsh") -> Path:
     return 路径
 
 
-def _跑py(源码: str, 超时: int = 240):
+def _跑py(源码: str, 超时: int = 240, 路径: Path | None = None):
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env.pop("JISHI_FRONTEND", None)
-    r = subprocess.run([sys.executable, "-m", "oracle.jishi.cli", str(_临时(源码))],
+    r = subprocess.run([sys.executable, "-m", "oracle.jishi.cli", str(路径 or _临时(源码))],
                        capture_output=True, env=env, cwd=str(ROOT), timeout=超时)
     return (r.returncode, r.stdout.decode("utf-8", "replace"),
             r.stderr.decode("utf-8", "replace"))
 
 
-def _跑rs(源码: str, 超时: int = 240):
+def _跑rs(源码: str, 超时: int = 240, 路径: Path | None = None):
     env = dict(os.environ)
-    r = subprocess.run([str(EXE), str(_临时(源码))], capture_output=True, env=env,
+    r = subprocess.run([str(EXE), str(路径 or _临时(源码))], capture_output=True, env=env,
                        cwd=str(ROOT), timeout=超时)
     return (r.returncode, r.stdout.decode("utf-8", "replace"),
             r.stderr.decode("utf-8", "replace"))
 
 
 def _两宿主同(源码: str) -> tuple:
-    """两宿主跑同一段：**整段结果**（码 / 标准输出 / 报错）逐字相同。"""
-    py = _跑py(源码)
-    rs = _跑rs(源码)
+    """两宿主跑同一段：**整段结果**（码 / 标准输出 / 报错）逐字相同。
+
+    M345：两宿主互不依赖 ⇒ 并行起（同一份临时文件先写好再并发读，报错里的
+    文件名保持一致）；`py == rs` 的逐字比较不变。
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    路径 = _临时(源码)
+    with ThreadPoolExecutor(max_workers=2) as 池:
+        f_py = 池.submit(_跑py, 源码, 240, 路径)
+        f_rs = 池.submit(_跑rs, 源码, 240, 路径)
+        py, rs = f_py.result(), f_rs.result()
     assert py == rs, f"两宿主不一致\n— Python —\n{py}\n— Rust —\n{rs}"
     return py
 

@@ -119,22 +119,30 @@ def test_整个语料库没有被误报():
         glob.glob(str(ROOT / "examples/**/*.jsh"), recursive=True)
     )
     assert len(文件们) > 80, f"语料太少了（{len(文件们)} 个），这条判据失去意义"
-    坏 = []
-    for f in 文件们:
-        r = subprocess.run(
-            [sys.executable, "-m", "oracle.jishi.cli", "源码静态检查", f, "--json"],
-            cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", timeout=180,
-        )
-        起 = (r.stdout or "").find("{")
+
+    # M345：直接从进程内调 `cli.main(["源码静态检查", f, "--json"])`（与子进程
+    # 走同一个 CLI 入口、同一份 JSON 输出；省掉 150 次解释器冷启动 —— 实测 ~89s → 几秒）
+    import contextlib
+    import io
+    from oracle.jishi import cli as _pycli
+
+    def 扫一个(f: str) -> list[str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            _pycli.main(["源码静态检查", f, "--json"])
+        文 = out.getvalue()
+        起 = 文.find("{")
         if 起 < 0:
-            continue
+            return []
         try:
-            出 = json.loads(r.stdout[起:])
+            出 = json.loads(文[起:])
         except json.JSONDecodeError:
-            continue
-        for it in 出.get("issues", []):
-            if it.get("code") == "module.unknown_member":
-                坏.append(f"{Path(f).name}:{it['line']} {it['message']}")
+            return []
+        return [f"{Path(f).name}:{it['line']} {it['message']}"
+                for it in 出.get("issues", [])
+                if it.get("code") == "module.unknown_member"]
+
+    坏 = [x for f in 文件们 for x in 扫一个(f)]
     assert not 坏, (
         "仓库自己的语料被误报了 —— 检查太宽。宁可漏报也不能误报：\n  "
         + "\n  ".join(坏[:10])

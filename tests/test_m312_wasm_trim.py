@@ -79,9 +79,82 @@ EXE = ROOT / "rust" / "target" / "release" / ("jishi-rs.exe" if os.name == "nt" 
 '''
 
 
+def _构建缓存键(项目: Path, 额外: list[str] | None) -> str:
+    """M345 只读产物缓存：key = 项目源码 + 额外参数 + wasm/rust/frontend 源码与 Cargo 锁。
+
+    输入一变 key 就变（不会拿旧产物糊弄）；只缓存**成功构建**的产物（失败仍真跑）。
+    设 `JISHI_NO_WASM_TRIM_CACHE=1` 可强制重建（判据排查用）。
+    """
+    import hashlib
+
+    h = hashlib.sha256()
+    for p in sorted(项目.rglob("*")):
+        if p.is_file():
+            h.update(str(p.relative_to(项目)).replace("\\", "/").encode("utf-8"))
+            h.update(b"\0")
+            h.update(p.read_bytes())
+            h.update(b"\0")
+    for a in (额外 or []):
+        h.update(str(a).encode("utf-8"))
+        h.update(b"\0")
+    for root in (ROOT / "wasm" / "src", ROOT / "rust" / "src", ROOT / "frontend" / "src"):
+        if not root.is_dir():
+            continue
+        for p in sorted(root.rglob("*.rs")):
+            h.update(str(p.relative_to(ROOT)).replace("\\", "/").encode("utf-8"))
+            h.update(b"\0")
+            h.update(p.read_bytes())
+            h.update(b"\0")
+    for rel in ("wasm/Cargo.toml", "wasm/Cargo.lock", "rust/Cargo.toml", "rust/Cargo.lock",
+                "rust/build.rs", "frontend/Cargo.toml", "frontend/Cargo.lock"):
+        f = ROOT / rel
+        if f.is_file():
+            h.update(rel.encode("utf-8"))
+            h.update(f.read_bytes())
+    return h.hexdigest()[:24]
+
+
 def _构建(项目: Path, 出: Path, 额外: list[str] | None = None) -> subprocess.CompletedProcess:
+    缓存根 = ROOT / "build" / "_m312_cache"
+    键 = _构建缓存键(项目, 额外)
+    缓 = 缓存根 / 键
+    标 = 缓 / "_结果.json"
+    用缓存 = (os.environ.get("JISHI_NO_WASM_TRIM_CACHE") != "1"
+            and os.environ.get("JISHI_NO_TEST_ARTIFACT_CACHE") != "1" and 标.is_file())
+    if 用缓存:
+        try:
+            记录 = json.loads(标.read_text(encoding="utf-8"))
+            产物 = 缓 / "产物"
+            if 产物.is_dir():
+                if 出.exists():
+                    shutil.rmtree(出)
+                shutil.copytree(产物, 出)
+                return subprocess.CompletedProcess(
+                    args=[str(EXE), "构建wasm"], returncode=int(记录["rc"]),
+                    stdout=记录["stdout"].encode("utf-8"),
+                    stderr=记录["stderr"].encode("utf-8"))
+        except Exception:                            # noqa: BLE001 — 缓存坏了就当作没命中
+            pass
     命令 = [str(EXE), "构建wasm", str(项目), "--出", str(出)] + (额外 or [])
-    return subprocess.run(命令, cwd=str(ROOT), capture_output=True, timeout=900)
+    r = subprocess.run(命令, cwd=str(ROOT), capture_output=True, timeout=900)
+    if r.returncode == 0 and 出.is_dir():
+        try:
+            临时 = 缓存根 / (键 + ".tmp")
+            if 临时.exists():
+                shutil.rmtree(临时)
+            临时.mkdir(parents=True)
+            shutil.copytree(出, 临时 / "产物")
+            (临时 / "_结果.json").write_text(json.dumps({
+                "rc": r.returncode,
+                "stdout": r.stdout.decode("utf-8", "replace"),
+                "stderr": r.stderr.decode("utf-8", "replace"),
+            }, ensure_ascii=False), encoding="utf-8", newline="\n")
+            if 缓.exists():
+                shutil.rmtree(缓)
+            临时.rename(缓)
+        except Exception:                            # noqa: BLE001 — 写缓存失败不影响判据
+            pass
+    return r
 
 
 def _出(r: subprocess.CompletedProcess) -> str:

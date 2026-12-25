@@ -4,7 +4,7 @@
     python tools/test_all.py                # 两节都跑
     python tools/test_all.py --只并行       # 只跑第 1 节（日常快速自检）
     python tools/test_all.py --只串行       # 只跑第 2 节
-    python tools/test_all.py -n 8           # 改并行度（默认 4）
+    python tools/test_all.py -n 8           # 改并行度（默认按核数：≥12 核 10 / ≥8 核 6 / ≥4 核 4 / 更少 2）
     python tools/test_all.py --超时 300     # 改单条超时（默认 180 秒，0 = 关掉）
     python tools/test_all.py --分块 4       # **兜底**：把测试文件分 4 批分别起进程跑
 
@@ -146,7 +146,11 @@ def main(argv: list[str]) -> int:
 
     只并行 = "--只并行" in argv
     只串行 = "--只串行" in argv
-    并发 = "4"
+    # M345：默认按核数选并行度（本机 16 逻辑核 → 8；4~11 核 → 4；更少 → 2）。
+    # 测试大多是「起子进程等它跑」的 I/O 等待型，适当加路数明显提速；但**不做无界加并发**
+    # （实测 8 路在 8 核 16 线程上比 4 路少 ~300s；再往上会互相抢 CPU）。
+    核数 = os.cpu_count() or 4
+    并发 = "10" if 核数 >= 12 else ("6" if 核数 >= 8 else ("4" if 核数 >= 4 else "2"))
     超时 = "180"
     分块 = 0
     for i, a in enumerate(argv):
