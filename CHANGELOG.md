@@ -1,7 +1,32 @@
 ## [未发布]
 
-（**0.4.1 开发中**：M318、M319、M320、M321、M322、M323、M324、M325、M326、M327、M328、M329、M330、M331、M332、M333、M334、M335、M336、M337、M338、M339、M340、M341、M342 已落地；其余规划见 `docs/路径图-0.4.x.md` 第二部 v3（M318–M348，
+（**0.4.1 开发中**：M318、M319、M320、M321、M322、M323、M324、M325、M326、M327、M328、M329、M330、M331、M332、M333、M334、M335、M336、M337、M338、M339、M340、M341、M342、M343 已落地；其余规划见 `docs/路径图-0.4.x.md` 第二部 v3（M318–M348，
 含测试提速 M345–M347，收口 M348；每站完成以 **CI 通过**为准）。）
+
+### 诊断 · M343 进程终止 / 崩溃可诊断性（中文字形 #1 + 数据库 N7，D198，2026-12-25，进 0.4.1）
+
+- **panic 可诊断（Rust 宿主）**：`rust/src/crash.rs` 在 `main()` 最先装 panic hook 与信号处理
+  （单文件应用 / CLI / LSP 都覆盖）：未捕获 panic → stderr 给「消息 + 位置（文件:行:列）+ 短回溯 +
+  日志路径」，**先刷 stdout**（panic 前输出不丢），日志追加 `类型：panic`，退出码仍 **101**；
+  正常程序 / 语言错误（0/1）零变化且**不写崩溃日志**。
+- **崩溃日志**：默认 `$JISHI_HOME/crash.log`（未设则 `~/.jishi/crash.log`；Windows
+  `%USERPROFILE%\.jishi\crash.log`、POSIX `~/.jishi/crash.log`；无 home 落临时目录），
+  `JISHI_CRASH_LOG` 直接指定文件；追加写不覆盖；写不进只 stderr 说明、不二次崩；Python/Rust 同记录格式。
+- **可捕获终止信号**：Windows Ctrl+C/Ctrl+Break/控制台关闭/关机/注销（`SetConsoleCtrlHandler`）、
+  POSIX SIGINT/SIGTERM（手写 `extern "C" fn signal`）→ stderr 一行原因 + 日志 `类型：signal`；
+  退出码约定 **Ctrl+C/Break/SIGINT = 130、SIGTERM/关窗/关机 = 143、panic = 101**。
+  Python 宿主同口径（真进程入口装 SIGTERM/SIGBREAK；SIGINT 走 KeyboardInterrupt 记 130；兜底
+  E0000 内部错误也记 `类型：内部错误`）。**Windows `TerminateProcess`/计划任务强杀/SIGKILL 不可捕获**：
+  文档如实写「退出码 −1 且无输出常见于外部终止」并给阶段日志/断点续跑建议。
+- **自检口**（只给判据/排查）：`JISHI_TEST_PANIC=<消息>`（脚本正常跑完后主动 panic）、
+  `JISHI_TEST_SIGNAL=…`（走同一信号响应映射，全平台可验 130/143 与日志）。
+- **N7 复查**：本机 0.4.1 Rust 宿主连跑基石数据库 `tools/对比基准.jsh` **2 次** + 外部探针判据 1 次：
+  3 次退出码均 0、stderr 空、崩溃日志无新增（26.2 / 28.2 / 26.8 秒）——**不可复现，已加强崩溃日志、继续观察**。
+- **判据**：新增 `tests/test_m343_crash_signal.py` **9 项**（正常不写日志、panic 诊断/输出不丢/追加、
+  日志路径默认与优先、写不进不二次崩、模拟信号 6 种映射、POSIX 真 SIGINT/SIGTERM [Rust + Python 宿主]、
+  N7 对比基准外部探针[默认 skip]、结构/文档守卫）；`docs/工具链.md` 新增 B13、README 故障排查、
+  `docs/打包手工清单.md` 第八节（Windows 真控制台信号待人工）；全量两节 **5795 项：5714 通过 /
+  81 跳过 / 0 失败**（并行 5626 过 + 79 跳 / 832.4s；串行 88 过 + 2 跳 / 551.6s；合计 1384.0s）。
 
 ### 字体 · M342 字体可变实例：`fvar` / `gvar` 字重轴（中文字形 #2，D197，2026-12-24，进 0.4.1）
 

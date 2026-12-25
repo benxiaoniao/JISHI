@@ -449,7 +449,12 @@ fn run_file(o: &Opts) -> ExitCode {
     crate::set_stream_output(&mut vm, true);
     match vm.run() {
         // 输出已经随写随到终端，这里**不再补打**（否则会重复一遍）。
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            // M343 自检口：程序正常跑完后设了 JISHI_TEST_PANIC 就主动 panic（wasm 不带 crash 模块）
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::crash::触发测试恐慌();
+            ExitCode::SUCCESS
+        }
         // 出错前打印过的内容同样已经出去了，只补报错本身。
         Err(e) => report(&e, &filename, &lines, o.json_errors),
     }
@@ -470,7 +475,11 @@ fn run_bytecode(data: &[u8], o: &Opts) -> ExitCode {
     // M150：与脚本路径同一条边界（见上面那段注释）。
     crate::set_stream_output(&mut vm, true);
     match vm.run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::crash::触发测试恐慌();
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             // 字节码里没有源码文本，源码框按 `filename` 现读（`render_error` 负责）。
             if o.json_errors {

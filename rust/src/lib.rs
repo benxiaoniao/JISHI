@@ -96,6 +96,9 @@ pub mod installer;  // M200：装 / 卸 / 升的判定与回滚（静默安装�
 pub mod scope;      // R7.3：AST 作用域分析（scope.py 的移植，checker 与 LSP 共用）
 pub mod lsp;        // R7.3：语言服务器（lsp.py 的移植，`jishi-rs lsp`）
 pub mod run;        // R7.4：CLI 主入口（cli.py 的移植）
+/// M343：崩溃与终止诊断（panic hook / 可捕获信号 / 崩溃日志）
+#[cfg(not(target_arch = "wasm32"))]
+pub mod crash;
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。

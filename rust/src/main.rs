@@ -544,6 +544,16 @@ fn 跑内置程序(
 }
 
 fn main() -> ExitCode {
+    // M343：最先装崩溃钩子与可捕获信号处理（单文件应用 / CLI / LSP 全走这里）
+    jishi_ffi::crash::初始化();
+    // 内部自检口：设 JISHI_TEST_SIGNAL=SIGINT|SIGTERM|CTRL_C_EVENT|CTRL_BREAK_EVENT|
+    // CTRL_CLOSE_EVENT|CTRL_SHUTDOWN_EVENT 就走同一套信号响应（判据/排查用）
+    if let Ok(信号名) = env::var("JISHI_TEST_SIGNAL") {
+        if !信号名.is_empty() && !jishi_ffi::crash::模拟信号(信号名.trim()) {
+            eprintln!("认不出 JISHI_TEST_SIGNAL={信号名}（可用 SIGINT / SIGTERM / CTRL_C_EVENT / CTRL_BREAK_EVENT / CTRL_CLOSE_EVENT / CTRL_SHUTDOWN_EVENT）");
+            return ExitCode::from(2);
+        }
+    }
     let mut args: Vec<String> = env::args().collect();
 
     // ---- M337：`--当引擎` / `--as-engine` ----

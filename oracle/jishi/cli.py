@@ -201,6 +201,7 @@ def _run_bytecode(path: Optional[str], stdin: bool = False) -> int:
     try:
         VM(cmod, filename).run()
     except Exception as e:  # 兜底：绝不让英文 traceback 直接冒出
+        _记内部错误(e)
         print(f"错误：程序内部出现未预料的问题（{type(e).__name__}）：{e}",
               file=sys.stderr)
         return 1
@@ -497,9 +498,10 @@ def run_file(path: str, show_ast: bool = False,
                 print("--- ⚠️ 依赖可能是间接的，跑不起来就手动补 ---", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\n程序被中断", file=sys.stderr)
+        _信号响应("SIGINT", "Ctrl+C / 中断", 130)
         return 130
     except Exception as e:  # 兜底：绝不让英文 traceback 直接冒出来
+        日志路径 = _记内部错误(e)
         if json_errors:
             print(json.dumps(
                 {"ok": False,
@@ -510,6 +512,8 @@ def run_file(path: str, show_ast: bool = False,
         else:
             print(f"错误：程序内部出现未预料的问题（{type(e).__name__}）：{e}",
                   file=sys.stderr)
+            if 日志路径:
+                print(f"（内部错误详情已记入 {日志路径}）", file=sys.stderr)
         return 1
     return 0
 
@@ -1240,6 +1244,95 @@ def _jishi_home() -> "Path":
 
     指定 = os.environ.get("JISHI_HOME", "").strip()
     return Path(指定) if 指定 else Path.home() / ".jishi"
+
+
+def _崩溃日志路径() -> "Path":
+    """M343：崩溃/终止日志路径（`JISHI_CRASH_LOG` → `$JISHI_HOME/crash.log` → `~/.jishi/crash.log`）。"""
+    from pathlib import Path
+
+    指定 = os.environ.get("JISHI_CRASH_LOG", "").strip()
+    if 指定:
+        return Path(指定)
+    return _jishi_home() / "crash.log"
+
+
+def _组崩溃记录(类型: str, 消息: str, 位置: str | None = None,
+                回溯: str | None = None) -> str:
+    """与 Rust 宿主 `crash.rs` 同一格式的崩溃日志记录（判据按关键行核对）。"""
+    from datetime import datetime, timezone
+    from pathlib import Path as _路径
+
+    时间 = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    程序 = _路径(sys.argv[0]).name or "jishi"
+    行 = [f"==== 基石崩溃日志 {时间} pid={os.getpid()} 程序={程序} ====",
+          f"类型：{类型}", f"消息：{消息}"]
+    if 位置 is not None:
+        行.append(f"位置：{位置}")
+    if 回溯 is not None:
+        行.extend(["回溯（短）：", 回溯])
+    行.append("")
+    return "\n".join(行) + "\n"
+
+
+def _写崩溃日志(类型: str, 消息: str, 位置: str | None = None,
+                回溯: str | None = None) -> tuple[str, Exception | None]:
+    """追加写崩溃日志；写不进去返回 `(路径, 异常)`（不抛错掩盖原问题）。"""
+    路径 = _崩溃日志路径()
+    try:
+        路径.parent.mkdir(parents=True, exist_ok=True)
+        with open(路径, "a", encoding="utf-8", newline="\n") as f:
+            f.write(_组崩溃记录(类型, 消息, 位置, 回溯))
+        return str(路径), None
+    except Exception as e:  # noqa: BLE001
+        return str(路径), e
+
+
+def _信号响应(名: str, 说明: str, 码: int) -> None:
+    """可捕获终止信号：stderr 一行原因 + 落日志（M343；与 Rust 宿主同口径）。"""
+    消息 = f"收到终止信号 {名}（{说明}），退出码 {码}"
+    路径, 错 = _写崩溃日志("signal", 消息)
+    try:
+        sys.stdout.flush()
+    except Exception:  # noqa: BLE001
+        pass
+    日志说明 = f"崩溃日志：{路径}" if 错 is None else f"崩溃日志写入失败（{路径}）：{错}"
+    try:
+        print(f"基石：{消息}；{日志说明}", file=sys.stderr, flush=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _记内部错误(e: Exception) -> str | None:
+    """M343：Python 宿主兜底异常落崩溃日志（返回写成功时的路径；绝不二次抛错）。"""
+    import traceback
+
+    路径, 错 = _写崩溃日志("内部错误", f"{type(e).__name__}: {e}",
+                        回溯="\n".join(traceback.format_exc().splitlines()[:14]))
+    return 路径 if 错 is None else None
+
+
+def _装终止信号() -> None:
+    """只在真进程入口装（`python -m oracle.jishi.cli`）：SIGTERM / Windows Ctrl+Break。
+
+    SIGINT（Ctrl+C）仍走 Python 的 KeyboardInterrupt（脚本执行处记日志退 130；
+    REPL 里按 Ctrl+C 只中断当前输入、不退出）。
+    """
+    import signal
+
+    def 造(名: str, 说明: str, 码: int):
+        def _处理(signum, frame):  # noqa: ANN001
+            _信号响应(名, 说明, 码)
+            raise SystemExit(码)
+        return _处理
+
+    for 属性, 名, 说明, 码 in (("SIGTERM", "SIGTERM", "终止请求", 143),
+                               ("SIGBREAK", "Ctrl+Break", "CTRL_BREAK_EVENT", 130)):
+        try:
+            sig = getattr(signal, 属性, None)
+            if sig is not None:
+                signal.signal(sig, 造(名, 说明, 码))
+        except (ValueError, OSError):
+            pass
 
 
 def _读命令(文件名: str) -> "list[str]":
@@ -2783,4 +2876,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    _装终止信号()
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        _信号响应("SIGINT", "Ctrl+C / 中断", 130)
+        sys.exit(130)
