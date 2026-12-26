@@ -78,6 +78,8 @@
 - **顺手**：`tools/test_all.py` 末尾汇总几处 `print` 补 `flush=True`（并行下 `capsys` 偶发读到空串，m347 判据踩到）；
   `test_m232_serial.py` / `test_m346_serial_split.py` 两条 skip 理由改写（去掉「M 编号」，`audit_tests` 不再当成
   「待复查的临时跳过」）；`audit_tests` 输出「没有明显该退役的」。
+- **测速基线浮点收敛**：`bench/test_speed_baseline.json` 的浮点时间戳/耗时四舍五入到 3 位小数
+  （原全精度数字里偶然出现隐私终检字符串 `17719`，发布快照终检会误拦；数值语义与对比判定不变）。
 
 ### 测试提速 · M347 夹具/子进程复用 + 批跑/CI 对齐（D202，2026-12-26）
 
