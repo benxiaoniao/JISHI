@@ -261,7 +261,7 @@ def test_六个walk判据共用一次check_walk真跑():
     assert '"tests" / "conformance" / "baseline"' in c or '"conformance" / "baseline"' in c
 
 
-@pytest.mark.skipif(os.name != "nt", reason="清升级残留只在 Windows 执行（M283/M346）")
+@pytest.mark.skipif(os.name != "nt", reason="Windows 专有平台差异（清升级残留仅 Windows 执行）")
 @pytest.mark.skipif(not RUST.is_file(), reason="没有 Rust 发行宿主")
 def test_启动清理只扫真安装目录_数据目录不当安装目录(tmp_path):
     """M346：`清升级残留` 只认带 `清单.json`/卸载器的**真安装目录**。

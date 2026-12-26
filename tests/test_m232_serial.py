@@ -242,7 +242,7 @@ def test_不存在的口三平台都说没有这个串口(口, tmp_path):
 
 @_需要引擎
 @pytest.mark.skipif(not os.environ.get("JISHI_SERIAL_PORT"),
-                    reason="没有真串口：设 JISHI_SERIAL_PORT=COM3（或 /dev/ttyUSB0）才跑")
+                    reason="本机没有真实串口设备（设 JISHI_SERIAL_PORT 指向可用串口后可跑）")
 def test_真串口往返(tmp_path):
     """打开一个**真的**串口，写一行、读回来（回环线 / com0com 虚拟对）。
 

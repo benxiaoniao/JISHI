@@ -45,7 +45,6 @@ from conftest import rust_exe_path  # noqa: E402
 #: 历史文档：这些文件**允许**留着「当年怎么用第三方安装器」的记录。
 历史文档 = {
     "CHANGELOG.md",
-    "PROGRESS.md",
     "docs/设计决策.md",
     "docs/路线图.md",
     "docs/路线图-0.3.x.md",

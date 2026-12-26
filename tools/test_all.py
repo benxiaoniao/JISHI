@@ -193,7 +193,7 @@ def _对比基线(报告: dict, 基线: dict, 基线名: str) -> None:
             判定 = "✅" if 新总 <= 闸门 else "❌"
             print(f"  验收基线 {原:.1f} 秒 → {新总:.1f} 秒（降 {降:.1f}%，闸门 ≤ {闸门:.0f} 秒 / 降 ≥30%）{判定}")
     else:
-        print("  （只跑了部分节，合计不比基线）")
+        print("  （只跑了部分节，合计不比基线）", flush=True)
     # 条数 / 跳过原因逐项核对（只比这次跑到的节）
     不一致 = []
     for 名 in 新节:
@@ -527,20 +527,20 @@ def main(argv: list[str]) -> int:
         if not 写路径.is_absolute():
             写路径 = ROOT / 写路径
         if not 全量三节:
-            print("\n⚠️ 只跑了部分节 —— 不写基线（基线要三节齐全才准）")
+            print("\n⚠️ 只跑了部分节 —— 不写基线（基线要三节齐全才准）", flush=True)
         elif not 耗时完整:
-            print("\n⚠️ 耗时记录不完整 —— 不写基线（别把残账当基线）")
+            print("\n⚠️ 耗时记录不完整 —— 不写基线（别把残账当基线）", flush=True)
         else:
             写路径.parent.mkdir(parents=True, exist_ok=True)
             写路径.write_text(json.dumps(报告, ensure_ascii=False, indent=1) + "\n",
                               encoding="utf-8", newline="\n")
-            print(f"\n已写基线：{写路径}")
+            print(f"\n已写基线：{写路径}", flush=True)
 
     失败 = [名 for 名, (成功, _) in 结果.items() if not 成功]
     if 失败:
-        print(f"\n❌ {'、'.join(失败)} 没通过 —— 先看上面的 FAILED 清单，别急着当成「环境问题」。")
+        print(f"\n❌ {'、'.join(失败)} 没通过 —— 先看上面的 FAILED 清单，别急着当成「环境问题」。", flush=True)
         return 1
-    print("\n✅ 全部通过（三节）。")
+    print("\n✅ 全部通过（三节）。", flush=True)
     return 0
 
 

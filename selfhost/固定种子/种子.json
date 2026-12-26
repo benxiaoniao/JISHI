@@ -1,7 +1,7 @@
 {
   "Rust前端": {
     "文件": {
-      "frontend/Cargo.toml": "008b8adcfc3f17e1f8ff4ac612ac3c3d4b9799d8a957f25acec09bb906b70eea",
+      "frontend/Cargo.toml": "8d59456e759f8e3ef2a5f97a01da65758a940ba2b7c705d30c86f7133c742330",
       "frontend/src/compiler.rs": "5e97286ba68956d8485bdd4ac6bd39dc8871c81710d329d53bd0435aebe983d4",
       "frontend/src/declcheck.rs": "deb4732588b5659a9d460830838cc58c780b476b039f0df2ec5e097284909199",
       "frontend/src/jbc.rs": "8edaef5665a88c437c62ff230f12b54629849fca064eb6e6637dd072a2470dd0",
@@ -15,16 +15,16 @@
       "frontend/src/tokenizer.rs": "8241fe2ba41926d2d4db375da6760c74aef4ecb0cc4cec8aa70b45526e59b5b5"
     },
     "目录": "frontend",
-    "聚合sha256": "a79b93c05a51d77194addb17248019cfe30e9f10a1815926548d3de6f22521fa"
+    "聚合sha256": "0ab1d291da6974cddc1304a86a2466e2e9ae5e5e0ada250bf82dc3613f5bfe24"
   },
   "冻结于": "2026-12-23",
   "格式": "jishi-selfhost-seed",
   "版本": 1,
   "生成宿主": {
-    "sha256": "6c364cd8482252c8f44ecbeafd30f7534299c1d6006e36e0141bfa451ebdcca1",
+    "sha256": "02531a1f93e2d3fb39f1a35d2d1900d8e978094f071824f7b845065fea48aacc",
     "名": "jishi-rs",
     "平台": "win32-AMD64",
-    "版本": "基石 jishi 0.4.0",
+    "版本": "基石 jishi 0.4.1",
     "说明": "仅记录生成时本机宿主摘要（跨平台重建不逐字节相同，不作为 CI 闸门）。"
   },
   "种子": {
