@@ -125,7 +125,7 @@ def _找godot():
     return None
 
 
-@pytest.mark.计时   # 要 `--import` + 启引擎，重活 —— 进串行节
+@pytest.mark.重活   # M346：要 `--import` + 启引擎，纯重活（不断言墙上时间）—— 进第 3 节「重活节」
 @pytest.mark.skipif(not _有godot, reason="本机没有 Godot（CI 上是空白）")
 def test_在Godot里真跑一段基石代码(tmp_path):
     """**这是 M252 唯一一条「真跑」判据**。

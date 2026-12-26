@@ -1,18 +1,24 @@
 # -*- coding: utf-8 -*-
-"""全量测试 —— **两节**：先并行跑主体，再串行跑剩下的。
+"""全量测试 —— **三节**：先并行跑主体，再串行跑墙钟断言，最后跑纯 CPU 重活（M346 起）。
 
-    python tools/test_all.py                # 两节都跑
+    python tools/test_all.py                # 三节都跑
     python tools/test_all.py --只并行       # 只跑第 1 节（日常快速自检）
-    python tools/test_all.py --只串行       # 只跑第 2 节
+    python tools/test_all.py --只串行       # 只跑第 2 节（墙钟）+ 第 3 节（重活）
+    python tools/test_all.py --只重活       # 只跑第 3 节（重活，调试用）
     python tools/test_all.py -n 8           # 改并行度（默认按核数：≥12 核 10 / ≥8 核 6 / ≥4 核 4 / 更少 2）
-    python tools/test_all.py --超时 300     # 改单条超时（默认 180 秒，0 = 关掉）
+    python tools/test_all.py --超时 300     # 改第 1 节单条超时（默认 180 秒，0 = 关掉）
+    python tools/test_all.py --重活超时 600 # 改第 3 节单条超时（默认 300 秒，0 = 关掉）
     python tools/test_all.py --分块 4       # **兜底**：把测试文件分 4 批分别起进程跑
 
-## 为什么分两节
+## 为什么分三节（M345/M346）
 
-**第 1 节（并行）**：`-m "not 计时"` —— 绝大多数用例。它们互不干扰，能并行。
-**第 2 节（串行）**：`-m 计时` —— 断言的是**墙上时间**（「20 万次调用 < 300ms」这种）。
-负载会把它们抬高 ⇒ **必须独占**，否则假红。这也是 CI 只跑第 1 节的原因。
+**第 1 节（并行）**：`-m "not 计时 and not 重活"` —— 绝大多数用例。它们互不干扰，能并行。
+**第 2 节（串行·墙钟）**：`-m 计时` —— 断言**墙上时间 / 比值 / 绝对耗时**，或**依赖真实等待与
+独占资源**（端口、子进程超时、真阻塞睡眠）。负载会把它们抬高 ⇒ **必须独占**，否则假红。
+**第 3 节（重活）**：`-m 重活` —— **不断言墙上时间**的纯 CPU / 重构建重活（`check_walk.py`、
+自举 166 语料、嵌入层 cargo/gcc、Godot、打包安装、基准等价性自检）。它们打 `计时` 只是因为
+「放并行节会 CPU 饥荒」；M346 拆出来单独一节：受控串行（1 路）、独立超时与日志，结果并入本
+工具汇总 —— 第 2 节只剩真正的墙钟断言。CI 只跑第 1 节（墙上护栏与重活在共享 runner 上无判别力）。
 
 ## 三条硬规矩（踩出来的）
 
@@ -58,6 +64,19 @@ PY = sys.executable
     "worker crashed",
     "xdist: worker",
 )
+
+
+def _标记候选文件(标记: str) -> list[str]:
+    """源码里**出现过标记名**的测试文件 —— `-m <标记>` 的**超集**（M346）。
+
+    串行 / 重活节原来都传 `tests/`：pytest 得把 320 个文件、5800+ 条用例全收集
+    一遍再按标记筛（~9 秒/节）。按「源码里出现过这个标记字面量」先筛文件，
+    收集降到 ~4 秒。**超集**（凡是打了该标记的文件里必有这个字面量，漏不了），
+    真的选中什么仍由 `-m` 决定。
+    """
+    文件们 = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "tests").glob("test_*.py"))
+              if 标记 in p.read_text(encoding="utf-8", errors="replace")]
+    return 文件们 or ["tests/"]
 
 
 def _跑(标题: str, 参数: list[str], 说明: str,
@@ -146,22 +165,28 @@ def main(argv: list[str]) -> int:
 
     只并行 = "--只并行" in argv
     只串行 = "--只串行" in argv
+    只重活 = "--只重活" in argv
     # M345：默认按核数选并行度（本机 16 逻辑核 → 8；4~11 核 → 4；更少 → 2）。
     # 测试大多是「起子进程等它跑」的 I/O 等待型，适当加路数明显提速；但**不做无界加并发**
     # （实测 8 路在 8 核 16 线程上比 4 路少 ~300s；再往上会互相抢 CPU）。
     核数 = os.cpu_count() or 4
     并发 = "10" if 核数 >= 12 else ("6" if 核数 >= 8 else ("4" if 核数 >= 4 else "2"))
     超时 = "180"
+    重活超时 = "300"
     分块 = 0
     for i, a in enumerate(argv):
         if a == "-n" and i + 1 < len(argv):
             并发 = argv[i + 1]
         if a == "--超时" and i + 1 < len(argv):
             超时 = argv[i + 1]
+        if a == "--重活超时" and i + 1 < len(argv):
+            重活超时 = argv[i + 1]
         if a == "--分块" and i + 1 < len(argv):
             分块 = max(1, int(argv[i + 1]))
 
-    并行参数 = ["tests/", "-q", "-n", 并发, "--dist", "loadfile", "-m", "not 计时",
+    # ⚠️ M346：并行节排除「计时（墙上断言）」与「重活（纯 CPU 重活）」两类
+    并行排除 = "not 计时 and not 重活"
+    并行参数 = ["tests/", "-q", "-n", 并发, "--dist", "loadfile", "-m", 并行排除,
                 "--tb=line", "-rf",
                 # 🔴 `-rs`（M176 加）：**把「跳过」的理由打出来**。
                 #    以前只有 `827 passed, 2 skipped` 这种数字，没人知道那 2 个是什么
@@ -173,10 +198,10 @@ def main(argv: list[str]) -> int:
 
     结果: dict[str, tuple[bool, float]] = {}
 
-    if not 只串行:
+    if not 只串行 and not 只重活:
         if 分块 <= 1:
             结果["第 1 节（并行）"] = _跑(
-                "第 1 节：并行（`not 计时`）", 并行参数,
+                "第 1 节：并行（`not 计时 and not 重活`）", 并行参数,
                 "  · 按**文件**分发（`--dist loadfile`），每条带超时兜底",
                 节超时=1800)
         else:
@@ -193,7 +218,7 @@ def main(argv: list[str]) -> int:
                 成功, 用时 = _跑(
                     f"  第 1 节 · 第 {i + 1}/{分块} 批（{批[0]} … {批[-1]}）",
                     [f"tests/{f}" for f in 批] + ["-q", "-n", 并发,
-                     "--dist", "loadfile", "-m", "not 计时", "--tb=line", "-rf",
+                     "--dist", "loadfile", "-m", 并行排除, "--tb=line", "-rf",
                      "-rs"]      # 跳过理由要打出来（见上面 `并行参数` 那段注释）
                     + (["--timeout", 超时, "--timeout-method", "thread"] if 超时 != "0" else []),
                     "", 节超时=1200)
@@ -207,11 +232,24 @@ def main(argv: list[str]) -> int:
             for k in [k for k in 结果 if k.startswith("第 1 节·批")]:
                 结果.pop(k)
 
+    if not 只并行 and not 只重活:
+        结果["第 2 节（串行·墙钟）"] = _跑(
+            "第 2 节：串行·墙钟（`计时`）",
+            [*_标记候选文件("计时"), "-q", "-m", "计时", "--tb=short", "-rf", "-rs"],
+            "  · 这些断言**墙上时间 / 比值 / 真实等待**，必须独占 —— 并行负载会把它们抬成假红",
+            节超时=1800)
+
     if not 只并行:
-        结果["第 2 节（串行）"] = _跑(
-            "第 2 节：串行（`计时`）",
-            ["tests/", "-q", "-m", "计时", "--tb=short", "-rf", "-rs"],
-            "  · 这些断言**墙上时间**，必须独占 —— 并行时的负载会把它们抬成假红",
+        # M346：纯 CPU / 重构建重活（不断言墙上时间）—— 单独一节、独立超时与日志。
+        # 受控串行（1 路，不开 xdist）：不跟并行 worker 抢核，也不制造 CPU 饥荒；
+        # 单条仍带 `--timeout` 兜底（默认 300 秒，比第 1 节宽 —— 重活本来就慢）。
+        重活参数 = [*_标记候选文件("重活"), "-q", "-m", "重活", "--tb=short", "-rf", "-rs"]
+        if 重活超时 != "0":
+            重活参数 += ["--timeout", 重活超时, "--timeout-method", "thread"]
+        结果["第 3 节（重活）"] = _跑(
+            "第 3 节：重活（`重活` · 纯 CPU / 重构建，不断言墙上时间）",
+            重活参数,
+            "  · 受控串行（1 路）+ 独立超时；第 2 节因此只剩真正的墙钟断言",
             节超时=1800)
 
     print(f"\n{'=' * 72}\n汇总\n{'=' * 72}")
@@ -225,7 +263,7 @@ def main(argv: list[str]) -> int:
     if 失败:
         print(f"\n❌ {'、'.join(失败)} 没通过 —— 先看上面的 FAILED 清单，别急着当成「环境问题」。")
         return 1
-    print("\n✅ 两节都通过。")
+    print("\n✅ 全部通过（三节）。")
     return 0
 
 

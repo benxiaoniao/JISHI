@@ -489,7 +489,7 @@ def 单元参数(单元: dict, 额外: list[str]) -> list[str]:
             "--durations=0",
             # 第 1 节必须排除「计时」：它们断言墙上时间，并行负载会抬成假红。
             # 首轮批跑漏了这条，7 条计时判据全红（m190/m212×4/m214b/m216）。
-            "-m", "not 计时",
+            "-m", "not 计时 and not 重活",
             # 各进程同时写 `.pytest_cache` 会互相踩（xdist 在 worker 上也关掉了它）
             "-p", "no:cacheprovider",
             "--timeout", str(条超时), "--timeout-method", "thread",
@@ -776,7 +776,7 @@ def 跑串行(环境: dict[str, str], 目标们: list[str]) -> tuple[bool, float
     目录 = 构建 / "批跑_计时"
     目录.mkdir(exist_ok=True)
     日志 = 目录 / f"计时_{time.strftime('%m%d_%H%M%S')}_{os.getpid()}.log"
-    参数 = [sys.executable, "-m", "pytest", *目标们, "--color=no", "-q", "-m", "计时",
+    参数 = [sys.executable, "-m", "pytest", *目标们, "--color=no", "-q", "-m", "计时 or 重活",
             "--tb=short", "-rfEs", "-p", "no:cacheprovider"]
     起 = time.perf_counter()
     with open(日志, "w", encoding="utf-8") as fh:

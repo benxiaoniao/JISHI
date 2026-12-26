@@ -244,19 +244,15 @@ def test_类型函数值四个执行器都给函数():
 
 
 @need_rust
-@pytest.mark.计时  # ⚠️ 这里不是「断言墙上时间」，而是**进串行节**：
-#   它跑 check_walk.py（133 语料 × Rust VM），空闲 30~50 秒、并行满载 190 秒以上，
-#   6 个文件各来一遍 = 5 分钟纯 CPU 重活 —— 留在并行节会制造「CPU 饥荒」，
-#   而 worker 在饥荒下会**静默硬崩**，`--dist loadfile` 就永久等它（上游 #784/#1401）。
-@pytest.mark.计时
+@pytest.mark.重活  # M346：纯 CPU 重活（不断言墙上时间）⇒ 第 3 节「重活节」；
+#   m75–m80 六条判据共用一次 check_walk 真跑（只读结果缓存），不再来六遍。
+#   留在并行节会制造「CPU 饥荒」、worker 静默硬崩（上游 #784/#1401）。
 def test_进度仪表零不一致():
-    # ⚠️ **必须给 timeout**（2026-10-22 加）：`check_walk.py` 跑 133 语料 × Rust VM，
-    #    空闲 40~50 秒、并行满载时更久。没有 timeout 就会**无限期等下去** ——
-    #    这正是「全量卡在 98%、没人失败」的一部分（见 tools/test_all.py 的注释）。
-    r = subprocess.run([sys.executable, str(ROOT / "tools" / "check_walk.py")],
-                       capture_output=True, cwd=str(ROOT), timeout=240)
-    out = r.stdout.decode("utf-8", "replace")
-    assert r.returncode == 0, out + r.stderr.decode("utf-8", "replace")[-800:]
+    from conftest import 取_check_walk结果
+
+    r = 取_check_walk结果()          # M346：六条判据共用一次真跑（只读结果缓存）
+    out = r["out"]
+    assert r["rc"] == 0, out + r["err"][-800:]
     assert "不一致 0" in out, out
     m = re.search(r"一致 (\d+)", out)
     assert m and int(m.group(1)) >= 39, out

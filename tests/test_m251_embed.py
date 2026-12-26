@@ -40,7 +40,7 @@ PY = sys.executable
 # 放在并行节里会把负载抬起来 —— 实测全量第 1 节从 **490 秒涨到 735 秒**，
 # 然后 `test_m111` / `test_m138` 这类对负载敏感的判据开始偶发红
 # （单独跑都是绿的）。AGENTS §1 第 3 条说的「CPU 太重会拖垮并行」就是这件事。
-pytestmark = pytest.mark.计时
+pytestmark = pytest.mark.重活   # M346：整条文件是 cargo/gcc 重活（不断言墙上时间）⇒ 第 3 节「重活节」
 CRATE = ROOT / "rust-embed"
 示例 = ROOT / "examples" / "embed" / "c"
 

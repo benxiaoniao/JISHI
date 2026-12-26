@@ -235,12 +235,14 @@ jobs:
           # 会被吃光，注解里只看得到「AssertionError: 标准库体检没过：」这种空壳
           # —— 2026-10-09 排查 m67 时正是被这个坑住的。
           #
-          # 🔴 **只跑「非墙上护栏」的用例**（`-m "not 计时"`）：`计时` 那批断言的是
+          # 🔴 **只跑「非墙上护栏 / 非重活」的用例**（`-m "not 计时 and not 重活"`）：`计时` 那批断言的是
           # **墙上时间**（例：「20 万次调用 < 300ms」），而共享 runner 的负载能把
           # 同一份代码抬到 2~3 倍 —— 实测本机 202ms、CI Windows 上 386ms，
           # 于是**假红挡住发版**（2026-10-09 的 v0.2.2 就是这么连红三轮的）。
           # 绝对耗时阈值在 CI 上**没有判别力**；墙上护栏照 `AGENTS.md` §1 的配方
-          # **在本机串行跑**（`python -m pytest tests/ -m 计时`）。
+          # **在本机串行跑**（`python -m pytest tests/ -m 计时`）。M346 拆出的 `重活`（纯 CPU 重活，
+          # 不断言墙上时间：check_walk / 自举 / 嵌入层构建 / Godot / 打包）同样不进 CI —— 
+          # 本机 `tools/test_all.py` 第 3 节单独跑。
           # `-n 4`：4 路并行（runner 是 4 核）。本机的配方是 `-n 12`，
           # 按核数等比降到 4 —— **别用 `auto`**：runner 的核数是变数，
           # 写死 4 至少每轮可比。同理也不是越大越好：这堆用例里不少是
@@ -255,7 +257,7 @@ jobs:
           #    在 CI 上没验**（CHANGELOG 里写了「本机手验」）。
           #    ⚠️ 跳过不是通过：那些能力只能靠本地 `pytest tests/test_m174_native_window.py`
           #    在有桌面的机器上验。（开关在 step 的 `env:` 里）
-          python -m pytest tests/ -q --tb=short -rf -m "not 计时" -n 4 --dist loadfile 2>&1 | tee pytest.log
+          python -m pytest tests/ -q --tb=short -rf -m "not 计时 and not 重活" -n 4 --dist loadfile 2>&1 | tee pytest.log
 
       # 🔴 **下游回归（M201）**：拿真实下游项目（`基石数据库`）跑一遍这一版语言。
       #    语言自己的判据全绿而下游坏掉，正是这一站要防的事 —— 判据只测语言自己。
@@ -414,7 +416,7 @@ jobs:
           #    再跑一遍纯浪费：实测 Windows runner 上那一遍要 3924 秒（65 分钟），
           #    两个步骤叠一起把 job 拖到 **2 小时 10 分**（2026-10-10）。
           #    传这个开关让它跳过；CI 那遍 pytest 由「全量测试」步骤负责
-          #    （那里带 `-m "not 计时"`：墙上护栏在共享 runner 上没有判别力）。
+          #    （那里带 `-m "not 计时 and not 重活"`：墙上护栏与重活在共享 runner 上没有判别力）。
           JISHI_SKIP_PYTEST: "1"
         run: |
           set -o pipefail

@@ -109,7 +109,7 @@ def _清单(包: Path) -> dict:
 # ① 打包声明
 # ---------------------------------------------------------------------------
 
-@pytest.mark.计时
+@pytest.mark.重活
 def test_打包把关联写进清单(tmp_path):
     if not STUB.is_file():
         pytest.skip("没有 jishi-pack-stub（先 cargo build --release）")
@@ -129,7 +129,7 @@ def test_打包把关联写进清单(tmp_path):
 # ② 三宿主清单一致
 # ---------------------------------------------------------------------------
 
-@pytest.mark.计时
+@pytest.mark.重活
 def test_三宿主清单逐字一致(tmp_path):
     """同输入 → 三宿主清单**字节**相同（含「关联」那一行）。"""
     源 = _程序目录(tmp_path)
@@ -193,7 +193,7 @@ def _注册表递删(键: str):
     删(键)
 
 
-@pytest.mark.计时
+@pytest.mark.重活
 def test_安装写注册表_卸载回收(tmp_path):
     名字 = f"M222关联{os.getpid()}"
     装到 = tmp_path / "装"
@@ -226,7 +226,7 @@ def test_安装写注册表_卸载回收(tmp_path):
         shutil.rmtree(装到, ignore_errors=True)
 
 
-@pytest.mark.计时
+@pytest.mark.重活
 def test_不动系统时只验文件(tmp_path):
     名字 = f"M222不动系统{os.getpid()}"
     装到 = tmp_path / "装"
@@ -244,7 +244,7 @@ def test_不动系统时只验文件(tmp_path):
         shutil.rmtree(装到, ignore_errors=True)
 
 
-@pytest.mark.计时
+@pytest.mark.重活
 def test_没有引擎的包不写关联并说明(tmp_path):
     名字 = f"M222无引擎{os.getpid()}"
     装到 = tmp_path / "装"

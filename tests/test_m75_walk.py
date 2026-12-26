@@ -131,25 +131,21 @@ def test_运算符表与字节码契约一致():
 
 
 @need_rust
-@pytest.mark.计时  # ⚠️ 这里不是「断言墙上时间」，而是**进串行节**：
-#   它跑 check_walk.py（133 语料 × Rust VM），空闲 30~50 秒、并行满载 190 秒以上，
-#   6 个文件各来一遍 = 5 分钟纯 CPU 重活 —— 留在并行节会制造「CPU 饥荒」，
-#   而 worker 在饥荒下会**静默硬崩**，`--dist loadfile` 就永久等它（上游 #784/#1401）。
-@pytest.mark.计时
+@pytest.mark.重活  # M346：纯 CPU 重活（不断言墙上时间）⇒ 第 3 节「重活节」；
+#   m75–m80 六条判据共用一次 check_walk 真跑（只读结果缓存），不再来六遍。
+#   留在并行节会制造「CPU 饥荒」、worker 静默硬崩（上游 #784/#1401）。
 def test_进度仪表能跑():
     """`tools/check_walk.py` 是这件事的进度仪表 —— 它必须能跑、且**零不一致**。
 
     ⚠️ 「还没实现」是允许的（第一个切片）；**「不一致」不是** ——
     那说明两个实现有真分歧，要立刻查。
     """
-    # ⚠️ **必须给 timeout**（2026-10-22 加）：`check_walk.py` 要跑 133 个语料 × Rust VM，
-    #    是**CPU 密集**的 —— 实测空闲时 30 秒，4 路并行满载时 **190 秒以上**。
-    #    没有 timeout 的话，一旦它被拖到超久，这条测试就会**无限期等下去**，
-    #    而并行的 `--dist loadfile` 又拿它没辙（那是「测试慢」，不是「测试超时」）。
-    r = subprocess.run(
-        [sys.executable, str(ROOT / "tools" / "check_walk.py")],
-        capture_output=True, cwd=str(ROOT), timeout=240)
-    out = r.stdout.decode("utf-8", "replace")
-    assert r.returncode == 0, out + r.stderr.decode("utf-8", "replace")[-500:]
+    from conftest import 取_check_walk结果
+
+    # M346：六条 `check_walk.py` 判据共用**一次**真跑（`只读结果缓存`）——
+    # 以前 6 个文件各起一遍 = 5 分钟纯重复重活；断言一条不少，只是共用这份输出。
+    r = 取_check_walk结果()
+    out = r["out"]
+    assert r["rc"] == 0, out + r["err"][-500:]
     assert "不一致 0" in out, out
     assert "一致 7" in out or "一致 " in out, out

@@ -85,7 +85,7 @@ def _跑基准(轮数: int = 2) -> dict:
     return json.loads(目标.read_text(encoding="utf-8"))
 
 
-@pytest.mark.计时
+@pytest.mark.重活   # M346：只判「两份实现输出等价」、不断言墙上时间 ⇒ 第 3 节「重活节」
 def test_基准机制自检_两份实现必须等价():
     """先确认「比的是同一件事」：17 个场景的输出必须逐字相同。
 

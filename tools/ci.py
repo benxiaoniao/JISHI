@@ -61,7 +61,7 @@ def main() -> int:
     #    **3924 秒（65 分钟）**，两个步骤叠一起把 job 拖到 **2 小时 10 分**。
     #    由 workflow 传 `JISHI_SKIP_PYTEST=1`；**本机跑不该跳**（`ci.py` 的定位
     #    就是「一键全检」，本地一次跑完）。
-    #    另外 CI 那步带了 `-m "not 计时"` —— 墙上护栏在共享 runner 上没有判别力
+    #    另外 CI 那步带了 `-m "not 计时 and not 重活"` —— 墙上护栏与纯 CPU 重活在共享 runner 上无判别力
     #    （同一份代码本机 202ms、CI Windows **301ms**，只超 1.3 毫秒就判红）。
     if os.environ.get("JISHI_SKIP_PYTEST"):
         print("\n=== pytest 全量测试 ===")

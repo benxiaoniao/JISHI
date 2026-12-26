@@ -179,14 +179,14 @@ jobs:
           # 会被吃光，注解里只看得到「AssertionError: 标准库体检没过：」这种空壳
           # —— 2026-10-09 排查 m67 时正是被这个坑住的。
           #
-          # 🔴 **只跑「非墙上护栏」的用例**（`-m "not 计时"`）：`计时` 那批断言的是
+          # 🔴 **只跑「非墙上护栏 / 非重活」的用例**（`-m "not 计时 and not 重活"`）：`计时` 那批断言的是
           # **墙上时间**（例：「20 万次调用 < 300ms」），而共享 runner 的负载能把
           # 同一份代码抬到 2~3 倍 —— 实测本机 202ms、CI Windows 上 386ms，
           # 于是**假红挡住发版**（2026-10-09 的 v0.2.2 就是这么连红三轮的）。
           # 绝对耗时阈值在 CI 上**没有判别力**；墙上护栏照 `AGENTS.md` §1 的配方
           # **在本机串行跑**（`python -m pytest tests/ -m 计时`）。
           # `-n 4`：4 路并行（runner 4 核；本机配方是 `-n 12`，按核数等比降）。
-          python -m pytest tests/ -q --tb=short -rf -m "not 计时" -n 4 2>&1 | tee pytest.log
+          python -m pytest tests/ -q --tb=short -rf -m "not 计时 and not 重活" -n 4 2>&1 | tee pytest.log
 
       # 失败时把「哪些用例挂了」写成 Actions 注解（M35 加）。
       # 来由：CI 一直红，而 job 日志只能登录网页看、公开 API 下载要管理员权限，

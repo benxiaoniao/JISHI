@@ -3,7 +3,7 @@
 
 ## 干什么
 
-1. **测**：用和 `tools/test_all.py` 第 1 节**同一套参数**（`-n N --dist loadfile -m "not 计时"`）
+1. **测**：用和 `tools/test_all.py` 第 1 节**同一套参数**（`-n N --dist loadfile -m "not 计时 and not 重活"`）
    跑一遍，配合 `tools/speed_plugin.py` 收集**每条用例**的耗时、起止时间与 worker 时间线，
    汇总成一份 JSON（`bench/test_speed_baseline.json` 或 `build/speed_*.json`）。
 2. **看**：打印拖尾文件榜、最慢用例榜、setup 耗时榜、worker 时间线。
@@ -203,7 +203,7 @@ def 测(args) -> int:
     if not 有路径:
         cmd.append("tests/")
     cmd += ["-q", "-n", str(n), "--dist", "loadfile",
-            "-m", "not 计时", "--tb=line", "-rf", "-rs",
+            "-m", "not 计时 and not 重活", "--tb=line", "-rf", "-rs",
             "-p", "speed_plugin"]
     if args.超时 and str(args.超时) != "0":
         cmd += ["--timeout", str(args.超时), "--timeout-method", "thread"]

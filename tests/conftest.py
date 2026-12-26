@@ -199,7 +199,94 @@ def 只读产物缓存(缓存名: str, 键文本: str, 键文件们, 目标: Pat
             pass
     return 目标
 
+# ---------------------------------------------------------------------------
+# M346：只读**结果**缓存 + m75–m80 共用的 check_walk 结果
+# ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# M345：并行跑时按基线耗时「重活先上」（受控错峰，防拖尾）
-# ---------------------------------------------------------------------------
+def 只读结果缓存(缓存名: str, 键文本: str, 键文件们, 生成, 可缓存=None) -> dict:
+    """「输入没变就复用上次结果」的只读缓存（M346，与 `只读产物缓存` 同一套规矩）。
+
+    用于**纯输出型**重活（如 `check_walk.py` 的 stdout）：以前 6 条判据各起一遍、
+    现在共用一次真实输出，但每条判据自己的断言一条不少（各取所需地 grep 这份输出）。
+
+    - 钥匙 = `键文本` + 每个 `键文件们` 的**相对路径与内容**（文件改了 / 二进制重编了
+      钥匙就变，不会拿旧结果糊弄新代码）；
+    - 结果落 `build/_test_cache/<缓存名>/<key>/结果.json`（`.gitignore` 已挡 `build/`）；
+    - `JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制真跑（CI 干净检出没有缓存 ⇒ 冷跑真验）；
+    - `可缓存(结果)` 返回假时不写缓存（例如命令退出码非 0 —— 别把失败缓存下来）。
+    """
+    import hashlib
+    import json
+    import os as _os
+
+    h = hashlib.sha256()
+    h.update(键文本.encode("utf-8"))
+    h.update(b"\0")
+    for f in 键文件们:
+        路径 = Path(f)
+        try:
+            数据 = 路径.read_bytes()
+        except OSError:
+            continue
+        try:
+            标识 = str(路径.relative_to(ROOT)).replace("\\", "/")
+        except ValueError:
+            标识 = str(路径)
+        h.update(标识.encode("utf-8"))
+        h.update(b"\0")
+        h.update(数据)
+        h.update(b"\0")
+    键 = h.hexdigest()[:24]
+    文件 = ROOT / "build" / "_test_cache" / 缓存名 / 键 / "结果.json"
+    if _os.environ.get("JISHI_NO_TEST_ARTIFACT_CACHE") != "1" and 文件.is_file():
+        try:
+            旧 = json.loads(文件.read_text(encoding="utf-8"))
+            if isinstance(旧, dict):
+                return 旧
+        except Exception:                                # noqa: BLE001 — 缓存坏了就当作没命中
+            pass
+    结果 = 生成()
+    if isinstance(结果, dict) and (可缓存 is None or 可缓存(结果)):
+        try:
+            文件.parent.mkdir(parents=True, exist_ok=True)
+            临时 = 文件.with_name(f"结果_{_os.getpid()}.tmp")
+            临时.write_text(json.dumps(结果, ensure_ascii=False), encoding="utf-8")
+            临时.replace(文件)
+        except Exception:                                # noqa: BLE001 — 写缓存失败不影响判据
+            pass
+    return 结果
+
+
+def 取_check_walk结果() -> dict:
+    """m75–m80 共用：`tools/check_walk.py` 真跑**一次**，六条判据各取所需断言（M346）。
+
+    以前 6 个测试文件各起一遍（同一份命令 6 遍、纯重复 CPU 重活）；现在走
+    `只读结果缓存`：输入（脚本 / 冻结基线 / 语料源文件 / 宿主二进制）没变就复用
+    上次输出；改了任何输入、或 `JISHI_NO_TEST_ARTIFACT_CACHE=1` ⇒ 真重跑。
+    返回 `{"rc": int, "out": str, "err": str}`（`out` 就是 check_walk.py 的 stdout）。
+    """
+    import subprocess
+    import sys
+
+    宿主 = ROOT / "rust" / "target" / "release" / ("jishi-rs.exe" if os.name == "nt" else "jishi-rs")
+    键文件们 = [
+        ROOT / "tools" / "check_walk.py",
+        宿主,
+        *sorted((ROOT / "tests" / "conformance" / "baseline").glob("*.json")),
+    ]
+    for 模式 in ("tests/cases/*.jsh", "tests/error_cases/*.jsh",
+                 "tests/frontend_cases/*.jsh", "examples/**/*.jsh",
+                 "oracle/jishi/stdlib-jishi/*.jsh"):
+        键文件们 += sorted(ROOT.glob(模式))
+
+    def 生成() -> dict:
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "check_walk.py")],
+                           capture_output=True, cwd=str(ROOT), timeout=300)
+        return {
+            "rc": r.returncode,
+            "out": r.stdout.decode("utf-8", "replace"),
+            "err": r.stderr.decode("utf-8", "replace"),
+        }
+
+    return 只读结果缓存("check_walk", "check_walk 全量", 键文件们, 生成,
+                      可缓存=lambda r: r.get("rc") == 0)

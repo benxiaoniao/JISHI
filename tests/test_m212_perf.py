@@ -273,7 +273,7 @@ _沙箱拦文件 = bool(os.environ.get("CODEBUDDY_SAFE_DELETE_SANDBOX"))
 #:
 #: 📌 这正是 `AGENTS.md` §1 第 3 条说的第二种情况：「CPU 太重、会拖垮并行」
 #:    （那个标记名叫 `计时`，但真意是「进串行节」）。
-@pytest.mark.计时
+@pytest.mark.重活   # M346：只比三宿主数据一致、不断言墙上时间 ⇒ 第 3 节「重活节」
 @pytest.mark.skipif(_沙箱拦文件,
                     reason="本地沙箱拦 unlink / 原子 rename，两万行库写不进去（CI 覆盖）")
 def test_两万行库在三个宿主上数据一致(tmp_path):

@@ -327,6 +327,94 @@ def _corpora() -> list[str]:
             and "examples/desktop/" not in Path(p).relative_to(ROOT).as_posix()]
 
 
+# ---------------------------------------------------------------------------
+# M346：**逐条语料**的执行拆成独立函数 + 主流程用进程池并发
+# ---------------------------------------------------------------------------
+#
+# 为什么：这一工具 221 条语料全跑一次原来 ~70 秒（其中 Python 树遍历 + Python VM
+# 是 CPU 活，受 GIL 限制；Rust VM 每条都要起一次子进程）。`tools/对拍.jsh` 早就
+# 按「分块 + 多子进程」并行跑出同样的结论 —— 基准这边跟上：把每条语料交给工作
+# 进程池（`ProcessPoolExecutor`），**每条各起各的私有 cwd**，主进程按语料原顺序
+# 汇总。结论 / 输出 / 顺序 / 退出码逐字节不变（`--路数 1` 可退回旧串行口径）。
+
+def _跑一条语料(任务: dict) -> dict:
+    """在一个工作进程里跑**一条**语料的三执行器 + 逐字比 → 结构化结果。
+
+    口径与串行版逐行一致：每个执行器一个私有子目录、源文件按相对路径复制进去、
+    `_run` 捕获 stdout+报错渲染、`_剥掉提示`、登记豁免（`HOST_KNOWN_GAPS`）。
+    """
+    path = 任务["path"]
+    rel = 任务["rel"]
+    use_rust_vm = bool(任务["use_rust_vm"])
+    run_root = Path(任务["run_root"])
+    # ⚠️ 与 `main()` 同口径：stdin 钉成空（有示例会 `输入()`，不钉会挂住）
+    sys.stdin = io.StringIO("")
+    src = Path(path).read_text(encoding="utf-8")
+    lines = src.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    # ⚠️ **每个语料一个私有 cwd**（与串行版同法）：教程类语料会在 cwd 里读写真实
+    #    文件（`账本.csv` / `成绩.csv` / `x.txt`）；源文件**按同名相对路径**复制进
+    #    私有目录，报错渲染里的文件名（`rel`）不变，文件 I/O 互相隔离。
+    run_dir = run_root / rel.replace("/", "__")
+
+    def _备(名: str) -> "Path":
+        # 🔴 **每个执行器一个子目录**（M274）：语料自己读写文件时（`账本.csv`、
+        #    数据库的 `账目.db`）后一个会看到前一个留下的东西 ⇒ 各跑各的。
+        d = run_dir / 名
+        d.mkdir(parents=True, exist_ok=True)
+        dst = d / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dst)
+        return d
+
+    _树 = _备("树遍历")
+    _VM = _备("PythonVM")
+    _R = _备("RustVM")
+    with _in_dir(_树):
+        tree_out, tree_err = _run(lambda: run_tree(src, rel), lines)
+    with _in_dir(_VM):
+        vm_out, vm_err = _run(lambda: VM(compile_source(src, rel), rel).run(), lines)
+    # 两段都比：**报错前的输出**与**报错文本**都是可观察行为
+    ok = (tree_out, tree_err) == (vm_out, vm_err)
+    registered = False
+    rust_bad = None
+    render_gap = False
+    if use_rust_vm:
+        # ⚠️ `compile_to_json` 对**编译不过**的语料会抛（`error_cases` 里一堆）
+        #    —— 那种语料根本没字节码，Rust VM 无从跑起，直接跳过（不是不一致）。
+        try:
+            with _in_dir(_R):
+                r_out, r_err = _run_rust_vm(src, rel, _R)
+        except Exception:                                      # noqa: BLE001
+            r_out = r_err = None
+        if r_out is not None:
+            # R6.3 起**两段都比**：stdout 与**报错渲染**（宿主自己渲染的那份）。
+            if r_out != tree_out or (tree_err and r_err.rstrip("\n") != tree_err):
+                if _registered(rel):
+                    # 命中登记：**不是失败**（原因写在 `HOST_KNOWN_GAPS` 里）。
+                    registered = True
+                else:
+                    rust_bad = (rel, tree_out, r_out, tree_err, r_err)
+                    ok = False
+            if tree_err and r_err.strip() and r_err.rstrip("\n") != tree_err:
+                render_gap = True
+    return {
+        "rel": rel,
+        "ok": ok,
+        "registered": registered,
+        "rust_bad": rust_bad,
+        "render_gap": render_gap,
+        "bad": (rel, tree_out, tree_err, vm_out, vm_err) if not ok else None,
+    }
+
+
+def _路数默认() -> int:
+    """默认并发工作进程数：**4 路**（有界、做诊断工具别一上来把 16 线程吃满；
+    这也是 `test_m326` 墙钟判据「基石版不慢于 Python 版」的口径 —— 对拍.jsh 默认
+    min(CPU,12) 块，基准这边 4 路起就 ≤ 它；要更快 `--路数 8` / `12`）。
+    """
+    return max(1, min(4, os.cpu_count() or 4))
+
+
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description="四执行器全语料体检")
     ap.add_argument("-v", "--verbose", action="store_true",
@@ -335,6 +423,8 @@ def main(argv: "list[str] | None" = None) -> int:
                     help="用哪个前端编译（默认 python）")
     ap.add_argument("--no-rust-vm", action="store_true",
                     help="不把 Rust VM（独立二进制）算作第三个执行器")
+    ap.add_argument("--路数", type=int, default=0,
+                    help="并发工作进程数（M346；默认 4 路；1 = 旧串行口径）")
     args = ap.parse_args(argv)
 
     # 🔴 M225：**Node 宿主已退役**（0.3.7）。这里不再有 `--no-node` ——
@@ -365,71 +455,44 @@ def main(argv: "list[str] | None" = None) -> int:
     rust_render_gap = 0                     # 报错渲染不一致的次数（已登记的缺口）
     #: 命中登记：语料 → 还差哪个宿主没对齐（登记「过期」要两边都好了才算）
     registered: dict[str, set[str]] = {}
+
+    # ---------------- M346：分流 + 进程池并发（按原语料顺序汇总） ----------------
+    # 先把豁免分流（廉价），其余做成任务；跑完按**原语料顺序**汇总 ——
+    # stdout / 摘要 / 失败清单 / 退出码与旧串行版逐字节相同。
+    tasks: list[dict] = []
     for path in files:
         rel = os.path.relpath(path, ROOT).replace("\\", "/")
         if _is_exempt(rel):
             exempted.append(rel)
             continue
-        src = Path(path).read_text(encoding="utf-8")
-        lines = src.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        # ⚠️ **每个语料一个私有 cwd**（与 `check_walk.py` 同法，2026-10-09 补）：
-        #    教程类语料会在 cwd 里读写真实文件（`账本.csv` / `成绩.csv` / `x.txt`），
-        #    跑在仓库根就会留产物、**打断一次就污染下一轮**（第一台引擎读到翻倍数据 → 假红）。
-        #    源文件**按同名相对路径**复制进私有目录，四个执行器都在那里跑 ——
-        #    报错渲染里的文件名（`rel`）不变，文件 I/O 互相隔离。
-        run_dir = run_root / rel.replace("/", "__")
-        # 🔴 **每个执行器一个子目录**（M274 改）。
-        #
-        # 以前三个 Python 执行器**共用** `run_dir`：语料自己读写文件时（`账本.csv`、
-        # 数据库的 `账目.db`）后一个会看到前一个留下的东西。数据库尤其致命 ——
-        # 库没关干净（前一个执行器报错退出、或者 Windows 上锁还没释放）时，
-        # 后一个直接报「已被另一个进程打开」，看着像**引擎不一致**，
-        # 其实是**同一个库被读了三次**。
-        #
-        # ⇒ 各跑各的目录之后，「不一致」就只可能是真不一致。
-        def _备(名: str) -> "Path":
-            d = run_dir / 名
-            d.mkdir(parents=True, exist_ok=True)
-            dst = d / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, dst)
-            return d
+        tasks.append({"path": path, "rel": rel, "use_rust_vm": use_rust_vm,
+                      "run_root": str(run_root)})
 
-        _树 = _备("树遍历")
-        _VM = _备("PythonVM")
-        _R = _备("RustVM")
-        with _in_dir(_树):
-            tree_out, tree_err = _run(lambda: run_tree(src, rel), lines)
-        with _in_dir(_VM):
-            vm_out, vm_err = _run(lambda: VM(compile_source(src, rel), rel).run(),
-                                  lines)
-        # 两段都比：**报错前的输出**与**报错文本**都是可观察行为
-        ok = (tree_out, tree_err) == (vm_out, vm_err)
-        if use_rust_vm:
-            # ⚠️ `compile_to_json` 对**编译不过**的语料会抛（`error_cases` 里一堆）
-            # —— 那种语料根本没字节码，Rust VM 无从跑起，直接跳过（不是不一致）。
-            try:
-                r_out, r_err = _run_rust_vm(src, rel, _R)
-            except Exception:                                  # noqa: BLE001
-                r_out = r_err = None
-            if r_out is not None:
-                # R6.3 起**两段都比**：stdout 与**报错渲染**（宿主自己渲染的
-                # 那份，与 Python 的 `render()` 同形）。
-                if r_out != tree_out or (tree_err and r_err.rstrip("\n") != tree_err):
-                    if _registered(rel):
-                        # 命中登记：**不是失败**（原因写在 `HOST_KNOWN_GAPS` 里，
-                        # 每条都能复核），但记下「这个宿主还没对齐」——
-                        # 两个宿主都对齐了才叫「登记过期」。
-                        registered.setdefault(rel, set()).add("Rust VM")
-                    else:
-                        rust_stdout_bad.append((rel, tree_out, r_out, tree_err, r_err))
-                        ok = False
-                if tree_err and r_err.strip() and r_err.rstrip("\n") != tree_err:
-                    rust_render_gap += 1
+    def _收一条(res: dict) -> None:
+        nonlocal rust_render_gap
+        rel = res["rel"]
+        if res["registered"]:
+            registered.setdefault(rel, set()).add("Rust VM")
+        if res["rust_bad"] is not None:
+            rust_stdout_bad.append(res["rust_bad"])
+        if res["render_gap"]:
+            rust_render_gap += 1
+        if not res["ok"] and not any(b[0] == rel for b in bad):
+            bad.append(res["bad"])
         if args.verbose:
-            print(("✅ " if ok else "❌ ") + rel)
-        if not ok and not any(b[0] == rel for b in bad):
-            bad.append((rel, tree_out, tree_err, vm_out, vm_err))
+            print(("✅ " if res["ok"] else "❌ ") + rel)
+
+    路数 = args.路数 if args.路数 and args.路数 > 0 else _路数默认()
+    if 路数 > 1 and len(tasks) > 1:
+        # 子进程继承父进程的 os.environ（前端开关 `JISHI_FRONTEND` 等都在里面）。
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(max_workers=路数) as 池:
+            for res in 池.map(_跑一条语料, tasks, chunksize=1):
+                _收一条(res)
+    else:
+        for t in tasks:
+            _收一条(_跑一条语料(t))
 
     total = len(files)
     also = []
