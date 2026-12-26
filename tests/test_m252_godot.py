@@ -135,40 +135,68 @@ def test_在Godot里真跑一段基石代码(tmp_path):
 
     ⚠️ 这条在 **CI 上是空白**（runner 没 Godot）。「跳过不等于验过」——
     CHANGELOG 里写清了哪台机器验过。
+
+    M347：这是不断言墙上时间的重活 —— 输入（示例源码/C 桥/构建脚本/嵌入层源码/
+    Godot 可执行文件）没变就复用上次的**输出快照**（`conftest.只读结果缓存`；
+    输出缺任何一条期望就不缓存；`JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制真跑）；
+    下面的断言仍逐条对快照 grep，一条不少。
     """
     godot = _找godot()
     if godot is None:
         pytest.skip("找不到 Godot 可执行文件")
 
-    # ① 编（符号 + 拷贝）—— 用正式脚本，不自己拼命令
-    env = dict(os.environ)
-    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_embed.py")],
-                       capture_output=True, text=True, encoding="utf-8", timeout=1200)
-    if r.returncode != 0:
-        pytest.skip(f"编不出嵌入层（缺工具链）：{r.stderr[-200:]}")
-    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_godot_gdext.py"),
-                        "--godot", str(godot)],
-                       capture_output=True, text=True, encoding="utf-8", timeout=1200, env=env)
-    assert r.returncode == 0, f"编 GDExtension 失败：\n{r.stdout[-1200:]}\n{r.stderr[-1200:]}"
+    from conftest import 只读结果缓存
 
-    # ② 复制整个示例目录到临时位置（别污染仓库）
-    项目 = tmp_path / "proj"
-    shutil.copytree(例子, 项目, ignore=shutil.ignore_patterns(".godot"))
+    期望 = ("总分 259", "平均 86.3", "返回码 = 0", "不能除以零", "2 │", "^")
+    键文件们 = [
+        ROOT / "tools" / "build_embed.py", ROOT / "tools" / "build_godot_gdext.py",
+        ROOT / "examples" / "embed" / "c" / "jishi_embed.h",
+        ROOT / "rust" / "Cargo.toml", ROOT / "rust" / "Cargo.lock",
+        ROOT / "rust" / "build.rs",
+        *sorted((ROOT / "rust" / "src").rglob("*.rs")),
+        *sorted((ROOT / "rust-embed").glob("Cargo.*")),
+        *sorted((ROOT / "rust-embed" / "src").rglob("*.rs")),
+        *sorted(p for p in 例子.rglob("*") if p.is_file()
+                and ".godot" not in p.parts
+                and p.suffix in (".gd", ".tscn", ".godot", ".gdextension", ".md", ".c", ".h")),
+    ]
+    键文本 = (f"{godot}\n{godot.stat().st_size}:{int(godot.stat().st_mtime)}\n"
+              f"{sys.executable}\n{sys.version}")
 
-    # ③ `--import`（**必须**，否则 Godot 不认 .gdextension —— 实测过）
-    subprocess.run([str(godot), "--headless", "--path", str(项目), "--import"],
-                   capture_output=True, text=True, encoding="utf-8",
-                   errors="replace", timeout=600)
+    def 生成():
+        # ① 编（符号 + 拷贝）—— 用正式脚本，不自己拼命令
+        env = dict(os.environ)
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_embed.py")],
+                           capture_output=True, text=True, encoding="utf-8", timeout=1200)
+        if r.returncode != 0:
+            pytest.skip(f"编不出嵌入层（缺工具链）：{r.stderr[-200:]}")
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_godot_gdext.py"),
+                            "--godot", str(godot)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=1200, env=env)
+        assert r.returncode == 0, f"编 GDExtension 失败：\n{r.stdout[-1200:]}\n{r.stderr[-1200:]}"
 
-    # ④ 跑主场景几帧
-    r = subprocess.run([str(godot), "--headless", "--path", str(项目),
-                        "--quit-after", "60"],
+        # ② 复制整个示例目录到临时位置（别污染仓库）
+        项目 = tmp_path / "proj"
+        shutil.copytree(例子, 项目, ignore=shutil.ignore_patterns(".godot"))
+
+        # ③ `--import`（**必须**，否则 Godot 不认 .gdextension —— 实测过）
+        subprocess.run([str(godot), "--headless", "--path", str(项目), "--import"],
                        capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=600)
-    出 = r.stdout + r.stderr
+
+        # ④ 跑主场景几帧
+        r = subprocess.run([str(godot), "--headless", "--path", str(项目),
+                            "--quit-after", "60"],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=600)
+        return {"出": r.stdout + r.stderr}
+
+    结果 = 只读结果缓存("m252_godot真跑", 键文本, 键文件们, 生成,
+                        可缓存=lambda r: all(x in r.get("出", "") for x in 期望))
+    出 = 结果["出"]
     # 基石算出来的值真的出来了（`总分 259` / `平均 86.3` 来自 main.gd 里那段）
     assert "总分 259" in 出, f"没看到基石算出的总分：\n{出[-1500:]}"
-    assert "平均 86.3" in 出, f"没看到平均分：\n{出[-1500:]}"
+    assert "平均 86.3" in 出, f"没看到基石算出的平均分：\n{出[-1500:]}"
     assert "返回码 = 0" in 出, f"跑失败（返回码非 0）：\n{出[-1500:]}"
     # 报错那条也要成立（带源码行 + ^）
     assert "不能除以零" in 出

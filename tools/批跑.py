@@ -175,45 +175,21 @@ def 收集用例(目标们: list[str]) -> dict[str, list[str]]:
     return 出
 
 
+# M347：耗时台账 / 慢榜与 `tools/test_all.py` / `tools/批跑.jsh` 共用一份口径
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from 耗时台账 import (读台账 as _共享读台账, 写台账 as _共享写台账,  # noqa: E402
+                      慢榜标题, 慢榜行)
+
+
 def 读台账(路径: Path) -> dict[str, float]:
-    """`{文件名: 上次总秒数}`。文件不存在 / 坏了都当空台账（第一次跑就是这样）。"""
-    try:
-        d = json.loads(路径.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    文件 = d.get("文件") if isinstance(d, dict) else None
-    if not isinstance(文件, dict):
-        return {}
-    # 只认**带目录的相对路径**（`tests/test_x.py`）。首轮批跑有个路径解析 bug，
-    # 台账里混进了 `tests.py` / `test_x.py`（丢了前缀）这类垃圾键，
-    # 会把总负载算成两倍 —— 读的时候直接滤掉，下次写回就干净了。
-    return {str(k).replace("\\", "/"): float(v) for k, v in 文件.items()
-            if isinstance(v, (int, float)) and v >= 0 and "/" in str(k)}
+    """`{文件名: 上次总秒数}`（M347 起委托给 `tools/耗时台账.py`，与 test_all / 批跑.jsh 同口径）。"""
+    return _共享读台账(路径)
 
 
 def 写台账(路径: Path, 新: dict[str, float], 旧: dict[str, float],
            条数: dict[str, int]) -> None:
-    """合并写回。没跑到的文件保留旧值（别把台账弄丢）。
-
-    ⚠️ **0.00 兜底**（M293 换协议之后才有）：`--durations` 只打两位小数，
-    一个文件的用例全在 5 毫秒以下时合计就是 0.00 —— 而 `估成本` 拿它当成本，
-    会被排到最后（成尾部的落单者）。按「用例数 × pytest 藏起来的阈值」兜底，
-    这不是拍脑袋：那是这批数据**至少**要花的时间。
-    """
-    合 = dict(旧)
-    for k, v in 新.items():
-        数 = 条数.get(k, 0)
-        if v <= 0 and 数 > 0:
-            v = 数 * 藏掉阈值
-        合[k] = v
-    路径.parent.mkdir(parents=True, exist_ok=True)
-    路径.write_text(json.dumps({
-        "说明": "tools/批跑.py 的耗时台账（秒 / 每文件，按 pytest --durations 的"
-                "三个阶段求和；0.00 的文件按 用例数×0.005 兜底）。"
-                "删了不影响跑，只是派活退回按用例条数估。",
-        "版本": 2,
-        "文件": {k: round(v, 3) for k, v in sorted(合.items())},
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    """合并写回（M347 起委托给 `tools/耗时台账.py`；0.00 兜底 / 版本 2 格式不变）。"""
+    _共享写台账(路径, 新, 旧, 条数)
 
 
 def 估成本(用例表: dict[str, list[str]], 台账值: dict[str, float]) -> dict[str, float]:
@@ -682,9 +658,9 @@ def 跑并行(环境: dict[str, str], 槽数: int, 看排班: bool, 额外: list
 
     if 新台账:
         写台账(台账路径, 新台账, 读台账(台账路径), 条数)
-        print("\n  最慢的 8 个文件（已记进台账，下次派活按它来）：")
-        for f, t in sorted(新台账.items(), key=lambda kv: -kv[1])[:8]:
-            print(f"    {t:7.1f}s  {f}")
+        print("\n" + 慢榜标题)
+        for 行 in 慢榜行(新台账):
+            print(行)
 
     if 失败节点:
         print(f"\n  失败/错误 {len(失败节点)} 条：")

@@ -144,23 +144,41 @@ def test_格式化前后字节码逐字节相同():
 
     逐个语料比对，**失败时把那份语料的路径与前后两版源码都打出来** ——
     只报「有 N 个不一致」等于让人自己去猜是哪个。
+
+    M347：这是纯函数型重活（整份语料格式化+编译 ~35s，不断言墙钟）—— 输入
+    （语料 + `oracle/jishi` 的解析/编译/printer/opcodes 源码）没变时复用上次的
+    差异报告（`conftest.只读结果缓存`；有失败不缓存；`JISHI_NO_TEST_ARTIFACT_CACHE=1`
+    强制真跑）；断言仍逐条在报告上跑。
     """
-    失败 = []
-    回退 = []
-    for p, 源 in _可比的():
-        甲 = _字节码(源)
-        格式, 走文本层 = _排版(源)
-        if 走文本层:
-            回退.append(Path(p).relative_to(ROOT).as_posix())
-        乙 = _字节码(格式)
-        if 甲 != 乙:
-            失败.append((Path(p).relative_to(ROOT).as_posix(), 源, 格式))
+    from conftest import 只读结果缓存
+    键文件们 = [*sorted((ROOT / "oracle" / "jishi").rglob("*.py"))]
+    for 模式 in ("tests/cases/*.jsh", "tests/error_cases/*.jsh",
+                 "tests/frontend_cases/*.jsh", "examples/**/*.jsh",
+                 "oracle/jishi/stdlib-jishi/*.jsh"):
+        键文件们 += sorted(ROOT.glob(模式))
+
+    def 生成():
+        失败 = []
+        回退 = []
+        for p, 源 in _可比的():
+            甲 = _字节码(源)
+            格式, 走文本层 = _排版(源)
+            if 走文本层:
+                回退.append(Path(p).relative_to(ROOT).as_posix())
+            乙 = _字节码(格式)
+            if 甲 != 乙:
+                失败.append([Path(p).relative_to(ROOT).as_posix(), 源, 格式])
+        return {"失败": 失败, "回退": 回退}
+
+    报告 = 只读结果缓存("m270_字节码闸门", "格式化前后字节码逐字节相同", 键文件们, 生成,
+                        可缓存=lambda r: not r.get("失败"))
+    失败 = [tuple(x) for x in 报告["失败"]]
+    回退 = 报告["回退"]
     assert not 失败, (
         f"{len(失败)} 个语料格式化之后字节码变了（printer 改语义了）：\n"
         + "\n".join(f"  · {名}" for 名, _, _ in 失败[:12])
     )
     assert len(回退) <= 3, f"走文本层回退的语料比预期多：{回退}"
-
 
 def test_幂等_格式化两次等于一次():
     """格式化必须是幂等的 —— 不然每次存盘都会产生 diff。"""

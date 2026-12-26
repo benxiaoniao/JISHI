@@ -40,7 +40,11 @@ fn main() {
     生成内嵌库(&允许);
     生成图标资源();
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=assets/基石.ico");
+    // ⚠️ **别在这里写 `assets/基石.ico`**（M347 删）：图标在**仓库根**的 assets/ 下
+    //    （crate 在 rust/），写相对 crate 的路径就是一份**不存在的文件** ⇒ cargo 每次
+    //    都把 build 脚本判脏 ⇒ 整个 crate 连带重编（实测 rust-embed 每遍 48 秒，
+    //    CI 的 rust-cache 也跟着失效）。真正的图标路径由 `生成图标资源()` 末尾
+    //    按实际位置发 `rerun-if-changed`（Windows 上）。
 
     // 只在 Windows 上做；别的平台 wry 用的是系统框架，没有这份 DLL。
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

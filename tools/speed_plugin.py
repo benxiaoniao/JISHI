@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 _ACTIVE = False
+_CONTROLLER = False
 _START: dict[str, float] = {}
 _REC: dict[str, dict] = {}
 _OUT: list[dict] = []
@@ -30,16 +31,21 @@ _SESSION: dict = {}
 
 
 def pytest_configure(config):
-    global _ACTIVE
+    global _ACTIVE, _CONTROLLER
     # xdist worker 有 `workerinput`；单进程跑时没有 `numprocesses`。
-    # controller 两个都不满足 ⇒ 不记（不然每条用例记两遍）。
-    _ACTIVE = hasattr(config, "workerinput") or not getattr(config.option, "numprocesses", None)
+    # controller 两个都不满足 ⇒ 默认不记（不然每条用例记两遍）。
+    # M347：`test_all.py` 设 `JISHI_SPEED_CONTROLLER=1` 让 **controller 也记一份**
+    # （单文件 `speed_controller.json`，不会漏 worker）；worker 侧照旧。
+    是worker = hasattr(config, "workerinput")
+    有并发 = bool(getattr(config.option, "numprocesses", None))
+    _CONTROLLER = (not 是worker) and 有并发 and os.environ.get("JISHI_SPEED_CONTROLLER") == "1"
+    _ACTIVE = 是worker or not 有并发 or _CONTROLLER
 
 
 def pytest_sessionstart(session):
     if _ACTIVE:
         _SESSION["start"] = time.time()
-        _SESSION["worker"] = os.environ.get("PYTEST_XDIST_WORKER", "main")
+        _SESSION["worker"] = "controller" if _CONTROLLER else os.environ.get("PYTEST_XDIST_WORKER", "main")
 
 
 def pytest_runtest_logstart(nodeid, location):
@@ -56,17 +62,20 @@ def pytest_runtest_logreport(report):
     })
     if report.when in ("setup", "call", "teardown"):
         r[report.when] += float(report.duration or 0.0)
-    if report.when == "call":
+    if report.skipped:
+        # setup 阶段 skip 与用例体内 pytest.skip（如 m64 的「耗时太短」）都要记原因
+        r["outcome"] = "skipped"
+        try:
+            if isinstance(report.longrepr, tuple) and len(report.longrepr) >= 3:
+                r["skip"] = str(report.longrepr[2])
+            else:
+                r["skip"] = str(report.longrepr)
+        except Exception:                            # noqa: BLE001
+            r["skip"] = ""
+    elif report.when == "call":
         r["outcome"] = report.outcome
-    elif report.when == "setup":
-        if report.skipped:
-            r["outcome"] = "skipped"
-            try:
-                r["skip"] = str(report.longrepr[2]) if isinstance(report.longrepr, tuple) else str(report.longrepr)
-            except Exception:                        # noqa: BLE001
-                r["skip"] = ""
-        elif report.failed:
-            r["outcome"] = "failed"
+    elif report.when == "setup" and report.failed:
+        r["outcome"] = "failed"
     elif report.when == "teardown" and report.failed:
         r["outcome"] = "failed"
 
@@ -103,8 +112,28 @@ def pytest_sessionfinish(session, exitstatus):
             "exitstatus": int(exitstatus),
             "tests": _OUT,
         }
-        (p / f"speed_{worker}.json").write_text(
-            json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="\n")
+        文本 = json.dumps(payload, ensure_ascii=False)
+        目标 = p / f"speed_{worker}.json"
+        临时 = p / f".speed_{worker}_{os.getpid()}.tmp"
+        # M347：先写临时文件再原子替换 + 重试 5 次 —— 直接 write_text 在 Windows
+        # 偶发写失败（被扫描/占用）会被下面静默吞掉，丢一整个 worker 的耗时
+        # （实测 10 路里丢过 1 路 633 条，日志计数却正常，账本对不上）。
+        最后错误 = None
+        for 次 in range(5):
+            try:
+                临时.write_text(文本, encoding="utf-8", newline="\n")
+                os.replace(临时, 目标)
+                最后错误 = None
+                break
+            except OSError as e:                     # noqa: PERF203
+                最后错误 = e
+                try:
+                    临时.unlink()
+                except OSError:
+                    pass
+                time.sleep(0.05 * (次 + 1))
+        if 最后错误 is not None:
+            raise 最后错误
     except Exception:                                # noqa: BLE001
         # 测速是旁路：写不进去不能弄挂测试本身
         pass

@@ -91,8 +91,22 @@ def test_基准机制自检_两份实现必须等价():
 
     这条不判快慢，只判**可比性** —— 一旦某个场景的基石版和 Python 版算出不同结果，
     后面的倍数全部作废（那是在比两段不同的程序）。
+
+    M347：这一条**不断言墙上时间**，输入（基准脚本 / 基线 / 宿主二进制）没变就复用
+    上次快照（`conftest.只读结果缓存`；`JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制真跑，
+    不等价的结果不缓存）—— 重活节里它从 ~8.5s 降到热缓存 ~0.1s，断言一条不少。
     """
-    快照 = _跑基准(轮数=1)
+    from conftest import 只读结果缓存
+
+    宿主 = ROOT / "rust" / "target" / "release" / ("jishi-rs.exe" if __import__("os").name == "nt"
+                                                     else "jishi-rs")
+    键文件们 = [ROOT / "tools" / "bench_vs_python.py", 基线路径, 宿主]
+    键文本 = f"轮数=1\n{sys.version}\n{__import__('os').name}"
+    if 宿主.exists():
+        键文本 += f"\n{宿主.stat().st_size}:{int(宿主.stat().st_mtime)}"
+    结果 = 只读结果缓存("m162_基准自检", 键文本, 键文件们, lambda: {"快照": _跑基准(轮数=1)},
+                        可缓存=lambda r: not any(x.get("不等价") for x in r["快照"]["场景"]))
+    快照 = 结果["快照"]
     不等价 = [r["名字"] for r in 快照["场景"] if r.get("不等价")]
     assert 不等价 == [], f"这些场景两份实现输出不同，倍数无意义：{不等价}"
     assert len(快照["场景"]) >= 15, f"场景少得可疑：{len(快照['场景'])} 个"

@@ -83,10 +83,23 @@ RUST = ROOT / "rust" / "target" / "release" / ("jishi-rs.exe" if os.name == "nt"
 ])
 
 
+_收集缓存: dict[str, list[str]] = {}
+
+
 def _收集(标记: str) -> list[str]:
-    """`pytest --collect-only -m <标记>` → 节点 id 列表（按收集顺序）。"""
+    """`pytest --collect-only -m <标记>` → 节点 id 列表（按收集顺序）。
+
+    M347：只收集**源码里出现过该标记的候选文件**（`test_all._标记候选文件`，
+    与 `-m <标记>` 的选中集合等价、只是少了 300 个无关文件的收集），并在本进程内
+    缓存结果（同文件的第二条判据复用同一次收集）—— 断言（26 / 64 条）不变。
+    """
+    if 标记 in _收集缓存:
+        return list(_收集缓存[标记])
+    sys.path.insert(0, str(ROOT / "tools"))
+    from test_all import _标记候选文件
+    候选 = _标记候选文件(标记)
     r = subprocess.run(
-        [PY, "-m", "pytest", "tests/", "-q", "--collect-only", "-m", 标记],
+        [PY, "-m", "pytest", *候选, "-q", "--collect-only", "-m", 标记],
         cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=180)
     assert r.returncode in (0, 5), (r.returncode, r.stdout[-800:], r.stderr[-800:])
@@ -95,8 +108,8 @@ def _收集(标记: str) -> list[str]:
         行 = 行.strip()
         if 行.startswith("tests/") and "::" in 行:
             出.append(行)
+    _收集缓存[标记] = list(出)
     return 出
-
 
 def test_标记划分_重活26条计时64条_一条不少且不交():
     with ThreadPoolExecutor(max_workers=2) as 池:

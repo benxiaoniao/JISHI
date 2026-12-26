@@ -334,17 +334,36 @@ def test_前端行为不随_python_版本变():
     建设性背景（2026-09-30）：CI 里 Python 3.10 的任务一直失败，而本地
     用 3.10.9 跑这条夹具是**全绿**的 —— 说明那不是前端语义差异，
     排查方向应该转向测试基础设施/平台假设。
+
+    M347：输出只读缓存（钥匙 = conformance 脚本 + oracle 源码 + 语料 + 基线 +
+    另一个 Python 的路径/大小/修改时间；`JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制真跑；
+    非 0 结果不缓存）—— 断言仍对返回码检查，一条不少。
     """
     exe = _find_other_python()
     if not exe:
         pytest.skip("本机没有第二个 Python 大版本（可用 JISHI_PY310 指定）")
 
-    r = subprocess.run([exe, str(ROOT / "tools" / "conformance.py"), "check"],
-                       capture_output=True, text=True, encoding="utf-8",
-                       cwd=str(ROOT), timeout=300)
-    assert r.returncode == 0, (
+    from conftest import 只读结果缓存
+    键文件们 = [ROOT / "tools" / "conformance.py",
+                ROOT / "tests" / "conformance" / "MANIFEST.json",
+                *sorted((ROOT / "tests" / "conformance" / "baseline").glob("*.json")),
+                *sorted((ROOT / "oracle" / "jishi").rglob("*.py"))]
+    for _cat, 模式 in C.CORPUS_SOURCES:
+        键文件们 += sorted(ROOT.glob(模式))
+    键文本 = f"{exe}\n{Path(exe).stat().st_size}:{int(Path(exe).stat().st_mtime)}"
+
+    def 生成():
+        r = subprocess.run([exe, str(ROOT / "tools" / "conformance.py"), "check"],
+                           capture_output=True, text=True, encoding="utf-8",
+                           cwd=str(ROOT), timeout=300)
+        return {"rc": r.returncode, "out": r.stdout or "", "err": r.stderr or ""}
+
+    结果 = 只读结果缓存("m57_跨python版本前端", 键文本, 键文件们, 生成,
+                        可缓存=lambda r: r.get("rc") == 0)
+    assert 结果["rc"] == 0, (
         f"{exe} 跑出的前端产物与基线不同 —— 前端行为依赖了 Python 版本：\n"
-        f"{(r.stdout or '')[-1200:]}\n{(r.stderr or '')[-400:]}")
+        f"{结果['out'][-1200:]}\n{结果['err'][-400:]}"
+    )
 
 
 # ---------------------------------------------------------------------------

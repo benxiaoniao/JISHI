@@ -292,13 +292,13 @@ jishi 你好.jsh --fmt-写回        # 原地改
 | 构建与打包 | M312–M315 | wasm 裁剪 + `.wasm.br` · 开放打包规范/适配器 · 官方 8 目标 · 语言安装与开放打包边界解耦 |
 | 真实项目 + 收口 | M316–M317 | 《深牢余烬》PC/微信双端同源（外部项目判据，CI skip）· 0.4.0 版本冻结/全量回归/文档/扩展 |
 
-**测试现状：5821 项，5741 通过、80 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 三节口径；
+**测试现状：5832 项，5752 通过、80 项按环境跳过**（本机 `JISHI_NO_GUI=1 tools/test_all.py` 三节口径；三节合计约 10.0 分钟，基线见 `bench/test_all_baseline.json`；
 外部项目联动判据默认跳过、设 `JISHI_EXTERNAL_TESTS=1` 才跑 —— 语言仓库的默认测试只验语言自身功能；
 另有 0~2 条安装器判据在本机被安全软件拦 exe 报 `os error 225`，CI runner 无此干扰）。
 测速与去重：`tools/test_speed.py`（第 1 节速度基线 `bench/test_speed_baseline.json`，`测` / `看` / `对比`）；
 `tools/audit_tests.py --重复` + `tests/退役台账.json`（重复覆盖候选 + 退役对账，只报告不删）；只读产物缓存可
-`JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制重跑。
-**跳过不是失败**，逐条交代在 [`docs/测试跳过说明.md`](docs/测试跳过说明.md)；收口走两节：
+`JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制重跑；`tools/test_all.py` 跑完打印耗时汇总/慢榜/与基线对比（`--写基线` 更新 `bench/test_all_baseline.json`）。
+**跳过不是失败**，逐条交代在 [`docs/测试跳过说明.md`](docs/测试跳过说明.md)；收口走三节：
 先并行（`not 计时 and not 重活`）、再串行·墙钟（`计时`）、最后重活（`重活`），见 [`docs/版本收口流程.md`](docs/版本收口流程.md)。
 其中 200 余项是多执行器（树遍历 / Python VM / Rust VM）逐字节对拍。
 全量入口是 `tools/test_all.py`；`tools/批跑.jsh` 是基石写的同规则批跑（M293 自举）；
@@ -486,7 +486,7 @@ examples/        教程示例、桌面游戏、浏览器/打包/本地包/嵌入
 docs/            语言规格、设计决策（D1–D170）、安装与升级、打包规范/指南/手工清单、
                  宿主契约、开放数据域契约、工具链、调试器、路径图（0.4.x / 平台与开放打包）、
                  测试跳过说明、版本历史（归档区）
-tools/           仓库工具：`test_all.py`（两节全量入口）、`批跑.jsh`/`批跑.py`、`自测.jsh`、
+tools/           仓库工具：`test_all.py`（三节全量入口）、`批跑.jsh`/`批跑.py`、`自测.jsh`、
                  `对拍.jsh`/`对拍_子进程.py`/`对拍名单.json`、`check_engines.py`、`引擎快照.py`、
                  `conformance.py`、`audit_*.py`、`probe_*.py`、
                  `gen_*.py`、`build_wasm.py`、`build_release.py`、`publish_github.py`、
@@ -643,7 +643,7 @@ cargo build --release --locked --manifest-path rust/Cargo.toml       # Rust 宿�
 .venv/Scripts/python tools/build_wasm.py                            # wasm 引擎素材
 .venv/Scripts/python core/build.py                                  # pyo3 扩展 _core.pyd
 
-.venv/Scripts/python tools/test_all.py                               # 两节全量（并行 + 串行）
+.venv/Scripts/python tools/test_all.py                               # 三节全量（并行 + 墙钟 + 重活）
 ```
 
 macOS / Linux 把 `.venv/Scripts/` 换成 `.venv/bin/`。
@@ -701,7 +701,7 @@ rust/target/release/jishi-rs examples/01_猜数字.jsh --ast
 rust/target/release/jishi-rs examples/01_猜数字.jsh --check
 rust/target/release/jishi-rs 格式化 examples/01_猜数字.jsh --check
 
-# 两节全量（并行 + 计时串行；JISHI_NO_GUI=1 跳过真窗口）
+# 三节全量（并行 + 串行·墙钟 + 重活；JISHI_NO_GUI=1 跳过真窗口）
 JISHI_NO_GUI=1 python tools/test_all.py
 python tools/test_all.py --只并行          # 日常自检
 python tools/批跑.jsh                      # 基石写的批跑（M293）
@@ -773,7 +773,7 @@ python tools/bench_frontend.py             # 前端吞吐（加 --自举 同口�
 
 - **0.4.0 已收口**（M286–M317）；**0.4.1 进行中**（规划 v3：**M318–M348 共 31 站**：**语言功能 · 性能 · 自举 ·
   五项目真实反馈 · 全量测试提速**），规划见 [`docs/路径图-0.4.x.md`](docs/路径图-0.4.x.md) 第二部
-  （§22 五项目反馈增补、§23 测试提速 M345–M347；收口 M348）。已落地：**M318–M346**
+  （§22 五项目反馈增补、§23 测试提速 M345–M347；收口 M348）。已落地：**M318–M347**
   （位运算与复合赋值 / 多语句匿名函数 / 记录类型 / 语言补缺包 / 性能三站 / **M325 自举地基：
   JBC v1 二进制字节码 + 源码字节 UTF-8 容错** / **M326 `tools/对拍.jsh`** / **M327 自举词法器
   `selfhost/词法.jsh`** / **M328 自举语法器 `selfhost/语法.jsh`** / **M329 语法诊断对齐** /
@@ -791,11 +791,12 @@ python tools/bench_frontend.py             # 前端吞吐（加 --自举 同口�
   **M343 进程终止 / 崩溃可诊断（panic hook + 崩溃日志 `~/.jishi/crash.log`；Ctrl+C/Break/SIGINT 退 130、SIGTERM/关窗/关机退 143；外杀不可捕获写清 + 阶段日志/断点续跑；DB 对比基准 2 次 rc0 无静默退）** /
   **M344 标准库/API 对齐小修（O-14 缺模块提示指路跨模块+相近名；O-15 正则替换 `$1`/`\1` 两宿主同一展开器；O-16 `文本.去空白`；P-13 并行执行按项 127/124 不抛错；P-14 `时间.时间戳毫秒`+`路径.修改时间戳`；`进程.可执行文件()`；W10 `排序按(f, 降序=假)` 稳定；W8 是实例规格改正）** /
   **M345 测试提速①：速度基线 `bench/test_speed_baseline.json` + 第 1 节并行提速（n=10 默认、进程内 CLI、只读产物缓存；去重机制 `audit_tests.py --重复` + 退役台账；跳过审计）** /
-  **M346 测试提速②：第 2 节 `计时` 瘦身 + 重活节（90 拆 68 墙钟 + 22 纯重活；m75–m80 共用一次 check_walk；启动清理修复 `~/.jishi` 扫描 0.30s→0.026s；`check_engines.py` 进程池默认 4 路、输出逐字节同；m326 131.6→74.3s）**）；
+  **M346 测试提速②：第 2 节 `计时` 瘦身 + 重活节（90 拆 64 墙钟 + 26 重活；m75–m80 共用一次 check_walk；启动清理修复 `~/.jishi` 扫描 0.30s→0.026s；`check_engines.py` 进程池默认 4 路；m326 131.6→74.3s）** /
+  **M347 测试提速③：`rust/build.rs` 删失效图标监听恢复 cargo 真增量（重活 129.8→34.8s）；重活 m162/m252 只读结果缓存（→21.2s）；`tools/xdist_耗时排.py` 按历史耗时排活；`tools/耗时台账.py` 统一慢榜/台账（test_all/批跑.py/批跑.jsh）；`test_all` 耗时汇总/慢榜/基线对比（`bench/test_all_baseline.json`）；CI/release 参数对齐（timeout + loadfile）**）；
   **每站完成以三平台 CI 通过为准**。
   0.4.0 延后、0.4.1 重新纳入：多语句匿名函数 / 记录类型（走准入闸门）；五项目实测撞出的
   P0（包内链式调用错乱）、静态检查/名字解析、本地包与模块作用域、窗口/HTTP/压缩/字体可变实例等按 §22 立站；
-  全量测试提速三站（基线两节约 16.6 分钟 → 目标 ≤ 11 分钟，结果集不变）。
+  全量测试提速三站已完成（基线两节约 16.6 分钟 → 三节约 10.0 分钟，结果集不变）。
   **单行 `如果`、异步语法、运行时自举仍不做**；CFF2/彩色字体/hinting/竖排；GPU/自动微分图/Transformer/
   分布式训练；通用图像处理库；WebSocket/PDF 中文/共享运行时继续不做；完整自举仍只做工具自举② + 前端固定点。
 - 0.4.0 如实保留的空白：真机/微信开发者工具/UAC/低端机帧率（`docs/打包手工清单.md` 标待真机）、
