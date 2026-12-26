@@ -215,6 +215,29 @@ def test_解析报告_真实日志() -> None:
     b = json.loads(基.stdout)
     assert a == b, "两版解析结果不一致"
 
+    # 🔴 M346 附带修复：参数化用例的节点名以 `]` 结尾，耗时行本身就是
+    #    「结尾是 ] 且含 ::」—— 基石版曾走成进度行分支把耗时吞掉（用时 0.0，
+    #    两版偶发不一致，CI 红过）。这里用固定样本钉住（不靠真 pytest 的耗时运气）。
+    固定 = tmp_bc_path("解析_参数化.log")
+    固定.write_text(
+        "tests/x.py::test_参数化[1] PASSED                      [ 37%]\n"
+        "tests/x.py::test_参数化[2] PASSED                      [ 50%]\n"
+        "\n"
+        "0.01s setup    tests/x.py::test_参数化[1]\n"
+        "0.01s call     tests/x.py::test_参数化[1]\n"
+        "0.02s call     tests/x.py::test_参数化[2]\n"
+        "\n"
+        "2 passed in 0.05s\n", encoding="utf-8")
+    py2 = _跑([sys.executable, str(批跑PY), "--解析", str(固定)])
+    assert py2.returncode == 0, py2.stderr[-800:]
+    基2 = _跑(_基石() + ["--解析", str(固定)])
+    assert 基2.returncode == 0, 基2.stderr[-800:]
+    a2, b2 = json.loads(py2.stdout), json.loads(基2.stdout)
+    assert a2 == b2, "参数化用例耗时行被吞（两版解析不一致）"
+    用时2 = {u["节点"]: u["用时"] for u in b2["用例"]}
+    assert 用时2["tests/x.py::test_参数化[1]"] == 0.02, 用时2
+    assert 用时2["tests/x.py::test_参数化[2]"] == 0.02, 用时2
+
     # —— 内容本身也得对（不然「两边一样地错」也算过）——
     状态 = {}
     for u in a["用例"]:

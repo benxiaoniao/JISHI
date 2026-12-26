@@ -590,7 +590,7 @@ jishi tools/批跑.jsh --解析 build/x/001_xxx.log     # 只解析一份日志�
                     如果 非 状态们.包含(节点):
                         顺序.追加(节点)
                     状态们[节点] = 态
-            继续
+                继续
         # 3) 耗时行：`0.05s call     tests/x.py::test_y`（setup / call / teardown 各一行）
         令 对 = 正则.分组(式耗时, 行)
         如果 长度(对) == 3：
