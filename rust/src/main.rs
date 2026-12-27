@@ -346,6 +346,7 @@ fn usage() {
     eprintln!("      jishi-rs --stdin [选项] < 文件.jsh");
     eprintln!("      jishi-rs --load-bytecode <字节码.json|字节码.jbc>");
     eprintln!("      jishi-rs --前端 rust|自举 [文件]  # M331：自举=开发树固定种子前端（默认 rust）");
+    eprintln!("      jishi-rs --ir-selftest   # M351：执行 IR 验证器/提升自检");
     eprintln!("      jishi-rs --dump-stdlib / --dump-methods / --dump-builtins");
     eprintln!("      jishi-rs 错误 [码]        # 查错误码（R7.1-b）");
     eprintln!("      jishi-rs 源码静态检查 [路径...] [--json]   # 源码检查（R7.1-c）");
@@ -660,6 +661,19 @@ fn main() -> ExitCode {
     // M184：JIT 端到端自检 —— 写一条「返回 42」的机器码、真跳进去。
     // Apple Silicon 上 JIT 的失败是「启动即死」，这条能把「环境不通」和
     // 「编码写错」分开（路线图 §M184 的「开工第一件事」的常驻版）。
+    // M351：执行 IR 自检（验证器接受合法 IR、逐类拒绝被破坏的 IR 且不 panic）
+    if args[1] == "--ir-selftest" || args[1] == "--ir_selftest" {
+        return match jishi_ffi::ir_自检() {
+            Ok(s) => {
+                println!("{s}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        };
+    }
     if args[1] == "--jit-selftest" || args[1] == "--jit_selftest" {
         return match jishi_ffi::jit_selftest() {
             Ok(n) => {

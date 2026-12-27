@@ -101,6 +101,7 @@ pub mod run;        // R7.4：CLI 主入口（cli.py 的移植）
 pub mod crash;
 #[cfg(feature = "vmprofile")]
 pub mod vmprof;
+pub mod ir;      // M351：执行 IR（提升 / 验证 / 规范 dump / IR 解释器）
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。
@@ -2943,6 +2944,9 @@ pub struct VM {
     /// M349：VM 剖面（**只在 `vmprofile` 特征下存在**；默认 release 没有这个字段）。
     #[cfg(feature = "vmprofile")]
     prof: Option<crate::vmprof::Profiler>,
+    /// M351：IR 单步执行模式（仅 `JISHI_IR=1` 时打开；默认恒为 false）。
+    ir_单步: bool,
+    ir_已走: bool,
 }
 
 #[cfg(feature = "vmprofile")]
@@ -2998,6 +3002,8 @@ impl VM {
             jit: crate::jit::状态::new(),
             #[cfg(feature = "vmprofile")]
             prof,
+            ir_单步: false,
+            ir_已走: false,
         }
     }
 
@@ -3017,6 +3023,16 @@ impl VM {
     }
 
     pub fn run(&mut self) -> Result<(), JishiError> {
+        // M351：旁路 IR dump（不改 stdout/stderr/退出码；默认不触发）
+        crate::ir::可能写转储(&self.module);
+        if crate::ir::要IR() {
+            // IR 解释器不用 JIT（否则 JIT 会在一步里跑完整个循环，绕开 IR 的逐条校验）
+            #[cfg(feature = "jit")]
+            self.jit.设开(false);
+            let main_idx = self.module.main;
+            self.建主帧(main_idx);
+            return crate::ir::eval::执行(self);
+        }
         let main_idx = self.module.main;
         self.建主帧(main_idx);
         // ⚠️ **主程序必须跑到底**（`execute(None)`）。`跑入口` 用的是
@@ -3024,6 +3040,21 @@ impl VM {
         // 「运行期加载包」用的。两者不能混：混了之后主程序里「异常被捕获后
         // 继续执行」的那部分会被提前截断（M237 踩过，`test_m80_walk_exceptions` 抓到）。
         self.execute(None)
+    }
+
+    /// M351：IR 解释器的单步入口 —— 只执行当前帧的一条字节码指令就返回。
+    /// 语义仍由 `execute_frame` 的现有实现执行（不重写第二套语义）；IR 层负责
+    /// 校验 CFG/栈高/后继/状态表。
+    pub(crate) fn ir单步(&mut self, start_fi: usize) -> Result<Flow, JishiError> {
+        if start_fi >= self.frames.len() {
+            return Ok(Flow::Return);
+        }
+        self.ir_单步 = true;
+        self.ir_已走 = false;
+        let r = self.execute_frame(start_fi);
+        self.ir_单步 = false;
+        self.ir_已走 = false;
+        r
     }
 
     /// 跑指定代码块（M237：运行期加载包跑的是**包的主代码**，不是本模块的）。
@@ -3120,6 +3151,9 @@ impl VM {
                 Ok(Flow::Call) => {
                     // 帧已在 CALL 里压好，什么都不做、继续循环即可。
                     // （这条分支以前不存在，导致新帧被 pop 掉。）
+                }
+                Ok(Flow::Step) => {
+                    // M351：单步模式只由 `ir::eval` 驱动；正常 `execute` 不会走到这里。
                 }
                 Ok(Flow::Halt) => {
                     self.pop_frame();
@@ -4072,6 +4106,16 @@ impl VM {
                 // 而 `error_code` 表里「运行期错误」故意没配码）。
                 return Err(err_coded("运行期错误", "E2000",
                                      format!("输出超过上限（{lim} 字符）")));
+            }
+            // M351：IR 单步模式 —— 走完一条字节码指令就交回 IR 解释器校验。
+            // 默认关（一个恒假分支，与原循环热路径开销可忽略）。
+            if self.ir_单步 {
+                if self.ir_已走 {
+                    self.ir_已走 = false;
+                    self.frames[fi].ip = ip;
+                    return Ok(Flow::Step);
+                }
+                self.ir_已走 = true;
             }
             // R8.1：**步数预算**只在**回跳**处记（见 `op::JUMP` 那几个分支的调用）。
             // 直线执行的代码**一个字节都不多花** —— 这是量出来的结论，不是猜的：
@@ -6246,7 +6290,7 @@ impl BuiltinHost for VM {
 // 流程控制
 // ---------------------------------------------------------------------------
 
-enum Flow {
+pub(crate) enum Flow {
     /// 本帧执行完毕（跑到指令末尾或 RETURN），**调用方应弹掉它**。
     Return,    /// 刚压入一个新帧（CALL 到用户函数），**调用方绝不能弹帧**，直接继续循环。
     ///
@@ -6255,6 +6299,8 @@ enum Flow {
     /// 两个语义必须分开，否则「调用函数」这件事根本跑不起来。
     Call,
     Halt,
+    /// M351：IR 单步模式——刚执行完一条字节码指令，交回给 IR 解释器校验下一步。
+    Step,
     Error(JishiError),
     Signal(Signal),
 }
@@ -10303,6 +10349,11 @@ impl PartialOrd for Val {
 #[cfg(feature = "jit")]
 pub fn jit_selftest() -> Result<i64, String> {
     crate::jit::自检()
+}
+
+/// M351：IR 自检（`--ir-selftest`）。
+pub fn ir_自检() -> Result<String, String> {
+    crate::ir::自检()
 }
 
 #[cfg(not(feature = "jit"))]
