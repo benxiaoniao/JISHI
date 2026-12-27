@@ -1,5 +1,50 @@
 ## [未发布]
 
+### 架构 · M350 执行架构定稿：JEIR v1 / 反馈档案 `.jip` / AOT 产物 `.jaot` + 后端选型（D207，2026-12-27，进 0.4.2）
+
+- **新建 `docs/执行架构.md`**（14 节，与 `docs/字节码格式.md` 并列；**不改字节码/不改运行语义**）：
+  - 三档执行（Tier 0 解释 / Tier 1 基线整函数 / Tier 2 反馈特化）+ **六条不变量改成 `- [ ]` 可勾选清单**
+    （语义同字节 / 精确去优化 / 诊断不降级 / 平台不撒谎 / 平台自足 / 可关闭可度量），每条带验证方式；
+    每站收口须附「I1–I6 各自怎么验」的验收行。
+  - **JEIR v1**（`rust/src/ir/`，M351）：四值类别 **`I64` / `F64` / `Ref` / `Dyn`**（源整数仍是 i128，
+    拆箱只经范围守卫）；CFG+SSA；7 条提升规则（块划分/栈模拟/SSA/帧改写保持显式/源 PC 与行列/确定性 dump/
+    不折叠）；操作集（槽/全局/算术/比较/真值/容器/调用/控制异常/特化）；验证器 6 项职责（坏 IR 不 panic）；
+    **去优化状态表**（`恢复PC`、`阶段 0 未执行 / 1 已提交 / 2 异常已产生`、局部槽映射、操作数栈、块栈、
+    异常位、栈映射引用）与 5 条精确性规则（副作用前守卫、阶段 1 不重放/不回滚、缺表禁入、`JISHI_FORCE_DEOPT`、
+    超指令前缀只读）。
+  - **反馈档案 `.jip`**（M352）：`format: "jishi-profile"` / `version: 1` / `engine_abi` / `bytecode_sha256`
+    + 模块表；采集类型/调用目标/形状/元素/分支/去优化计数；上界（标签 ≤8、目标 ≤8、每函数 ≤4096 条、
+    模块 ≤16MB、计数饱和 `u32::MAX`）；确定性排序、默认不落盘、损坏/不匹配一行提示并忽略；
+    与 M349 剖面 `JISHI_PROFILE_OUT` 分开。
+  - **AOT 产物 `.jaot`**（M354/M360）：16 字节头 `JSA1` + version/flags（bit0=PGO）/payload_len/arch/os/ABI +
+    6 个 TLV 段（引擎版本/模块表/函数表/代码段/状态表/栈映射）+ 尾部 sha256；**7 步校验顺序**与原因词表
+    （长度/魔数/校验和/版本/标志/架构平台/ABI/引擎版本/模块表/哈希/状态表/栈映射/内存映射）→
+    `AOT 产物不可用：<原因>；已回退解释器`；不嵌绝对地址/时标/路径，W^X，不自动下载/不加载陌生 native 码；
+    CLI 登记 `jishi 编译` / `--aot` / `--档案`（M362 `jishi 剖析`）。
+  - **ABI v1**：`extern "C" fn(ctx, frame, out) -> i32`（0 正常 / 1 去优化 / 2 异常 / 3 停机）；x86-64
+    （SysV/Win64）与 AArch64 寄存器/帧指针/调用者保存表；帧与 JBC VM 同构（`Val` 布局不动）；
+    递归上限/信号 130/143/崩溃日志/调试器与 DAP 默认回解释器；过渡期哪条路径在跑（旧 loop JIT 优先，
+    M359 并轨）。
+  - **登记与预算**：已有开关（`JISHI_JIT=0`/`=调试`/`JISHI_JIT_DUMP*`/`JISHI_PROFILE_OUT`）与约定新名
+    （`JISHI_NO_TIER1` M353、`JISHI_NO_TIER2` M356、`JISHI_NO_AOT` M354、`JISHI_IR`/`JISHI_IR_DUMP` M351、
+    `JISHI_FEEDBACK`/`JISHI_FEEDBACK_OUT` M352、`JISHI_FORCE_DEOPT` M356）+ 从高到低优先级；
+    预算：启动 ≤+10%（28.9/27.8ms）、默认路径内存 ≤+5%、自举峰值 ≤595.5MB、AOT 装载 ≤20ms、三节 ≤660s。
+  - **60 个操作码覆盖表**逐位对齐 `frontend/src/opcodes.rs` 的 `OP_NAMES`（0–59）：每行给提升映射/
+    Tier 1 直发或助手/特化候选站；超指令 51–59 展开（共享源 PC）、49 `METHOD_CALL` 已退役不提升、
+    未覆盖构造整函数退回 Tier 0 并记封存原因。
+- **后端选型闸门（实测）——默认自研、不引入 Cranelift**：自研路径现有 `jit.rs` 2,773 + `x86_64.rs` 1,448 +
+  `aarch64.rs` 1,398 = **5,619 行**、0 第三方依赖（`--no-default-features` 树仅 2 个工作区 crate）、发行
+  `jishi-rs.exe` **8,391,168 字节（8.39MB）**、启动 26.3ms；Cranelift 0.139.1 最小特性（`std+x86+arm64`）
+  15 个必需 normal + 2 个 build 直接依赖 → 传递 **38 个第三方 crate**（含 proc-macro2/quote/syn/serde、
+  wasmtime-internal-core、regalloc2、两版 hashbrown）、仅依赖+空 main release 冷构建 **134.2 秒**、
+  `target/release` 206MB、rlib 合计 **95.03MB**、源码 29.7MB、Apache-2.0 WITH LLVM-exception、edition 2024 /
+  MSRV 1.98.0；且不提供状态表/精确去优化/诊断/产物校验。⇒ 不引入（留路径图 §35 候选）；`rust/Cargo.toml`
+  与 `rust/Cargo.lock` 保持无 `cranelift`、仓库零新依赖；wasm 仍零第三方依赖、只解释。
+- **不改语义/依赖/字节码**：默认 Tier 0 与 M349 基线原样；新开关均为「约定」，由对应站落地后生效。
+- **判据**：新增 `tests/test_m350_arch_contract.py` **12 项**；全量三节 **5864 项：5784 通过 / 80 跳过 / 0 失败**
+  （并行 371.5s / 5774 项 + 串行·墙钟 243.5s / 64 项 + 重活 22.3s / 26 项 = **637.2 秒**，≤660s 闸门；
+  `bench/test_all_baseline.json` 随之重写）；D207；路径图 v39/§26.2 ✅/总表 M350；README/AGENTS 同步。
+
 ### 架构 · M349 开工底账：三把尺子统一基线 + VM 剖面探针（D206，2026-12-27，进 0.4.2）
 
 - **统一基线 `bench/arch_baseline.json`**（`tools/arch_baseline.py 测 --写` 复跑 / `对比 旧 新`）：
