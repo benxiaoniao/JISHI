@@ -85,18 +85,20 @@ def test_全语料IR与现VM逐字节相同():
 
     tmp = Path(tempfile.mkdtemp(prefix="jishi_m351_"))
     try:
-        # 两个执行器各一棵私有目录树：源按相对路径复制（报错渲染文件名一致、文件 I/O 隔离）
-        for rel in todo:
+        # **每条语料 × 每个执行器一个私有 cwd**（与 check_engines 同法）：源按相对路径复制进去
+        # —— 既让报错渲染的文件名保持 rel 不变，也把 `账目.db` 这类真实文件 I/O 互相隔离。
+        dirs: dict[tuple[str, str], Path] = {}
+        for i, rel in enumerate(todo):
             for mode in ("n", "i"):
-                dst = tmp / mode / rel
+                d = tmp / mode / f"{i:03d}_" / rel.replace("/", "__")
+                dst = d / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / rel, dst)
-        cwd_n = tmp / "n"
-        cwd_i = tmp / "i"
+                dirs[(mode, rel)] = d
 
         def 一条(rel: str):
-            a = _跑([rel], cwd_n, _env(None), timeout=30)
-            b = _跑([rel], cwd_i, _env(True), timeout=30)
+            a = _跑([rel], dirs[("n", rel)], _env(None), timeout=30)
+            b = _跑([rel], dirs[("i", rel)], _env(True), timeout=30)
             return (rel, a, b) if a != b else None
 
         bad = []
