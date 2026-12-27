@@ -40,6 +40,10 @@ R5 换了产物形态：**字节码 JSON 文本**。文本没有「对象构造�
     python tools/bench_frontend.py --stage tokens   # 只看分词
     python tools/bench_frontend.py --stage ast      # 只看语法
     python tools/bench_frontend.py --自举 --stage tokens   # 加一节：自举词法（M327）
+    python tools/bench_frontend.py --自举 --json build/frontend.json   # 写机器可读结果（M349）
+
+M349：本地包语料默认自动设 `JISHI_PKG_ROOTS=<仓库>/examples/packages`（以前不带这个
+环境变量会在本地包语料上报 E0302）—— 外部设了就用外部的，临时根可复现。
 """
 
 from __future__ import annotations
@@ -101,6 +105,24 @@ def _best(fn, rounds: int) -> float:
     return min(timed(fn) for _ in range(rounds))
 
 
+def 默认包根() -> Path:
+    """默认本地包根（M349）：`<仓库>/examples/packages`。"""
+    return ROOT / "examples" / "packages"
+
+
+def 确保包根环境() -> None:
+    """没设 `JISHI_PKG_ROOTS` 时给默认值（M349：脚本自足，不再报 E0302）。"""
+    if not os.environ.get("JISHI_PKG_ROOTS"):
+        os.environ["JISHI_PKG_ROOTS"] = str(默认包根())
+
+
+def 子进程环境() -> dict:
+    env = dict(os.environ)
+    if not env.get("JISHI_PKG_ROOTS"):
+        env["JISHI_PKG_ROOTS"] = str(默认包根())
+    return env
+
+
 @contextlib.contextmanager
 def _frontend(name: str):
     """临时把前端开关切成 `name`，退出时还原。
@@ -158,6 +180,9 @@ def bench_tokens(src, rounds, core, n_tok) -> None:
           "这两块就省不掉。\n"
           "     R2 的「≥5 倍」验收线因此是**够不着**的 —— 不是实现不够好，\n"
           "     是接口决定的。真正兑现要等 R5（下游不再要 Python 对象）与 R8。")
+    return {"python_ms": round(py_ms, 3), "rust_ms": round(rs_ms, 3),
+            "rust_core_ms": round(core_ms, 3), "floor_ms": round(floor_ms, 3),
+            "n": n_tok}
 
 
 def bench_ast(src, rounds, core, n_nodes) -> None:
@@ -188,6 +213,9 @@ def bench_ast(src, rounds, core, n_nodes) -> None:
              n_nodes, "AST 节点")
     print(f"  📌 端到端的**天花板**：{py_ms / (core_ms + floor_ms):.2f}x"
           f"（同一套算法：纯核心 + 纯造对象地板）")
+    return {"python_ms": round(py_ms, 3), "rust_ms": round(rs_ms, 3),
+            "rust_core_ms": round(core_ms, 3), "floor_ms": round(floor_ms, 3),
+            "n": n_nodes}
 
 
 def bench_bytecode(src, rounds) -> None:
@@ -233,10 +261,13 @@ def bench_bytecode(src, rounds) -> None:
           "「端到端 ≥5x」（R5 的验收线）在该口径上成立。\n"
           "     ⚠️ 上面那行「也做对象」是 VM/CVM 那条路：它仍要付 R2/R3 那份地板，\n"
           "     所以那条路的倍数天然更低，**别拿它判 R5 的成败**。")
+    return {"python_ms": round(py_ms, 3), "rust_ms": round(rs_ms, 3),
+            "rust_objects_ms": round(obj_ms, 3),
+            "codes": n_codes, "instrs": n_instrs}
 
 
 
-def bench_selfhost(src, rounds, n_tok) -> int:
+def bench_selfhost(src, rounds, n_tok):
     """四、自举词法（M327）—— 基石写的 `selfhost/词法.jsh` 跑在 Rust VM 上。
 
     同口径：同一份 `build_source()` 拼出来的源码、每项 `rounds` 轮取最优。
@@ -258,10 +289,10 @@ def bench_selfhost(src, rounds, n_tok) -> int:
     if not exe.is_file():
         print("❌ `--自举` 需要 Rust 宿主：先 `cd rust && cargo build --release`",
               file=sys.stderr)
-        return 1
+        return 1, {}
     if not script.is_file():
         print("❌ 找不到 selfhost/词法.jsh", file=sys.stderr)
-        return 1
+        return 1, {}
 
     d = Path(tempfile.mkdtemp(prefix="jishi_bench_sh_"))
     try:
@@ -274,26 +305,27 @@ def bench_selfhost(src, rounds, n_tok) -> int:
             t0 = time.perf_counter()
             r = subprocess.run(
                 [str(exe), str(script), str(path)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                env=子进程环境())
             json_ms = min(json_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举词法跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
                       file=sys.stderr)
-                return 1
+                return 1, {}
             t0 = time.perf_counter()
             r = subprocess.run(
                 [str(exe), str(script), "--计数", str(path)],
-                capture_output=True)
+                capture_output=True, env=子进程环境())
             count_ms = min(count_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举词法 --计数 跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
                       file=sys.stderr)
-                return 1
+                return 1, {}
             got = r.stdout.decode("utf-8", "replace").strip()
             if got != str(n_tok):
                 print(f"❌ 自举词法 token 数不对：期望 {n_tok}，实得 {got}",
                       file=sys.stderr)
-                return 1
+                return 1, {}
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -312,7 +344,7 @@ def bench_selfhost(src, rounds, n_tok) -> int:
     script2 = ROOT / "selfhost" / "语法.jsh"
     if not script2.is_file():
         print("❌ 找不到 selfhost/语法.jsh", file=sys.stderr)
-        return 1
+        return 1, {}
     from oracle.jishi.parser import parse_source
     from tools.conformance import jsonable
 
@@ -340,26 +372,27 @@ def bench_selfhost(src, rounds, n_tok) -> int:
             t0 = time.perf_counter()
             r = subprocess.run(
                 [str(exe), str(script2), str(path2)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                env=子进程环境())
             ast_json_ms = min(ast_json_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举语法跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
                       file=sys.stderr)
-                return 1
+                return 1, {}
             t0 = time.perf_counter()
             r = subprocess.run(
                 [str(exe), str(script2), "--计数", str(path2)],
-                capture_output=True)
+                capture_output=True, env=子进程环境())
             ast_count_ms = min(ast_count_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举语法 --计数 跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
                       file=sys.stderr)
-                return 1
+                return 1, {}
             got = r.stdout.decode("utf-8", "replace").strip()
             if got != str(n_nodes):
                 print(f"❌ 自举语法节点数不对：期望 {n_nodes}，实得 {got}",
                       file=sys.stderr)
-                return 1
+                return 1, {}
     finally:
         shutil.rmtree(d2, ignore_errors=True)
 
@@ -377,7 +410,7 @@ def bench_selfhost(src, rounds, n_tok) -> int:
     script3 = ROOT / "selfhost" / "编译.jsh"
     if not script3.is_file():
         print("❌ 找不到 selfhost/编译.jsh", file=sys.stderr)
-        return 1
+        return 1, {}
     import json as _json
     from oracle.jishi import compiler as _C
 
@@ -397,19 +430,19 @@ def bench_selfhost(src, rounds, n_tok) -> int:
             t0 = time.perf_counter()
             r = subprocess.run(
                 [str(exe), str(script3), "bench.jsh"],
-                cwd=str(d3), capture_output=True)
+                cwd=str(d3), capture_output=True, env=子进程环境())
             bc_json_ms = min(bc_json_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举编译跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
                       file=sys.stderr)
-                return 1
+                return 1, {}
             try:
                 body = _json.loads(r.stdout.decode("utf-8"))
                 if not body.get("bytecode"):
                     raise ValueError("bytecode 为空")
             except Exception as e:                            # noqa: BLE001
                 print(f"❌ 自举编译输出不对：{e}", file=sys.stderr)
-                return 1
+                return 1, {}
     finally:
         if saved_roots is None:
             os.environ.pop("JISHI_PKG_ROOTS", None)
@@ -426,7 +459,13 @@ def bench_selfhost(src, rounds, n_tok) -> int:
           " → 字节码 JSON；自举版含进程启动/读文件/词法/语法/语义/字节码/JSON")
     print("  ⚠️ 自举版是解释执行的基石脚本，比原生 Python/Rust 慢是预期；"
           "本节只登记实测，不设硬阈值。\n")
-    return 0
+    return 0, {
+        "tokens": {"python_ms": round(py_ms, 3), "json_ms": round(json_ms, 3),
+                   "count_ms": round(count_ms, 3), "n": n_tok},
+        "ast": {"python_ms": round(py_ast_ms, 3), "json_ms": round(ast_json_ms, 3),
+                "count_ms": round(ast_count_ms, 3), "n": n_nodes},
+        "compile": {"python_ms": round(py_bc_ms, 3), "json_ms": round(bc_json_ms, 3)},
+    }
 
 
 def main(argv: "list[str] | None" = None) -> int:
@@ -440,8 +479,13 @@ def main(argv: "list[str] | None" = None) -> int:
                     default="all")
     ap.add_argument("--自举", action="store_true",
                     help="加测自举词法 selfhost/词法.jsh（M327，同上口径）")
+    ap.add_argument("--json", default="",
+                    help="把前端三实现结果写成 JSON（M349，供 arch_baseline.py 汇总）")
     args = ap.parse_args(argv)
     rounds = 3 if args.quick else args.rounds
+
+    # M349：本地包语料默认自足（以前不设 JISHI_PKG_ROOTS 会报 E0302）
+    确保包根环境()
 
     from oracle.jishi import tokenizer as T
     from oracle.jishi.tokenizer import Tokenizer
@@ -457,22 +501,36 @@ def main(argv: "list[str] | None" = None) -> int:
     print(f"每项跑 {rounds} 轮取最优，轮内交错（同机同时段 A/B）")
 
     n_tok = None
+    结果 = {"lines": lines, "bytes": len(src.encode("utf-8")),
+            "rounds": rounds, "tokens": None, "ast": None,
+            "bytecode": None, "selfhost": None}
     if args.stage in ("tokens", "all") or args.自举:
         n_tok = len(Tokenizer(src, "bench.jsh").tokenize())
     if args.stage in ("tokens", "all"):
         print(f"\ntoken 数：{n_tok}")
-        bench_tokens(src, rounds, core, n_tok)
+        结果["tokens"] = bench_tokens(src, rounds, core, n_tok)
 
     if args.stage in ("ast", "all"):
         n_nodes = core.parse_node_count(src, "bench.jsh")
         print(f"\nAST 节点数：{n_nodes}")
-        bench_ast(src, rounds, core, n_nodes)
+        结果["ast"] = bench_ast(src, rounds, core, n_nodes)
 
     if args.stage in ("bytecode", "all"):
-        bench_bytecode(src, rounds)
+        结果["bytecode"] = bench_bytecode(src, rounds)
+    rc = 0
     if args.自举:
-        return bench_selfhost(src, rounds, n_tok)
-    return 0
+        rc, 自举结果 = bench_selfhost(src, rounds, n_tok)
+        结果["selfhost"] = 自举结果
+    if args.json:
+        import json as _json
+        p = Path(args.json)
+        if not p.is_absolute():
+            p = ROOT / p
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(_json.dumps(结果, ensure_ascii=False, indent=2) + "\n",
+                     encoding="utf-8")
+        print(f"已写入：{p}")
+    return rc
 
 
 if __name__ == "__main__":

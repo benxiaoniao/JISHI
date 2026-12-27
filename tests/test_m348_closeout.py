@@ -68,9 +68,8 @@ def test_锁文件与crate版本同步():
 
 def test_CHANGELOG定版并新开未发布():
     s = _读("CHANGELOG.md")
-    assert s.startswith("## [未发布]\n"), "最上面应当是新的 [未发布]"
-    未 = s.split("## [0.4.1]", 1)[0]
-    assert len(未) < 200 and "暂无" in 未, "新的 [未发布] 应当为空（只写「暂无」）"
+    assert s.startswith("## [未发布]\n"), "最上面应当是 [未发布]"
+    # M349 起 0.4.2 开发段写在 [未发布] 下（不再要求它为空；只要求 0.4.1 定版段保持完整）
     assert "\n## [0.4.1] - 2026-12-26" in s, "0.4.1 定版标题不对"
     assert "### 0.4.1 总览" in s
     assert "### 收口 · M348" in s
@@ -89,8 +88,8 @@ def test_README按版本事实更新():
     m = re.search(r"测试现状：(\d+) 项，(\d+) 通过、(\d+) 项按环境跳过", s)
     assert m, "README 缺「测试现状：N 项，M 通过、K 项按环境跳过」"
     assert int(m.group(3)) == 80, f"跳过数口径变了：{m.group(3)}"
-    assert int(m.group(1)) == 5842 and int(m.group(2)) == 5762, \
-        f"README 的测试总数/通过数没跟上定稿数：{m.groups()}"
+    assert int(m.group(1)) == int(m.group(2)) + int(m.group(3)), m.groups()
+    assert int(m.group(1)) >= 5842, f"测试总数不应少于 0.4.1 定稿的 5842：{m.groups()}"
 
 
 def test_语言规格规模数字同步():
@@ -141,12 +140,15 @@ def test_路径图与设计决策收口标记():
 
 
 def test_测试总数口径与基线一致():
-    """README / AGENTS / CHANGELOG / 路径图 / 落盘基线 —— 五处说同一个数（M348 定稿 5842）。"""
-    assert "5842 项，5762 通过、80 项按环境跳过" in _读("README.md")
-    assert "当前 **5842 项**" in _读("AGENTS.md")
-    assert "5842 项：5762 通过 / 80 跳过 / 0 失败" in _读("CHANGELOG.md")
-    assert "5842 项" in _读("docs/路径图-0.4.x.md")
+    """README / AGENTS / CHANGELOG / 路径图 / 落盘基线 —— 五处说同一个数（0.4.2 起随基线动态核对）。"""
+    m = re.search(r"测试现状：(\d+) 项，(\d+) 通过、(\d+) 项按环境跳过", _读("README.md"))
+    assert m, "README 缺「测试现状：N 项，M 通过、K 项按环境跳过」"
+    总, 过, 跳 = (int(x) for x in m.groups())
+    assert 跳 == 80 and 总 == 过 + 跳 and 总 >= 5842, (总, 过, 跳)
+    assert f"当前 **{总} 项**" in _读("AGENTS.md")
+    assert f"{总} 项" in _读("CHANGELOG.md")
+    assert f"{总} 项" in _读("docs/路径图-0.4.x.md")
     b = json.loads(_读("bench/test_all_baseline.json"))
-    assert b["合计"]["用例"] == 5842, b["合计"]
-    assert b["合计"]["通过"] == 5762 and b["合计"]["跳过"] == 80 and b["合计"]["失败"] == 0, b["合计"]
+    assert b["合计"]["用例"] == 总, b["合计"]
+    assert b["合计"]["通过"] == 过 and b["合计"]["跳过"] == 跳 and b["合计"]["失败"] == 0, b["合计"]
     assert b["合计"]["墙钟"] <= 660, f"三节合计超闸门：{b['合计']['墙钟']}"

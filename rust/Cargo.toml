@@ -28,6 +28,12 @@ budget = []
 # 只是白白多几 KB 的发射器。关掉特征时指令循环里那条回边判断**整个消失**。
 jit = []
 
+# M349：VM 剖面探针（指令直方图 / 函数级采样 / IC 命中 / 分配计数）。**默认关**：
+# 指令循环每步多一次判断会拖慢真实性能；只给 `tools/arch_profile.py` 另编一份
+# `rust/target/profile/release/jishi-rs` 用，默认 release 生成码不受影响。
+# 开关：环境变量 `JISHI_PROFILE_OUT=<文件>`（见 rust/src/vmprof.rs）。
+vmprofile = []
+
 [dependencies]
 # R7.1-c 起：宿主自己做前端（静态检查 / 格式化 / 后面的 LSP 都要 AST）。
 # 以前前端住在 `core/`（pyo3 扩展）里，宿主用不上 —— R7.1-a 把它抽成了独立 crate。

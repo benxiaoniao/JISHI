@@ -99,6 +99,8 @@ pub mod run;        // R7.4：CLI 主入口（cli.py 的移植）
 /// M343：崩溃与终止诊断（panic hook / 可捕获信号 / 崩溃日志）
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crash;
+#[cfg(feature = "vmprofile")]
+pub mod vmprof;
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。
@@ -792,6 +794,8 @@ pub(crate) struct StrIter {
 
 /// 造一个列表值（把裸 Vec 包成共享容器）。
 pub(crate) fn list_new(items: Vec<Val>) -> Val {
+    #[cfg(feature = "vmprofile")]
+    crate::vmprof::记分配(crate::vmprof::类_列表, 0);
     Val::List(Rc::new(RefCell::new(items)))
 }
 
@@ -842,6 +846,8 @@ pub(crate) fn dict_new(pairs: Vec<(Val, Val)>) -> Val {
             }
         }
     }
+    #[cfg(feature = "vmprofile")]
+    crate::vmprof::记分配(crate::vmprof::类_字典, 0);
     Val::Dict(Rc::new(RefCell::new(d)))
 }
 
@@ -1170,6 +1176,8 @@ pub(crate) fn set_new(items: Vec<Val>) -> Result<Val, JishiError> {
     for it in items {
         set_push(&mut out, it)?;
     }
+    #[cfg(feature = "vmprofile")]
+    crate::vmprof::记分配(crate::vmprof::类_集合, 0);
     Ok(Val::Set(Rc::new(RefCell::new(out))))
 }
 
@@ -1230,6 +1238,8 @@ struct Cell {
 
 /// 造一个空单元（`set=false` = 还没赋过值，`LOAD_DEREF` 要报「找不到名字」）。
 fn new_cell() -> JCell {
+    #[cfg(feature = "vmprofile")]
+    crate::vmprof::记分配(crate::vmprof::类_单元, 0);
     Rc::new(RefCell::new(Cell { value: Val::None_, set: false }))
 }
 
@@ -1659,6 +1669,8 @@ pub(crate) fn make_record(rc: &Rc<RecordClass>, args: &[Val],
         }
     }
     let _ = (line, col);
+    #[cfg(feature = "vmprofile")]
+    crate::vmprof::记分配(crate::vmprof::类_记录, 0);
     Ok(Val::Record(Rc::new(RecordVal { class: Rc::clone(rc), values: values.into() })))
 }
 
@@ -2928,6 +2940,18 @@ pub struct VM {
     /// 于是一个字节的发射器都不会进 wasm 包。
     #[cfg(feature = "jit")]
     jit: crate::jit::状态,
+    /// M349：VM 剖面（**只在 `vmprofile` 特征下存在**；默认 release 没有这个字段）。
+    #[cfg(feature = "vmprofile")]
+    prof: Option<crate::vmprof::Profiler>,
+}
+
+#[cfg(feature = "vmprofile")]
+impl Drop for VM {
+    fn drop(&mut self) {
+        if let Some(p) = self.prof.take() {
+            p.finish();
+        }
+    }
 }
 
 /// 建全局表：长度 = 名字个数，**内建按名字预填**，其余留 `None`。
@@ -2945,6 +2969,9 @@ fn init_globals(module: &Module) -> (Vec<Option<Val>>, Vec<String>) {
 impl VM {
     pub fn new(module: Module) -> Self {
         let (globals, builtin_names) = init_globals(&module);
+        #[cfg(feature = "vmprofile")]
+        let prof = crate::vmprof::按环境建造(
+            module.codes.iter().map(|c| c.name.clone()).collect());
         VM {
             module: Rc::new(module),
             globals,
@@ -2969,6 +2996,8 @@ impl VM {
             steps: 0,
             #[cfg(feature = "jit")]
             jit: crate::jit::状态::new(),
+            #[cfg(feature = "vmprofile")]
+            prof,
         }
     }
 
@@ -4055,6 +4084,14 @@ impl VM {
             let ins = &instrs[ip];
             ip += 1;
 
+            #[cfg(feature = "vmprofile")]
+            {
+                let 帧深 = self.frames.len();
+                if let Some(p) = self.prof.as_mut() {
+                    p.tick(code_idx, ins.op, 帧深);
+                }
+            }
+
             match ins.op {
                 op::LOAD_CONST => {
                     // M161：**边界检查**（不再直接下标）。一份被改过的字节码可以让
@@ -4385,10 +4422,16 @@ impl VM {
                                     }
                                 }
                                 if let Some(func) = 命中函数 {
+                                    #[cfg(feature = "vmprofile")]
+                                    if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
                                     直调 = Some((func, inst_rc));
                                 } else if let Some(v) = 命中其它 {
+                                    #[cfg(feature = "vmprofile")]
+                                    if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
                                     属性值 = Some(v);
                                 } else {
+                                    #[cfg(feature = "vmprofile")]
+                                    if let Some(p) = self.prof.as_mut() { p.on_ic(false); }
                                     // 缓存未命中：字段 → 类变量 → 类方法（与 GET_ATTR 同序）
                                     let mut 找到 = false;
                                     let mut 快方法: Option<Rc<Func>> = None;
@@ -4900,6 +4943,8 @@ impl VM {
                         }).collect()
                     } else { Vec::new() });
                     let name = self.module.codes[code_idx].name.clone();
+                    #[cfg(feature = "vmprofile")]
+                    crate::vmprof::记分配(crate::vmprof::类_闭包, 0);
                     self.stack.push(Val::Func(Rc::new(Func {
                         name, code_idx, cells, defaults, id: next_obj_id(),
                     })));
@@ -4958,10 +5003,14 @@ impl VM {
                             }
                         }
                         if let Some(值) = 命中值 {
+                            #[cfg(feature = "vmprofile")]
+                            if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
                             self.stack.pop();
                             self.stack.push(值);
                             continue;
                         }
+                        #[cfg(feature = "vmprofile")]
+                        if let Some(p) = self.prof.as_mut() { p.on_ic(false); }
                     }
                     // 🔴 M215：**不再 clone 名字**。原来是
                     // `self.module.names[ins.a as usize].clone()` —— 每次属性访问
@@ -5576,6 +5625,10 @@ impl VM {
             nf.locals_set[slot] = true;
         }
         self.frames[caller_fi].ip = caller_ip;
+        #[cfg(feature = "vmprofile")]
+        if let Some(p) = self.prof.as_mut() {
+            p.on_call(sub_idx, self.frames.len() + 1);
+        }
         self.frames.push(nf);
         Ok(())
     }
@@ -5657,6 +5710,10 @@ impl VM {
         }
         if let Some((fi, ip)) = set_ip {
             self.frames[fi].ip = ip;
+        }
+        #[cfg(feature = "vmprofile")]
+        if let Some(p) = self.prof.as_mut() {
+            p.on_call(sub_idx, self.frames.len() + 1);
         }
         self.frames.push(nf);
         Ok(())
@@ -5787,6 +5844,8 @@ impl VM {
                     // 🔴 **`Rc::clone` 只加计数，不分配** —— 这正是这一步的目的。
                     fields.insert(Rc::clone(名), v.clone());
                 }
+                #[cfg(feature = "vmprofile")]
+                crate::vmprof::记分配(crate::vmprof::类_实例, 0);
                 return Ok(Rc::new(RefCell::new(Instance {
                     id: next_obj_id(),
                     class: class.clone(), fields, 版本: 0,
@@ -5794,6 +5853,8 @@ impl VM {
             }
             // 实参个数对不上 ⇒ 不猜，走老路（让它按正常调用报错）
         }
+        #[cfg(feature = "vmprofile")]
+        crate::vmprof::记分配(crate::vmprof::类_实例, 0);
         let inst = Rc::new(RefCell::new(Instance {
             id: next_obj_id(),
             class: class.clone(), fields: fasthash::快表::default(), 版本: 0,

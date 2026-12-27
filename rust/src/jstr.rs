@@ -152,6 +152,8 @@ impl HeapStr {
                 ascii: Cell::new(0), // 懒算：建串时不扫一遍
             });
             std::ptr::copy_nonoverlapping(b.as_ptr(), raw.add(HDR), b.len());
+            #[cfg(feature = "vmprofile")]
+            crate::vmprof::记分配(crate::vmprof::类_字符串堆, 总长);
             HeapStr { p: NonNull::new_unchecked(h) }
         }
     }
