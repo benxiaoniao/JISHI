@@ -125,7 +125,7 @@
    （Node 退役前 / C VM 退役前）—— 那是历史记录，不改写。
    📌 「Rust `Walker`」是判据基准里的树遍历实现，用户不跑，
    它的能力缺口（如 `包.加载`）如实登记、不冒充一致。
-3. **测试命令**：`python -m pytest tests/`（当前 **5886 项**：并行节 5795 + 串行墙钟节 65 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
+3. **测试命令**：`python -m pytest tests/`（当前 **5894 项**：并行节 5802 + 串行墙钟节 66 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
    其中 137 条语料用例已搬到 `tools/自测.jsh`，CI 上跑 —— 见 M138）。
    ✅ **并行**（2026-10-04 实测）：配方两条都要跑：
    ```bash
@@ -915,7 +915,28 @@
 
 ### 3.1 现在在哪
 
-> 📌 **最新一行（2026-12-27）**：**M353 ✅ 已交付（D210）**：共享后端 ① x86-64 Tier 1 基线整函数 JIT：
+> 📌 **最新一行（2026-12-28）**：**M354 ✅ 已交付（D211）**：AOT 基线产物 `.jaot`（离线编译 / 装载 / 校验 / 回退）：
+> ① 新增 `rust/src/aot/{mod,real}.rs`（仅 x86-64，零依赖；其它架构/无 jit 特性 stub）：
+> `jishi 编译 <入口.jsh> [--输出 <文件.jaot>]`（默认当前目录 `<去后缀>.jaot`；成功一行 stdout；`--档案`
+> 留 M360 明确拒绝；`JISHI_NO_AOT=1`/`JISHI_NO_TIER1=1` 报错不写文件；非 x64 报「不支持本平台」）；
+> `.jaot` v1：16 字节头 `JSA1`/version1/flags0/arch/os/ABI1 + 6 段 TLV（引擎版本 `LANG_VERSION`、模块表
+> basename+sha256(JBC)+jbc_len、函数表 37 字节/项 code_idx 严格升序、代码段、状态表 24 字节/项、栈映射
+> 16 字节/项 `native_off→state_id(块.源pc)`/`frame_size=n_vals*24`/`live_words=0`）+ 尾部原始 sha256；
+> 无绝对路径/时标/源码；重复生成逐字节同。② `--aot` 装载按 §6.3 顺序完整校验（长度/魔数/payload_len/
+> 尾 sha → version/flags/arch/os/ABI → 引擎版本 → 模块表 → TLV 段结构 → 函数表边界 → 对每个函数重新
+> 提升+验证、状态表/栈映射逐项核对并推导元数据 → W^X 映射）；W^X Windows `VirtualAlloc RW→VirtualProtect RX`、
+> Unix `mmap RW→mprotect RX`；失败一行 `AOT 产物不可用：<原因>；已回退解释器` 后整体回退；正常有效产物
+> stderr 与解释器逐字节同；原因词表含 `读不到产物`。③ `codegen::编译字节`/`元数据从IR`/`已编函数::外来`/
+> `状态::试跑任意` + VM `aot`/`试aot`（CALL 纯函数先试 AOT；未命中/去优化照常旧 JIT/Tier1/解释器）；
+> `--不用jit` 仍可 AOT；`JISHI_NO_AOT`/`JISHI_NO_TIER1`/`JISHI_IR` 静默忽略；`--aot` 缺值/与
+> `--load-bytecode` 互斥退码 2；`JISHI_JIT=调试` 打 `[jit] aot 已装载：N 个函数`。
+> ④ **判据/实测**：新增 `tests/test_m354_aot.py` **8 项**（x64 7 跑 + 非 x64 专属 1 跳）；17 例损坏矩阵
+> 全回退原因准确；错误/`--json-errors` 与解释器逐字节同；装载额外启动 +0.7ms（≤2.53ms 预算）；三负载
+> 冷跑 **5.23×/2.39×/4.58×**（均 ≥1.3×）。⑤ D211；路径图 v43/§26.6 ✅/总表 M354；执行架构 §6.2.1 编码细节
+> + §8 `JISHI_NO_AOT`/`jishi 编译`/`--aot` 转已有；`test_m346_serial_split.py` 计时 65→66；不改默认语义/
+> 字节码、零新依赖。**下一站** **M355**（AArch64 Tier 1 + macos-arm64 真机闸门）。
+>
+> 📌 **前一行（2026-12-27）**：**M353 ✅ 已交付（D210）**：共享后端 ① x86-64 Tier 1 基线整函数 JIT：
 > ① 新增 `rust/src/codegen/{mod,x64}.rs`：统一执行 IR → x86-64 机器码（零依赖自研发射器）；默认阈值 **64**
 > 次调用（`JISHI_TIER1_THRESHOLD` 判据/排障）、`JISHI_NO_TIER1=1`/`JISHI_JIT=0`/`--不用jit` 全关、`旧jit优先`；
 > 纯函数子集（无调用/属性/下标/容器/异常/闭包/写全局/循环信号）外编译期封存原因；`extern "C" fn(ctx)->i64`
@@ -1031,9 +1052,9 @@
 > E 段不新增语法；改语义站三前端一致 + 全量回归；六项目反馈逐条落点见路径图 §30，不做/候选见 §34/§35。
 > ⑤ 0.4.2 起每项新语法要同改三前端（Python/Rust/自举）+ 重冻固定种子 + 重生成自举 AOT 缓存并复跑性能闸门。
 > 闸门新增第 15–22 条（E 段反馈闭环 / 静默错误 / 包作用域 / 窗口宿主 / HTTP / 数据库日志元数据 / headless 发行 / 联动回归）。
-> **M353 已交付（D210）：`rust/src/codegen/{mod,x64}.rs` x86-64 Tier 1 基线整函数 JIT + `JStr::拼接`；默认阈值 64、
-> `JISHI_NO_TIER1`/`JISHI_JIT=0`/`--不用jit` 回退、旧 JIT 优先；217 语料 0 不一致 + 功能样例；通用文本循环 3.84×
-> （慢核 ≥1.8×）；`--tier1-selftest` 4 项；下一站 **M354**（AOT 基线产物）；每站判据抄进本节，完成以三平台 CI 通过为准。**
+> **M354 已交付（D211）：`rust/src/aot/{mod,real}.rs` AOT `.jaot` 离线编译/装载/校验/W^X/回退 + `jishi 编译`/`--aot`；
+> 17 例损坏矩阵全回退原因准确；三负载冷跑 5.23×/2.39×/4.58×；装载额外 +0.7ms ≤2.53ms；`JISHI_NO_AOT` 等静默；
+> 下一站 **M355**（AArch64 Tier 1 + macos-arm64 真机闸门）；每站判据抄进本节，完成以三平台 CI 通过为准。**
 >
 > 📌 **前一行（2026-12-26）**：**M347 ✅ 已交付（D202）**：测试提速③（夹具/子进程复用 + 批跑/CI 对齐）：
 > ① **cargo 每次白重编根因修复**——`rust/build.rs` 写死 `cargo:rerun-if-changed=assets/基石.ico`，而图标在

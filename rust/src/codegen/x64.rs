@@ -162,6 +162,26 @@ impl Default for 上下文 {
     }
 }
 
+/// 编译/装载共用的函数元数据（AOT 装入时由 IR 重新推导，与 JIT 编译时的值一致）。
+#[derive(Clone, Debug)]
+pub(crate) struct 函数元数据 {
+    pub(crate) n_vals: usize,
+    pub(crate) n_locals: usize,
+    pub(crate) n_flags: usize,
+    pub(crate) param_count: usize,
+    pub(crate) param_local: Vec<i64>,
+    /// `(SSA 槽号, 常量池下标)`：入口一次性装入（`常量` 指令不在循环里重复调助手）
+    pub(crate) consts_init: Vec<(usize, usize)>,
+}
+
+/// 离线编译产物（尚未分配可执行内存）—— M354 AOT 编码用。
+pub(crate) struct 编译产物 {
+    pub(crate) 码: Vec<u8>,
+    pub(crate) 元数据: 函数元数据,
+    /// `(函数内机器码偏移, 状态ID)`：每个基本块入口的安全点（M354 栈映射）。
+    pub(crate) 栈映射们: Vec<(u32, u32)>,
+}
+
 pub struct 已编函数 {
     n_vals: usize,
     n_locals: usize,
@@ -172,7 +192,8 @@ pub struct 已编函数 {
     consts_init: Vec<(usize, usize)>,
     入口: extern "C" fn(*mut 上下文) -> i64,
     字节数: usize,
-    _块: 执行内存,
+    /// JIT 自有的可执行块；AOT 函数借用产物代码段（`None`，由 `aot::已装载` 持有）。
+    _块: Option<执行内存>,
 }
 
 impl 已编函数 {
@@ -185,6 +206,66 @@ impl 已编函数 {
     pub fn 局部槽数(&self) -> usize {
         self.n_locals
     }
+    /// 从 AOT 产物代码段里的入口构造（不拥有内存；内存生命周期由 `aot::已装载` 管）。
+    pub(crate) fn 外来(
+        入口: extern "C" fn(*mut 上下文) -> i64,
+        元: 函数元数据,
+        字节数: usize,
+    ) -> 已编函数 {
+        已编函数 {
+            n_vals: 元.n_vals,
+            n_locals: 元.n_locals,
+            n_flags: 元.n_flags,
+            param_count: 元.param_count,
+            param_local: 元.param_local,
+            consts_init: 元.consts_init,
+            入口,
+            字节数,
+            _块: None,
+        }
+    }
+}
+
+/// 由已验证的 IR 计算函数元数据（与 `编译字节` 的检查阶段同一口径）。
+pub(crate) fn 元数据从IR(
+    ir: &irt::函数,
+    param_local: &[i64],
+) -> Result<函数元数据, String> {
+    if param_local.len() < ir.参数数 {
+        return Err(format!("param_local 长度 {} 小于形参数 {}", param_local.len(), ir.参数数));
+    }
+    let mut 最大值: i64 = -1;
+    let mut consts_init: Vec<(usize, usize)> = Vec::new();
+    for b in &ir.块 {
+        for ins in &b.指令 {
+            for v in ins.定义.iter().chain(ins.使用.iter()) {
+                最大值 = 最大值.max(v.号 as i64);
+            }
+            if let irt::操作::常量(c) = &ins.操作 {
+                if *c < 0 {
+                    return Err("常量下标为负".to_string());
+                }
+                if let Some(d) = ins.定义.first() {
+                    consts_init.push((d.号 as usize, *c as usize));
+                }
+            }
+        }
+    }
+    let n_vals = if 最大值 >= 0 { (最大值 + 1) as usize } else { 0 };
+    let n_locals = ir.局部槽数;
+    for &p in param_local.iter().take(ir.参数数) {
+        if p < 0 || (p as usize) >= n_locals {
+            return Err(format!("形参局部槽 {p} 越界（共 {n_locals} 槽）"));
+        }
+    }
+    Ok(函数元数据 {
+        n_vals,
+        n_locals,
+        n_flags: n_vals,
+        param_count: ir.参数数,
+        param_local: param_local.to_vec(),
+        consts_init,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -665,8 +746,12 @@ fn 打包(op: i64, dst: u32) -> i64 {
     ((dst as i64) << 8) | (op & 0xFF)
 }
 
-/// 编译一个已提升并验证过的 IR 函数。
-pub fn 编译(ir: &irt::函数, _module: &Module, param_local: &[i64]) -> Result<已编函数, String> {
+/// 编译一个已提升并验证过的 IR 函数为**字节**（不申请可执行内存；AOT 编码用）。
+pub(crate) fn 编译字节(
+    ir: &irt::函数,
+    _module: &Module,
+    param_local: &[i64],
+) -> Result<编译产物, String> {
     if ir.块.is_empty() {
         return Err("函数没有任何基本块".to_string());
     }
@@ -849,26 +934,40 @@ pub fn 编译(ir: &irt::函数, _module: &Module, param_local: &[i64]) -> Result
     尾声(&mut f, 0);
     f.打标(去优化标);
     尾声(&mut f, 1);
+    // 安全点：每个基本块入口的偏移（收尾只改跳转占位，不改长度，此刻偏移即最终值）
+    let mut 栈映射们: Vec<(u32, u32)> = Vec::with_capacity(ir.块.len());
+    for b in &ir.块 {
+        let 偏 = f.标.get(b.id).and_then(|x| *x).ok_or_else(|| "块入口没有标号".to_string())?;
+        let 偏32 = u32::try_from(偏).map_err(|_| "机器码超过 4GB".to_string())?;
+        let 状态id = u32::try_from(b.源pc).map_err(|_| "源 PC 超过 u32".to_string())?;
+        栈映射们.push((偏32, 状态id));
+    }
     let 码 = f.收尾().ok_or_else(|| "跳转补丁越界".to_string())?;
     if 码.is_empty() {
         return Err("编译产出 0 字节".to_string());
     }
-    let 块 = 申请(码.len()).ok_or_else(|| "申请可执行内存失败".to_string())?;
-    unsafe {
-        std::ptr::copy_nonoverlapping(码.as_ptr(), 块.地, 码.len());
-    }
-    let 入口: extern "C" fn(*mut 上下文) -> i64 = unsafe { std::mem::transmute(块.地) };
-    Ok(已编函数 {
+    let 元数据 = 函数元数据 {
         n_vals,
         n_locals,
         n_flags: n_vals,
         param_count: ir.参数数,
         param_local: param_local.to_vec(),
         consts_init,
-        入口,
-        字节数: 码.len(),
-        _块: 块,
-    })
+    };
+    Ok(编译产物 { 码, 元数据, 栈映射们 })
+}
+
+/// 编译一个已提升并验证过的 IR 函数（JIT：自带可执行内存）。
+pub fn 编译(ir: &irt::函数, module: &Module, param_local: &[i64]) -> Result<已编函数, String> {
+    let 产物 = 编译字节(ir, module, param_local)?;
+    let 块 = 申请(产物.码.len()).ok_or_else(|| "申请可执行内存失败".to_string())?;
+    unsafe {
+        std::ptr::copy_nonoverlapping(产物.码.as_ptr(), 块.地, 产物.码.len());
+    }
+    let 入口: extern "C" fn(*mut 上下文) -> i64 = unsafe { std::mem::transmute(块.地) };
+    let mut cf = 已编函数::外来(入口, 产物.元数据, 产物.码.len());
+    cf._块 = Some(块);
+    Ok(cf)
 }
 
 // ---------------------------------------------------------------------------

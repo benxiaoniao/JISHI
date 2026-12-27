@@ -349,6 +349,7 @@ fn usage() {
     eprintln!("      jishi-rs --ir-selftest   # M351：执行 IR 验证器/提升自检");
     eprintln!("      jishi-rs --feedback-selftest  # M352：反馈档案采集/往返/损坏矩阵自检");
     eprintln!("      jishi-rs --tier1-selftest     # M353：Tier 1 基线 JIT 自检（非法 IR 不崩）");
+    eprintln!("      jishi-rs 编译 <入口.jsh> [--输出 <文件.jaot>]  # M354：AOT 离线编译（--aot <产物> 运行）");
     eprintln!("      jishi-rs --dump-stdlib / --dump-methods / --dump-builtins");
     eprintln!("      jishi-rs 错误 [码]        # 查错误码（R7.1-b）");
     eprintln!("      jishi-rs 源码静态检查 [路径...] [--json]   # 源码检查（R7.1-c）");
@@ -1016,6 +1017,10 @@ fn main() -> ExitCode {
     // M312：`构建wasm` —— 按源码导入闭包裁剪 wasm 标准库，直接产 .wasm + .wasm.br + 模块清单
     if args[1] == "构建wasm" || args[1] == "--build-wasm" {
         return jishi_ffi::wasmcmd::run_build_wasm(&args[2..]);
+    }
+    // M354：`编译` —— AOT 离线编译（`.jsh` → 本机 `.jaot`）
+    if args[1] == "编译" || args[1] == "--compile-aot" {
+        return jishi_ffi::aot::run_compile(&args[2..]);
     }
     if args[1] == "建站" || args[1] == "--site" {
         match args.get(2) {

@@ -41,7 +41,9 @@ mod x64;
     target_arch = "x86_64",
     any(target_os = "windows", target_os = "linux", target_os = "macos")
 ))]
-use x64::{编译, 上下文, 执行, 已编函数, 平台支持};
+pub(crate) use x64::{
+    编译, 上下文, 执行, 已编函数, 平台支持, 编译字节, 元数据从IR, 编译产物, 函数元数据,
+};
 
 #[cfg(not(all(
     feature = "jit",
@@ -95,7 +97,7 @@ mod stub {
     target_arch = "x86_64",
     any(target_os = "windows", target_os = "linux", target_os = "macos")
 )))]
-use stub::{编译, 上下文, 执行, 已编函数, 平台支持};
+pub(crate) use stub::{编译, 上下文, 执行, 已编函数, 平台支持};
 
 /// Tier 1 状态：热度表 / 已编缓存 / 封存原因（有界：每个代码对象一条）。
 pub struct 状态 {
@@ -198,6 +200,22 @@ impl 状态 {
     pub fn 存封存(&mut self, key: usize, 因: String) {
         self.表.insert(key, 项::封存(因));
         self.已封 += 1;
+    }
+
+    /// M354：跑 AOT 产物里的已编函数（不受 Tier 1 开关/热度影响；产物装载时已校验）。
+    /// `None` = 去优化/参数不符，交回解释器。
+    pub(crate) fn 试跑任意(
+        &mut self,
+        cf: &已编函数,
+        module: &Module,
+        globals: &[Option<Val>],
+        args: &[Val],
+        code_idx: usize,
+    ) -> Option<Val> {
+        if !平台支持() {
+            return None;
+        }
+        执行(cf, &mut self.上下文, module, globals, args, code_idx)
     }
 
     /// 跑一个已编函数：`None` = 去优化/参数不符，交回解释器。

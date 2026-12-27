@@ -63,6 +63,8 @@ struct Opts {
     timeout: f64,
     /// `--前端 rust|自举`（M331）：默认 rust；`自举` 用开发树 selfhost/ 的固定种子字节码。
     前端: Option<String>,
+    /// `--aot <文件.jaot>`（M354）：显式运行 AOT 产物（校验通过则用其中编译码）。
+    aot: Option<String>,
     /// `--不用jit`：关掉 M180 的 JIT，全程走解释器。
     ///
     /// 为什么要有：① 判据要「同一条脚本、同一个二进制、只差这一个开关」的对照；
@@ -108,6 +110,15 @@ pub fn main_cli(args: &[String]) -> ExitCode {
             "--lang-spec" => o.lang_spec = true,
             "--sandbox" => o.sandbox = true,
             "--不用jit" | "--no-jit" => o.不用jit = true,
+            "--aot" => {
+                match args.get(i + 1) {
+                    Some(v) => { o.aot = Some(v.clone()); i += 1; }
+                    None => {
+                        eprintln!("「--aot」后面要跟 .jaot 产物文件路径");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             "--json-result" => o.json_result = true,
             "--stdin" => o.stdin = true,
             "--load-bytecode" => o.load_bytecode = true,
@@ -151,6 +162,8 @@ pub fn main_cli(args: &[String]) -> ExitCode {
                     }
                 } else if a.starts_with("--format=") {
                     // 忽略：只有 json 一种格式
+                } else if let Some(v) = a.strip_prefix("--aot=") {
+                    o.aot = Some(v.to_string());
                 } else if a.starts_with('-') && a != "-" {
                     // 与 Python 侧 `parse_known_args` 同口径：认不出的参数落到 extras
                     o.rest.push(a);
@@ -165,6 +178,10 @@ pub fn main_cli(args: &[String]) -> ExitCode {
         i += 1;
     }
 
+    if o.aot.is_some() && o.load_bytecode {
+        eprintln!("「--aot」需要同时给入口源码（不能和 --load-bytecode 一起用）");
+        return ExitCode::from(2);
+    }
     if let Err(e) = 前端选项(o.前端.as_deref()) {
         eprintln!("{e}");
         return ExitCode::from(2);
@@ -453,6 +470,10 @@ fn run_file(o: &Opts) -> ExitCode {
     // DAP 走 `crate::dap`，都不经过这里。
     #[cfg(feature = "jit")]
     vm.设jit(!o.不用jit);
+    // M354：`--aot` 显式产物（校验通过则优先用编译码；失败一行中文后回退）
+    if let Some(路径) = o.aot.as_deref() {
+        crate::aot::尝试装载(&mut vm, 路径, &module, &filename);
+    }
     crate::set_stream_output(&mut vm, true);
     match vm.run() {
         // 输出已经随写随到终端，这里**不再补打**（否则会重复一遍）。

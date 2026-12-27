@@ -11,9 +11,9 @@
  },
  "节": {
   "第 1 节（并行）": {
-   "用例": 5795,
-   "通过": 5717,
-   "跳过": 78,
+   "用例": 5802,
+   "通过": 5723,
+   "跳过": 79,
    "失败": 0,
    "墙钟": 371.4,
    "用例耗时和": 3495.32,
@@ -95,12 +95,13 @@
     "tests/test_m338_window_stability.py::test_带原生菜单窗口关窗_压力300轮不崩 :: 真开原生窗口要桌面环境（CI/全量设 JISHI_NO_GUI=1 跳过）",
     "tests/test_m343_crash_signal.py::test_N7复现器_对比基准不静默退出 :: 外部项目判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有基石数据库 tools/对比基准.jsh 才跑）",
     "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Python_SIGINT与SIGTERM :: Windows 上 Python 的 SIGTERM 走 TerminateProcess 不可捕获；Ctrl+C 需真控制台（手工验）",
-    "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Rust_SIGINT与SIGTERM :: Windows 自动判据环境没有可定向发 Ctrl+C/Break 的控制台；控制台事件用 JISHI_TEST_SIGNAL 模拟（真控制台手工验）"
+    "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Rust_SIGINT与SIGTERM :: Windows 自动判据环境没有可定向发 Ctrl+C/Break 的控制台；控制台事件用 JISHI_TEST_SIGNAL 模拟（真控制台手工验）",
+    "tests/test_m354_aot.py::test_非x64平台_编译明确报不支持 :: 仅非 x86-64 平台验证「不支持本平台」提示"
    ]
   },
   "第 2 节（串行·墙钟）": {
-   "用例": 65,
-   "通过": 64,
+   "用例": 66,
+   "通过": 65,
    "跳过": 1,
    "失败": 0,
    "墙钟": 234.9,
@@ -451,9 +452,9 @@
  },
  "合计": {
   "墙钟": 625.3,
-  "用例": 5886,
-  "通过": 5806,
-  "跳过": 80,
+  "用例": 5894,
+  "通过": 5813,
+  "跳过": 81,
   "失败": 0,
   "用例耗时和": 3739.84,
   "跳过原因": [
@@ -536,7 +537,8 @@
    "tests/test_m338_window_stability.py::test_带原生菜单窗口关窗_压力300轮不崩 :: 真开原生窗口要桌面环境（CI/全量设 JISHI_NO_GUI=1 跳过）",
    "tests/test_m343_crash_signal.py::test_N7复现器_对比基准不静默退出 :: 外部项目判据默认跳过（设 JISHI_EXTERNAL_TESTS=1 且本机有基石数据库 tools/对比基准.jsh 才跑）",
    "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Python_SIGINT与SIGTERM :: Windows 上 Python 的 SIGTERM 走 TerminateProcess 不可捕获；Ctrl+C 需真控制台（手工验）",
-   "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Rust_SIGINT与SIGTERM :: Windows 自动判据环境没有可定向发 Ctrl+C/Break 的控制台；控制台事件用 JISHI_TEST_SIGNAL 模拟（真控制台手工验）"
+   "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Rust_SIGINT与SIGTERM :: Windows 自动判据环境没有可定向发 Ctrl+C/Break 的控制台；控制台事件用 JISHI_TEST_SIGNAL 模拟（真控制台手工验）",
+   "tests/test_m354_aot.py::test_非x64平台_编译明确报不支持 :: 仅非 x86-64 平台验证「不支持本平台」提示"
   ]
  }
 }

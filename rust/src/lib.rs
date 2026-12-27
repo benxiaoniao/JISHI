@@ -104,6 +104,7 @@ pub mod vmprof;
 pub mod ir;      // M351：执行 IR（提升 / 验证 / 规范 dump / IR 解释器）
 pub mod feedback; // M352：类型反馈与内联缓存档案（.jip）：采集 / 读写 / 校验
 pub mod codegen; // M353：共享后端 ①：x86-64 Tier 1 基线整函数编译（JIT）
+pub mod aot;     // M354：AOT 基线产物 .jaot（离线编译 / 装载 / 校验 / 回退）
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。
@@ -2958,6 +2959,8 @@ pub struct VM {
     /// M353：Tier 1 基线整函数 JIT（热度 / 已编 / 封存；`--不用jit`/`JISHI_JIT=0` 一并关）。
     #[cfg(feature = "jit")]
     tier1: crate::codegen::状态,
+    /// M354：`--aot <产物>` 校验通过后装载的 AOT 函数（`None` = 无 / 禁用 / 校验失败回退）。
+    aot: Option<Box<crate::aot::已装载>>,
 }
 
 #[cfg(feature = "vmprofile")]
@@ -3020,6 +3023,7 @@ impl VM {
             loaded_feedback: None,
             #[cfg(feature = "jit")]
             tier1: crate::codegen::状态::新(),
+            aot: None,
         }
     }
 
@@ -3031,6 +3035,40 @@ impl VM {
     pub fn 设jit(&mut self, 开: bool) {
         self.jit.设开(开);
         self.tier1.设开(开);
+    }
+
+    /// M354：装入已校验的 AOT 产物（`None` = 不启用）。
+    pub(crate) fn 设aot(&mut self, a: Option<Box<crate::aot::已装载>>) {
+        self.aot = a;
+    }
+
+    /// 运行时模块只读借用（AOT 装载同构校验用）。
+    pub(crate) fn 模块只读(&self) -> &Module {
+        &self.module
+    }
+
+    /// M354：尝试用 AOT 产物的编译码跑纯函数。`None` = 无此函数 / 去优化交回后续路径。
+    #[cfg(feature = "jit")]
+    fn 试aot(&mut self, f: &Rc<Func>, 实参: &[Val]) -> Option<Val> {
+        if self.aot.is_none() {
+            return None;
+        }
+        if f.defaults.is_some() || !f.cells.is_empty() {
+            return None;
+        }
+        let 模块 = Rc::clone(&self.module);
+        let code = 模块.codes.get(f.code_idx)?;
+        if 实参.len() != code.params.len() {
+            return None;
+        }
+        if code.param_kind.iter().any(|k| *k != 0) || code.param_cell.iter().any(|c| *c >= 0) {
+            return None;
+        }
+        if code.nlocals < code.params.len() {
+            return None;
+        }
+        let cf = self.aot.as_ref()?.取函数(f.code_idx)?;
+        self.tier1.试跑任意(&cf, &模块, &self.globals, 实参, f.code_idx)
     }
 
     /// 这个 VM 编了几个循环（判据 / 统计用）。
@@ -4902,6 +4940,12 @@ impl VM {
                     // 全卡在「构建 wasm 引擎」上就是这么来的）。
                     #[cfg(feature = "jit")]
                     if let Val::Func(f) = &fn_val {
+                        // M354：显式 `--aot` 且校验通过的产物优先（AOT 编译码）
+                        if let Some(v) = self.试aot(f, &参) {
+                            self.arg_buf = 参;
+                            self.stack.push(v);
+                            continue;
+                        }
                         if let Some(v) = self.试函数jit(f, &参) {
                             self.arg_buf = 参;
                             self.stack.push(v);
