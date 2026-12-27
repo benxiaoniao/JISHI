@@ -62,6 +62,8 @@ mod stub {
     pub struct 已编函数;
     impl 已编函数 {
         pub fn 字节数(&self) -> usize { 0 }
+        pub fn 参数数(&self) -> usize { 0 }
+        pub fn 局部槽数(&self) -> usize { 0 }
     }
 
     pub fn 新上下文() -> 上下文 {
