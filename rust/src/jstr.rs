@@ -158,6 +158,34 @@ impl HeapStr {
         }
     }
 
+    /// 两段拼接：**一次分配、各拷一遍**（`format!` + `From<String>` 是两次分配两遍拷贝）。
+    fn 拼接(a: &str, b: &str) -> Self {
+        let (ba, bb) = (a.as_bytes(), b.as_bytes());
+        let 总 = ba.len() + bb.len();
+        debug_assert!(总 > 内联上限);
+        debug_assert!(总 <= u32::MAX as usize, "单个文本超过 4 GB");
+        unsafe {
+            let 总长 = HDR + 总;
+            let layout = Layout::from_size_align_unchecked(总长, 8);
+            let raw = alloc(layout) as *mut u8;
+            if raw.is_null() {
+                handle_alloc_error(layout);
+            }
+            let h = raw as *mut Hdr;
+            h.write(Hdr {
+                strong: Cell::new(1),
+                n: Cell::new(0),
+                len: 总 as u32,
+                ascii: Cell::new(0),
+            });
+            std::ptr::copy_nonoverlapping(ba.as_ptr(), raw.add(HDR), ba.len());
+            std::ptr::copy_nonoverlapping(bb.as_ptr(), raw.add(HDR + ba.len()), bb.len());
+            #[cfg(feature = "vmprofile")]
+            crate::vmprof::记分配(crate::vmprof::类_字符串堆, 总长);
+            HeapStr { p: NonNull::new_unchecked(h) }
+        }
+    }
+
     #[inline]
     fn 头(&self) -> &Hdr {
         unsafe { self.p.as_ref() }
@@ -233,6 +261,20 @@ impl JStr {
         let v = u32::from_le_bytes(w) as u64;
         let raw = ((b.len() as u64) | (v << 8)).to_le_bytes();
         JStr::Inline(raw)
+    }
+
+    /// 两段拼接（单次分配；≤7 字节仍内联）。语义同 `a + b` 的文本结果。
+    pub(crate) fn 拼接(a: &str, b: &str) -> Self {
+        let (ba, bb) = (a.as_bytes(), b.as_bytes());
+        let 总 = ba.len() + bb.len();
+        if 总 <= 内联上限 {
+            let mut raw = [0u8; 内联上限 + 1];
+            raw[0] = 总 as u8;
+            raw[1..1 + ba.len()].copy_from_slice(ba);
+            raw[1 + ba.len()..1 + 总].copy_from_slice(bb);
+            return JStr::Inline(raw);
+        }
+        JStr::Heap(HeapStr::拼接(a, b))
     }
 
     /// 从 `&str` 建：≤7 字节走内联，否则一次分配。

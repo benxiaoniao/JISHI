@@ -103,6 +103,7 @@ pub mod crash;
 pub mod vmprof;
 pub mod ir;      // M351：执行 IR（提升 / 验证 / 规范 dump / IR 解释器）
 pub mod feedback; // M352：类型反馈与内联缓存档案（.jip）：采集 / 读写 / 校验
+pub mod codegen; // M353：共享后端 ①：x86-64 Tier 1 基线整函数编译（JIT）
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。
@@ -2954,6 +2955,9 @@ pub struct VM {
     bytecode_sha256: String,
     /// M352：`JISHI_FEEDBACK_IN` 读入并通过校验的档案（M352 只装载校验，M356 起消费）。
     loaded_feedback: Option<crate::feedback::档案>,
+    /// M353：Tier 1 基线整函数 JIT（热度 / 已编 / 封存；`--不用jit`/`JISHI_JIT=0` 一并关）。
+    #[cfg(feature = "jit")]
+    tier1: crate::codegen::状态,
 }
 
 #[cfg(feature = "vmprofile")]
@@ -3014,6 +3018,8 @@ impl VM {
             feedback: crate::feedback::按环境造采集器().map(Box::new),
             bytecode_sha256: String::new(),
             loaded_feedback: None,
+            #[cfg(feature = "jit")]
+            tier1: crate::codegen::状态::新(),
         }
     }
 
@@ -3024,6 +3030,7 @@ impl VM {
     #[cfg(feature = "jit")]
     pub fn 设jit(&mut self, 开: bool) {
         self.jit.设开(开);
+        self.tier1.设开(开);
     }
 
     /// 这个 VM 编了几个循环（判据 / 统计用）。
@@ -3424,6 +3431,67 @@ impl VM {
             }
             None
         }
+    }
+
+    /// M353：Tier 1 基线整函数 JIT。`Some(结果)` 表示已编机器码跑完；`None` 一律交回
+    /// 解释器（不建帧、不改状态；纯函数所以重跑无副作用 / 报错位置与调用链都走原路）。
+    #[cfg(feature = "jit")]
+    fn 试tier1(&mut self, f: &Rc<Func>, 实参: &[Val]) -> Option<Val> {
+        if !self.jit.开着() || !self.tier1.开着() {
+            return None;
+        }
+        if f.defaults.is_some() || !f.cells.is_empty() {
+            return None;
+        }
+        let 模块 = Rc::clone(&self.module);
+        let code = 模块.codes.get(f.code_idx)?;
+        if 实参.len() != code.params.len() {
+            return None;
+        }
+        if code.param_kind.iter().any(|k| *k != 0) || code.param_cell.iter().any(|c| *c >= 0) {
+            return None;
+        }
+        if code.nlocals < code.params.len() {
+            return None;
+        }
+        let cf = match self.tier1.查(f.code_idx) {
+            crate::codegen::查果::不编 => return None,
+            crate::codegen::查果::已编(cf) => cf,
+            crate::codegen::查果::试编 => {
+                let 结果 = if crate::codegen::旧jit优先(&模块, f.code_idx) {
+                    Err("旧 JIT 优先".to_string())
+                } else {
+                    crate::codegen::编译代码(&模块, f.code_idx)
+                };
+                match 结果 {
+                    Ok(cf) => {
+                        if self.jit.调试么() {
+                            eprintln!(
+                                "[jit] tier1 代码 {}（{}）：编好了（{} 字节，{} 局部槽）",
+                                f.code_idx, code.name, cf.字节数(), cf.局部槽数()
+                            );
+                        }
+                        self.tier1.存编好(f.code_idx, cf);
+                    }
+                    Err(因) => {
+                        if self.jit.调试么() {
+                            eprintln!("[jit] tier1 代码 {}（{}）封存：{因}", f.code_idx, code.name);
+                        }
+                        self.tier1.存封存(f.code_idx, 因);
+                        return None;
+                    }
+                }
+                match self.tier1.查(f.code_idx) {
+                    crate::codegen::查果::已编(cf) => cf,
+                    _ => return None,
+                }
+            }
+        };
+        let 果 = self.tier1.试跑(&cf, &模块, &self.globals, 实参, f.code_idx);
+        if 果.is_none() && self.jit.调试么() {
+            eprintln!("[jit] tier1 代码 {}（{}）去优化，交回解释器", f.code_idx, code.name);
+        }
+        果
     }
 
     #[cfg(feature = "jit")]
@@ -4835,6 +4903,12 @@ impl VM {
                     #[cfg(feature = "jit")]
                     if let Val::Func(f) = &fn_val {
                         if let Some(v) = self.试函数jit(f, &参) {
+                            self.arg_buf = 参;
+                            self.stack.push(v);
+                            continue;
+                        }
+                        // M353：旧 JIT 接不住的纯函数走 Tier 1 整函数基线 JIT
+                        if let Some(v) = self.试tier1(f, &参) {
                             self.arg_buf = 参;
                             self.stack.push(v);
                             continue;
@@ -10488,6 +10562,11 @@ pub fn ir_自检() -> Result<String, String> {
 /// M352：反馈档案自检（`--feedback-selftest`）。
 pub fn feedback_自检() -> Result<String, String> {
     crate::feedback::自检()
+}
+
+/// M353：Tier 1 自检（`--tier1-selftest`）。
+pub fn tier1_自检() -> Result<String, String> {
+    crate::codegen::自检()
 }
 
 #[cfg(not(feature = "jit"))]
