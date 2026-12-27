@@ -440,6 +440,13 @@ fn run_file(o: &Opts) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // M352：`.jip` 键绑定用**规范 JBC 字节**的 sha256（与 `--dump-bytecode --二进制` 同源）；
+    // 只在采集/载入请求时计算，默认启动零开销。
+    if crate::feedback::需摘要() {
+        if let Ok(jbc) = jishi_frontend::jbc::dump_jbc(&module) {
+            crate::feedback::设摘要(&mut vm, crate::crypto::sha256(&jbc));
+        }
+    }
     // M150：**脚本模式边跑边写**。以前这里是「跑完再 `print!(get_output)`」——
     // 于是 `打印("请输入")` + `输入()` 在用户眼里就是死机（提示语要等进程退出才出）。
     // `--json-result` / `--sandbox` 在上面已经 return 了（它们要捕获进 JSON），

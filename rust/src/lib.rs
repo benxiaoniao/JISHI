@@ -102,6 +102,7 @@ pub mod crash;
 #[cfg(feature = "vmprofile")]
 pub mod vmprof;
 pub mod ir;      // M351：执行 IR（提升 / 验证 / 规范 dump / IR 解释器）
+pub mod feedback; // M352：类型反馈与内联缓存档案（.jip）：采集 / 读写 / 校验
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。
@@ -2947,6 +2948,12 @@ pub struct VM {
     /// M351：IR 单步执行模式（仅 `JISHI_IR=1` 时打开；默认恒为 false）。
     ir_单步: bool,
     ir_已走: bool,
+    /// M352：反馈采集器（默认 `None`；仅 `JISHI_FEEDBACK_OUT` 或 `JISHI_FEEDBACK=1` 时创建）。
+    feedback: Option<Box<crate::feedback::采集器>>,
+    /// M352：字节码摘要（`.jip` 键绑定；请求采集/载入时由加载入口计算）。
+    bytecode_sha256: String,
+    /// M352：`JISHI_FEEDBACK_IN` 读入并通过校验的档案（M352 只装载校验，M356 起消费）。
+    loaded_feedback: Option<crate::feedback::档案>,
 }
 
 #[cfg(feature = "vmprofile")]
@@ -3004,6 +3011,9 @@ impl VM {
             prof,
             ir_单步: false,
             ir_已走: false,
+            feedback: crate::feedback::按环境造采集器().map(Box::new),
+            bytecode_sha256: String::new(),
+            loaded_feedback: None,
         }
     }
 
@@ -3023,6 +3033,8 @@ impl VM {
     }
 
     pub fn run(&mut self) -> Result<(), JishiError> {
+        // M352：读入并校验 `JISHI_FEEDBACK_IN`（失败只 stderr 一行，按无档案处理）
+        crate::feedback::启动准备(self);
         // M351：旁路 IR dump（不改 stdout/stderr/退出码；默认不触发）
         crate::ir::可能写转储(&self.module);
         if crate::ir::要IR() {
@@ -3031,7 +3043,11 @@ impl VM {
             self.jit.设开(false);
             let main_idx = self.module.main;
             self.建主帧(main_idx);
-            return crate::ir::eval::执行(self);
+            let r = crate::ir::eval::执行(self);
+            if r.is_ok() {
+                crate::feedback::收尾(self);
+            }
+            return r;
         }
         let main_idx = self.module.main;
         self.建主帧(main_idx);
@@ -3039,7 +3055,11 @@ impl VM {
         // `execute(Some(fi))`（跑到那一帧返回就交回调用者）—— 那是给
         // 「运行期加载包」用的。两者不能混：混了之后主程序里「异常被捕获后
         // 继续执行」的那部分会被提前截断（M237 踩过，`test_m80_walk_exceptions` 抓到）。
-        self.execute(None)
+        let r = self.execute(None);
+        if r.is_ok() {
+            crate::feedback::收尾(self);
+        }
+        r
     }
 
     /// M351：IR 解释器的单步入口 —— 只执行当前帧的一条字节码指令就返回。
@@ -4126,7 +4146,19 @@ impl VM {
             // 每步一次写回的代价可忽略，换来的是**全部**报错自动带位置。
             self.frames[fi].ip = ip;
             let ins = &instrs[ip];
+            let pc = ip;
             ip += 1;
+
+            // M352：反馈采集（默认 `None`，仅按需开启）—— 到达该指令点时的栈顶标签
+            // （即前一条指令的结果 / 当前指令的操作数；M356–M358 的特化排序用）。
+            if self.feedback.is_some() {
+                if let Some(v) = self.stack.last() {
+                    let 标 = crate::feedback::值标签(v);
+                    if let Some(fb) = self.feedback.as_mut() {
+                        fb.记操作数类型(code_idx as u32, pc as u32, 标);
+                    }
+                }
+            }
 
             #[cfg(feature = "vmprofile")]
             {
@@ -4324,6 +4356,17 @@ impl VM {
                 }
                 op::JUMP => {
                     let t = ins.a as usize;
+                    // M352：回边 / 分支热度（先记，JIT 接走时也不丢）
+                    if self.feedback.is_some() {
+                        let 回 = t < ip;
+                        if let Some(fb) = self.feedback.as_mut() {
+                            if 回 {
+                                fb.记回边(code_idx as u32, pc as u32);
+                            } else {
+                                fb.记分支(code_idx as u32, pc as u32, true);
+                            }
+                        }
+                    }
                     #[cfg(feature = "budget")]
                     if t < ip { budget_tick!(); }   // 回跳 ⇒ 记一步
                     // M180：**回边**就是唯一的「热点信号」。
@@ -4353,7 +4396,13 @@ impl VM {
                 }
                 op::POP_JUMP_IF_FALSE => {
                     let v = self.stack.pop().unwrap_or(Val::None_);
-                    if !truthy(v) {
+                    let 真 = truthy(v);
+                    if self.feedback.is_some() {
+                        if let Some(fb) = self.feedback.as_mut() {
+                            fb.记分支(code_idx as u32, pc as u32, 真);
+                        }
+                    }
+                    if !真 {
                         let t = ins.a as usize;
                         #[cfg(feature = "budget")]
                         if t < ip { budget_tick!(); }
@@ -4362,7 +4411,13 @@ impl VM {
                 }
                 op::POP_JUMP_IF_TRUE => {
                     let v = self.stack.pop().unwrap_or(Val::None_);
-                    if truthy(v) {
+                    let 真 = truthy(v);
+                    if self.feedback.is_some() {
+                        if let Some(fb) = self.feedback.as_mut() {
+                            fb.记分支(code_idx as u32, pc as u32, 真);
+                        }
+                    }
+                    if 真 {
                         let t = ins.a as usize;
                         #[cfg(feature = "budget")]
                         if t < ip { budget_tick!(); }
@@ -4371,7 +4426,13 @@ impl VM {
                 }
                 op::JUMP_IF_FALSE_OR_POP => {
                     let top = self.stack.last().cloned().unwrap_or(Val::None_);
-                    if truthy(top) { self.stack.pop(); } else {
+                    let 真 = truthy(top);
+                    if self.feedback.is_some() {
+                        if let Some(fb) = self.feedback.as_mut() {
+                            fb.记分支(code_idx as u32, pc as u32, 真);
+                        }
+                    }
+                    if 真 { self.stack.pop(); } else {
                         let t = ins.a as usize;
                         #[cfg(feature = "budget")]
                         if t < ip { budget_tick!(); }
@@ -4437,6 +4498,14 @@ impl VM {
                                 format!("找不到名字「{gn}」"))),
                         }
                     };
+                    // M352：方法调用点的接收者标签与形状
+                    if self.feedback.is_some() {
+                        let 标 = crate::feedback::值标签(&obj);
+                        let 形 = crate::feedback::形状标签(&obj);
+                        if let Some(fb) = self.feedback.as_mut() {
+                            fb.记属性(code_idx as u32, pc as u32, 标, 形.as_deref());
+                        }
+                    }
                     let 名下标 = nbase + ins.b as usize;
                     let mut 直调: Option<(Rc<Func>, JInst)> = None;
                     let mut 属性值: Option<Val> = None;
@@ -4562,6 +4631,12 @@ impl VM {
                         }
                     }
                     if let Some((func, inst)) = 直调 {
+                        if self.feedback.is_some() {
+                            let 目标 = format!("代码#{}", func.code_idx);
+                            if let Some(fb) = self.feedback.as_mut() {
+                                fb.记调用(code_idx as u32, pc as u32, &目标);
+                            }
+                        }
                         // 不造 `Val::UserMethod`：实参就是「实例自身」一个值。
                         // M322：简单方法走 `push_method_frame_fast`（跳过通用绑定）。
                         let fn_base = self.stack.len();
@@ -4579,6 +4654,12 @@ impl VM {
                         continue;
                     }
                     let callee = 属性值.unwrap_or(Val::None_);
+                    if self.feedback.is_some() {
+                        let 目标 = crate::feedback::调用目标(&callee);
+                        if let Some(fb) = self.feedback.as_mut() {
+                            fb.记调用(code_idx as u32, pc as u32, &目标);
+                        }
+                    }
                     let fn_base = self.stack.len();
                     match callee {
                         Val::Func(f) => {
@@ -4715,6 +4796,13 @@ impl VM {
                     // 改成 pop 就是 move，零分配。
                     self.stack.truncate(fn_base + 1);
                     let fn_val = self.stack.pop().unwrap_or(Val::None_);
+                    // M352：调用点目标集合（单态/多态/超多态）
+                    if self.feedback.is_some() {
+                        let 目标 = crate::feedback::调用目标(&fn_val);
+                        if let Some(fb) = self.feedback.as_mut() {
+                            fb.记调用(code_idx as u32, pc as u32, &目标);
+                        }
+                    }
                     // **M295：无参方法调用**（`c.取()`）的直路 —— 不碰实参缓冲。
                     // 原来这条路要走「take 缓冲 → clear → extend 空切片 → 再 insert(0, 实例)
                     // → 还缓冲」，全是为了 0 个实参。这里直接拿一个一元素数组建帧。
@@ -5026,6 +5114,16 @@ impl VM {
                     self.stack.push(dict_new(pairs));
                 }
                 op::GET_ATTR => {
+                    // M352：属性读站点的接收者标签与形状
+                    if self.feedback.is_some() {
+                        if let Some(recv) = self.stack.last() {
+                            let 标 = crate::feedback::值标签(recv);
+                            let 形 = crate::feedback::形状标签(recv);
+                            if let Some(fb) = self.feedback.as_mut() {
+                                fb.记属性(code_idx as u32, pc as u32, 标, 形.as_deref());
+                            }
+                        }
+                    }
                     // **M295：内联缓存快路径**（只认实例；别的接收者一律走下面）。
                     //
                     // 命中条件见 `VM::attr_cache` 的注释 —— 三个校验全是 O(1)，
@@ -5132,6 +5230,17 @@ impl VM {
                     self.stack.push(out);
                 }
                 op::SET_ATTR => {
+                    // M352：属性写站点的接收者标签与形状（栈是 [对象, 值]）
+                    if self.feedback.is_some() {
+                        let l = self.stack.len();
+                        if l >= 2 {
+                            let 标 = crate::feedback::值标签(&self.stack[l - 2]);
+                            let 形 = crate::feedback::形状标签(&self.stack[l - 2]);
+                            if let Some(fb) = self.feedback.as_mut() {
+                                fb.记属性(code_idx as u32, pc as u32, 标, 形.as_deref());
+                            }
+                        }
+                    }
                     let val = self.stack.pop().unwrap_or(Val::None_);
                     let obj = self.stack.pop().unwrap_or(Val::None_);
                     let name = &self.module.names[nbase + ins.a as usize];
@@ -5141,6 +5250,12 @@ impl VM {
                     let idx = self.stack.pop().unwrap_or(Val::None_);
                     let obj = self.stack.pop().unwrap_or(Val::None_);
                     let out = get_item(obj, idx)?;
+                    if self.feedback.is_some() {
+                        let 标 = crate::feedback::值标签(&out);
+                        if let Some(fb) = self.feedback.as_mut() {
+                            fb.记元素(code_idx as u32, pc as u32, 标);
+                        }
+                    }
                     self.stack.push(out);
                 }
                 op::SET_ITEM => {
@@ -5201,8 +5316,22 @@ impl VM {
                 op::FOR_ITER => {
                     let next = iter_next(self.stack.last_mut().unwrap())?;
                     match next {
-                        Some(v) => self.stack.push(v),
+                        Some(v) => {
+                            if self.feedback.is_some() {
+                                let 标 = crate::feedback::值标签(&v);
+                                if let Some(fb) = self.feedback.as_mut() {
+                                    fb.记元素(code_idx as u32, pc as u32, 标);
+                                    fb.记分支(code_idx as u32, pc as u32, true);
+                                }
+                            }
+                            self.stack.push(v)
+                        }
                         None => {
+                            if self.feedback.is_some() {
+                                if let Some(fb) = self.feedback.as_mut() {
+                                    fb.记分支(code_idx as u32, pc as u32, false);
+                                }
+                            }
                             self.stack.pop();
                             let t = ins.a as usize;
                             #[cfg(feature = "budget")]
@@ -10356,6 +10485,11 @@ pub fn ir_自检() -> Result<String, String> {
     crate::ir::自检()
 }
 
+/// M352：反馈档案自检（`--feedback-selftest`）。
+pub fn feedback_自检() -> Result<String, String> {
+    crate::feedback::自检()
+}
+
 #[cfg(not(feature = "jit"))]
 pub fn jit_selftest() -> Result<i64, String> {
     Err("这个构建没有编进 JIT（`jit` 特性是关的）".to_string())
@@ -10475,7 +10609,12 @@ pub fn 编译到字节码(源: &str, 名: &str) -> Result<String, String> {
 }
 
 pub fn load_module(json_text: &str) -> Result<VM, String> {
-    解析字节码(json_text).map(VM::new)
+    let mut vm = 解析字节码(json_text).map(VM::new)?;
+    if crate::feedback::需摘要() {
+        // 兜底摘要：JSON 字节码文本的 sha256；CLI 源码路径稍后用规范 JBC 字节覆盖。
+        vm.bytecode_sha256 = crate::crypto::sha256(json_text.as_bytes());
+    }
+    Ok(vm)
 }
 
 /// 按字节加载字节码（M325）：以 `JBC` 开头走 JBC v1 二进制解码，其余按 UTF-8
@@ -10486,8 +10625,20 @@ pub fn load_module(json_text: &str) -> Result<VM, String> {
 pub fn load_module_bytes(data: &[u8]) -> Result<VM, String> {
     if data.starts_with(b"JBC") {
         let m = jishi_frontend::jbc::loads_jbc(data)?;
+        let 摘要 = if crate::feedback::需摘要() {
+            // 规范 JBC 字节的摘要（与 dump_jbc 的输出一致，不受输入封装影响）
+            jishi_frontend::jbc::dump_jbc(&m)
+                .map(|b| crate::crypto::sha256(&b))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let json = jishi_frontend::serialize::dump_json(&m);
-        return 解析字节码(&json).map(VM::new);
+        let mut vm = 解析字节码(&json).map(VM::new)?;
+        if !摘要.is_empty() {
+            vm.bytecode_sha256 = 摘要;
+        }
+        return Ok(vm);
     }
     let text = std::str::from_utf8(data).map_err(|_| {
         "这些字节不是 UTF-8 文本，也不是 JBC 字节码（魔数应为 JBC1）".to_string()

@@ -347,6 +347,7 @@ fn usage() {
     eprintln!("      jishi-rs --load-bytecode <字节码.json|字节码.jbc>");
     eprintln!("      jishi-rs --前端 rust|自举 [文件]  # M331：自举=开发树固定种子前端（默认 rust）");
     eprintln!("      jishi-rs --ir-selftest   # M351：执行 IR 验证器/提升自检");
+    eprintln!("      jishi-rs --feedback-selftest  # M352：反馈档案采集/往返/损坏矩阵自检");
     eprintln!("      jishi-rs --dump-stdlib / --dump-methods / --dump-builtins");
     eprintln!("      jishi-rs 错误 [码]        # 查错误码（R7.1-b）");
     eprintln!("      jishi-rs 源码静态检查 [路径...] [--json]   # 源码检查（R7.1-c）");
@@ -664,6 +665,19 @@ fn main() -> ExitCode {
     // M351：执行 IR 自检（验证器接受合法 IR、逐类拒绝被破坏的 IR 且不 panic）
     if args[1] == "--ir-selftest" || args[1] == "--ir_selftest" {
         return match jishi_ffi::ir_自检() {
+            Ok(s) => {
+                println!("{s}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    // M352：反馈档案自检（采集上界/饱和/往返/损坏矩阵，不依赖外部环境）
+    if args[1] == "--feedback-selftest" || args[1] == "--feedback_selftest" {
+        return match jishi_ffi::feedback_自检() {
             Ok(s) => {
                 println!("{s}");
                 ExitCode::SUCCESS

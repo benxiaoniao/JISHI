@@ -236,4 +236,4 @@ def test_文档与D208路径图同步():
     rd = _读("README.md")
     assert "D208" in rd and "M351" in rd
     ag = _读("AGENTS.md")
-    assert "M351 ✅ 已交付" in ag and "下一站 **M352**" in ag
+    assert "M351 ✅ 已交付" in ag and ("下一站 **M352**" in ag or "**下一站** **M352**" in ag)
