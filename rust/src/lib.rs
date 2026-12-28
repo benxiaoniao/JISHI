@@ -1280,6 +1280,8 @@ struct Func {
     defaults: Option<Vec<Val>>,
     /// 身份序号（M32）：见 `NEXT_OBJ_ID`
     id: usize,
+    /// M356：Tier 2 数值可试标记（0 未知 / 1 不可 / 2 可；避免每次调用重复扫字节码）
+    t2可试: std::cell::Cell<u8>,
 }
 
 /// 类。
@@ -2836,6 +2838,26 @@ struct Handler {
 // 虚拟机
 // ---------------------------------------------------------------------------
 
+/// M356：单个数值调用点的单态缓存项。
+#[cfg(feature = "jit")]
+struct 数值调用缓存项 {
+    键: u64,
+    函数地址: usize,
+    代码号: usize,
+    已编: std::rc::Rc<crate::codegen::已编函数>,
+}
+
+#[cfg(feature = "jit")]
+impl 数值调用缓存项 {
+    fn 速算(&self, f: &Rc<Func>, 键: u64) -> bool {
+        self.键 == 键
+            && self.代码号 == f.code_idx
+            && self.函数地址 == std::rc::Rc::as_ptr(f) as usize
+            && f.defaults.is_none()
+            && f.cells.is_empty()
+    }
+}
+
 pub struct VM {
     /// ⚠️ `Rc` 而不是裸 `Module`：`execute_frame` 每次进帧都要长期借用指令数组
     /// （循环体里到处是 `&mut self` 的方法调用，直接借 `self.module` 会打架）。
@@ -2959,6 +2981,10 @@ pub struct VM {
     /// M353：Tier 1 基线整函数 JIT（热度 / 已编 / 封存；`--不用jit`/`JISHI_JIT=0` 一并关）。
     #[cfg(feature = "jit")]
     tier1: crate::codegen::状态,
+    /// M356：Tier 2 数值函数调用点的**单态直调缓存**（键=调用点，校验函数身份；
+    /// 多态/换目标即未命中 → 走通用路径，不缓存错误结果）。
+    #[cfg(feature = "jit")]
+    t2缓存: Vec<Option<数值调用缓存项>>,
     /// M354：`--aot <产物>` 校验通过后装载的 AOT 函数（`None` = 无 / 禁用 / 校验失败回退）。
     aot: Option<Box<crate::aot::已装载>>,
 }
@@ -3023,6 +3049,8 @@ impl VM {
             loaded_feedback: None,
             #[cfg(feature = "jit")]
             tier1: crate::codegen::状态::新(),
+            #[cfg(feature = "jit")]
+            t2缓存: (0..64).map(|_| None).collect(),
             aot: None,
         }
     }
@@ -3469,6 +3497,165 @@ impl VM {
             }
             None
         }
+    }
+
+    /// M356：调用点单态直调缓存（命中时直接进已编数值函数；未命中/多态走通用路径）。
+    #[cfg(feature = "jit")]
+    fn 试tier2_调用点(
+        &mut self,
+        f: &Rc<Func>,
+        实参: &[Val],
+        源码号: usize,
+        位: usize,
+    ) -> Option<Val> {
+        if !self.tier1.数值开着() {
+            return None;
+        }
+        if f.t2可试.get() == 1 {
+            return None;
+        }
+        let 键 = ((源码号 as u64) << 32) ^ (位 as u64);
+        let 桶 = ((键.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58) as usize & 63;
+        if let Some(项) = self.t2缓存[桶].as_ref() {
+            if 项.速算(f, 键) {
+                let cf = std::rc::Rc::clone(&项.已编);
+                let 模块 = Rc::clone(&self.module);
+                if let Some(v) = self.tier1.试跑数值(&cf, &模块, 实参, f.code_idx) {
+                    return Some(v);
+                }
+                if self.jit.调试么() {
+                    eprintln!(
+                        "[jit] tier2 代码 {}（{}）去优化：守卫#{}（交回下一层）",
+                        f.code_idx,
+                        f.name,
+                        self.tier1.上次守卫()
+                    );
+                }
+                return None;
+            }
+        }
+        let 值 = self.试tier2(f, 实参)?;
+        if let Some(cf) = self.tier1.数值已编取(f.code_idx) {
+            self.t2缓存[桶] = Some(数值调用缓存项 {
+                键,
+                函数地址: std::rc::Rc::as_ptr(f) as usize,
+                代码号: f.code_idx,
+                已编: cf,
+            });
+        }
+        Some(值)
+    }
+
+    /// M356：Tier 2 数值特化 JIT（反馈稳定的纯数值函数 → 拆箱数值机器码）。
+    /// `Some(结果)` = 特化码跑完；`None` = 非数值子集/未达升级阈值/去优化，交给后续路径。
+    #[cfg(feature = "jit")]
+    fn 试tier2(&mut self, f: &Rc<Func>, 实参: &[Val]) -> Option<Val> {
+        if !self.tier1.数值开着() {
+            return None;
+        }
+        if f.defaults.is_some() || !f.cells.is_empty() {
+            return None;
+        }
+        let 模块 = Rc::clone(&self.module);
+        let code = 模块.codes.get(f.code_idx)?;
+        if 实参.len() != code.params.len() {
+            return None;
+        }
+        if code.param_kind.iter().any(|k| *k != 0) || code.param_cell.iter().any(|c| *c >= 0) {
+            return None;
+        }
+        if code.params.is_empty() {
+            return None;
+        }
+        // 便宜的前置过滤（每个代码对象只扫一次字节码）：常见非纯数值构造直接不观察
+        let 可 = match self.tier1.数值可试(f.code_idx) {
+            Some(b) => b,
+            None => {
+                let b = !code.instrs.iter().any(|i| {
+                    matches!(
+                        i.op,
+                        x if x == op::CALL
+                            || x == op::CALLM_FF
+                            || x == op::CALLM_GG
+                            || x == op::LOAD_GLOBAL
+                            || x == op::STORE_GLOBAL
+                            || x == op::GET_ATTR
+                            || x == op::SET_ATTR
+                            || x == op::GET_ITEM
+                            || x == op::SET_ITEM
+                            || x == op::GET_ITER
+                            || x == op::IMPORT
+                            || x == op::MAKE_FUNCTION
+                            || x == op::LOAD_DEREF
+                            || x == op::STORE_DEREF
+                            || x == op::LOAD_CELL
+                            || x == op::NEW_CELL
+                    )
+                });
+                self.tier1.记数值可试(f.code_idx, b);
+                b
+            }
+        };
+        f.t2可试.set(if 可 { 2 } else { 1 });
+        if !可 {
+            return None;
+        }
+        // 先无分配过滤：特殊方法/引用实参的纯函数（旧 JIT 场景）不观察数值特化
+        if 实参.iter().any(|a| crate::codegen::num::形从值(a).is_none()) {
+            return None;
+        }
+        let 形们: Vec<Option<crate::codegen::num::形>> =
+            实参.iter().map(crate::codegen::num::形从值).collect();
+        let cf = match self.tier1.数值查(f.code_idx, &形们) {
+            crate::codegen::数值查果::不编 => return None,
+            crate::codegen::数值查果::已编(cf) => cf,
+            crate::codegen::数值查果::试编(签名) => {
+                let 基 = self.tier1.取守卫基();
+                match crate::codegen::编译数值代码(&模块, f.code_idx, &签名, 基) {
+                    Ok(cf) => {
+                        let n = cf.守卫们.len() as u32;
+                        if self.jit.调试么() {
+                            eprintln!(
+                                "[jit] tier2 代码 {}（{}）：编好了（{} 字节，{} 守卫）",
+                                f.code_idx, code.name, cf.字节数(), n
+                            );
+                        }
+                        self.tier1.提交守卫数(n);
+                        self.tier1.存数值编好(f.code_idx, cf);
+                    }
+                    Err(因) => {
+                        if self.jit.调试么() {
+                            eprintln!("[jit] tier2 代码 {}（{}）封存：{因}", f.code_idx, code.name);
+                        }
+                        self.tier1.存数值封存(f.code_idx, 因);
+                        return None;
+                    }
+                }
+                match self.tier1.数值查(f.code_idx, &形们) {
+                    crate::codegen::数值查果::已编(cf) => cf,
+                    _ => return None,
+                }
+            }
+        };
+        let 果 = self.tier1.试跑数值(&cf, &模块, 实参, f.code_idx);
+        if 果.is_none() && self.jit.调试么() {
+            let g = self.tier1.上次守卫();
+            let 描 = if g == 0 {
+                "守卫#0".to_string()
+            } else {
+                cf.守卫们
+                    .iter()
+                    .enumerate()
+                    .find(|(i, _)| cf.守卫基 + *i as u32 + 1 == g as u32)
+                    .map(|(_, d)| format!("守卫#{g} 状态#{} 种类={}", d.状态, d.种类))
+                    .unwrap_or_else(|| format!("守卫#{g}"))
+            };
+            eprintln!(
+                "[jit] tier2 代码 {}（{}）去优化：{}（交回下一层）",
+                f.code_idx, code.name, 描
+            );
+        }
+        果
     }
 
     /// M353：Tier 1 基线整函数 JIT。`Some(结果)` 表示已编机器码跑完；`None` 一律交回
@@ -4951,6 +5138,13 @@ impl VM {
                             self.stack.push(v);
                             continue;
                         }
+                        // M356：旧 JIT 接不住（或未到其阈值）的纯数值函数走 Tier 2
+                        // （调用点单态直调缓存 + 拆箱快路径）
+                        if let Some(v) = self.试tier2_调用点(f, &参, code_idx, pc) {
+                            self.arg_buf = 参;
+                            self.stack.push(v);
+                            continue;
+                        }
                         // M353：旧 JIT 接不住的纯函数走 Tier 1 整函数基线 JIT
                         if let Some(v) = self.试tier1(f, &参) {
                             self.arg_buf = 参;
@@ -5197,6 +5391,7 @@ impl VM {
                     crate::vmprof::记分配(crate::vmprof::类_闭包, 0);
                     self.stack.push(Val::Func(Rc::new(Func {
                         name, code_idx, cells, defaults, id: next_obj_id(),
+                        t2可试: std::cell::Cell::new(0),
                     })));
                 }
                 op::BUILD_LIST => {

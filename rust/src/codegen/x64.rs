@@ -550,3 +550,621 @@ pub fn 编译(ir: &irt::函数, module: &Module, param_local: &[i64]) -> Result<
     let 产物 = 编译字节(ir, module, param_local)?;
     编译为函数(&产物).ok_or_else(|| "申请可执行内存失败".to_string())
 }
+
+// ===========================================================================
+// M356：Tier 2 数值特化后端（x64）
+// ===========================================================================
+
+use super::num::{形, 强制模式, 常量值, 数值终结, 数值指令, 数值计划};
+
+// 额外寄存器（callee-saved；基址寄存器避开 r12：modrm r/m=4 要 SIB）
+const RCX: u8 = 1;
+const RDX: u8 = 2;
+const RBX: u8 = 3;
+const R13_: u8 = 13; // raw_vals
+const R14_: u8 = 14; // raw_locals
+const R15_: u8 = 15; // local_set
+
+fn 置信编号(守卫基: u32, 守卫: u32) -> u32 {
+    守卫基 + 守卫 + 1
+}
+
+impl 发 {
+    fn mov_ri64(&mut self, d: u8, v: u64) {
+        self.rex(true, false, false, d >= 8);
+        self.b(0xB8 | (d & 7));
+        self.码.extend_from_slice(&v.to_le_bytes());
+    }
+    fn push_r(&mut self, r: u8) {
+        if r >= 8 { self.b(0x41); }
+        self.b(0x50 | (r & 7));
+    }
+    fn pop_r(&mut self, r: u8) {
+        if r >= 8 { self.b(0x41); }
+        self.b(0x58 | (r & 7));
+    }
+    fn add_rr(&mut self, d: u8, s: u8) {
+        self.rex(true, s >= 8, false, d >= 8);
+        self.b(0x01);
+        self.modrm(0b11, s, d);
+    }
+    fn sub_rr(&mut self, d: u8, s: u8) {
+        self.rex(true, s >= 8, false, d >= 8);
+        self.b(0x29);
+        self.modrm(0b11, s, d);
+    }
+    fn xor_rr(&mut self, d: u8, s: u8) {
+        self.rex(true, s >= 8, false, d >= 8);
+        self.b(0x31);
+        self.modrm(0b11, s, d);
+    }
+    fn xor_imm8(&mut self, d: u8, v: u8) {
+        self.rex(true, false, false, d >= 8);
+        self.b(0x83);
+        self.modrm(0b11, 6, d);
+        self.b(v);
+    }
+    fn imul_rr(&mut self, d: u8, s: u8) {
+        self.rex(true, d >= 8, false, s >= 8);
+        self.b(0x0F);
+        self.b(0xAF);
+        self.modrm(0b11, d, s);
+    }
+    fn neg_r(&mut self, d: u8) {
+        self.rex(true, false, false, d >= 8);
+        self.b(0xF7);
+        self.modrm(0b11, 3, d);
+    }
+    fn cqo(&mut self) {
+        self.b(0x48);
+        self.b(0x99);
+    }
+    fn idiv_r(&mut self, r: u8) {
+        self.rex(true, false, false, r >= 8);
+        self.b(0xF7);
+        self.modrm(0b11, 7, r);
+    }
+    fn test_rr2(&mut self, a: u8, b: u8) {
+        self.rex(true, b >= 8, false, a >= 8);
+        self.b(0x85);
+        self.modrm(0b11, b, a);
+    }
+    fn sar_imm(&mut self, d: u8, imm: u8) {
+        self.rex(true, false, false, d >= 8);
+        self.b(0xC1);
+        self.modrm(0b11, 7, d);
+        self.b(imm);
+    }
+    fn sete_al(&mut self, cc: u8) {
+        self.b(0x0F);
+        self.b(0x90 | (cc & 0xF));
+        self.b(0xC0);
+    }
+    fn movzx_eax_al(&mut self) {
+        self.b(0x0F);
+        self.b(0xB6);
+        self.b(0xC0);
+    }
+    fn add_rsp(&mut self, imm: u8) {
+        self.b(0x48);
+        self.b(0x83);
+        self.b(0xC4);
+        self.b(imm);
+    }
+    fn movq_xmm_r(&mut self, xmm: u8, r: u8) {
+        self.b(0x66);
+        self.rex(true, xmm >= 8, false, r >= 8);
+        self.b(0x0F);
+        self.b(0x6E);
+        self.modrm(0b11, xmm & 7, r);
+    }
+    fn movq_r_xmm(&mut self, r: u8, xmm: u8) {
+        self.b(0x66);
+        self.rex(true, xmm >= 8, false, r >= 8);
+        self.b(0x0F);
+        self.b(0x7E);
+        self.modrm(0b11, xmm & 7, r);
+    }
+    fn cvtsi2sd(&mut self, xmm: u8, r: u8) {
+        self.b(0xF2);
+        self.rex(true, xmm >= 8, false, r >= 8);
+        self.b(0x0F);
+        self.b(0x2A);
+        self.modrm(0b11, xmm & 7, r);
+    }
+    fn sd_arith(&mut self, op: u8, d: u8, s: u8) {
+        // op: 0x58 add, 0x5C sub, 0x59 mul, 0x5E div
+        self.b(0xF2);
+        if d >= 8 || s >= 8 {
+            self.rex(false, d >= 8, false, s >= 8);
+        }
+        self.b(0x0F);
+        self.b(op);
+        self.modrm(0b11, d & 7, s & 7);
+    }
+    fn ucomisd(&mut self, a: u8, b_: u8) {
+        self.b(0x66);
+        if a >= 8 || b_ >= 8 {
+            self.rex(false, a >= 8, false, b_ >= 8);
+        }
+        self.b(0x0F);
+        self.b(0x2E);
+        self.modrm(0b11, a & 7, b_ & 7);
+    }
+}
+
+/// 条件跳码（0F 8x 的第二字节）。
+fn 条件码台(op: i64) -> u8 {
+    match op {
+        0 => 0x84, // je
+        1 => 0x85, // jne
+        2 => 0x8C, // jl
+        3 => 0x8F, // jg
+        4 => 0x8E, // jle
+        5 => 0x8D, // jge
+        _ => 0x84,
+    }
+}
+fn 置位码台(op: i64) -> u8 {
+    match op {
+        0 => 0x94,
+        1 => 0x95,
+        2 => 0x9C,
+        3 => 0x9F,
+        4 => 0x9E,
+        5 => 0x9D,
+        _ => 0x94,
+    }
+}
+
+/// 守卫失败：把守卫号写进 `ctx.last_guard` 并跳到去优化标。
+fn 发守卫失败(f: &mut 发, gid: u32, 去优化: u16) {
+    f.mov_ri32(RAX, gid as i32);
+    f.存32(RBX, 偏_末守卫 as i32, RAX);
+    f.jmp(去优化);
+}
+
+/// 条件满足（`pass_op` 条件跳）则过；否则失败段。
+fn 发守卫跳(f: &mut 发, pass_op: u8, gid: u32, 去优化: u16) {
+    let 过 = f.新标();
+    f.jcc(pass_op, 过);
+    发守卫失败(f, gid, 去优化);
+    f.打标(过);
+}
+
+/// 强制去优化注入（仅当环境变量开着时编译进来）：位图首次到达 → 去优化一次。
+fn 发强制检查(f: &mut 发, 强迫: 强制模式, gid: u32, 状态: u32, 去优化: u16) {
+    let 要 = match 强迫 {
+        强制模式::无 => return,
+        强制模式::全部 => true,
+        强制模式::指定(s) => s == 状态,
+    };
+    if !要 {
+        return;
+    }
+    let idx = (gid as u64).saturating_sub(1);
+    let word = (idx / 64) as i32;
+    let bit = idx % 64;
+    let 过 = f.新标();
+    f.取32(RDX, RBX, 偏_强制集 as i32);
+    f.取32(RAX, RDX, word * 8);
+    f.mov_ri64(R10, 1u64 << bit);
+    f.test_rr2(RAX, R10);
+    f.jnz(过);
+    f.or_rr(RAX, R10);
+    f.存32(RDX, word * 8, RAX);
+    发守卫失败(f, gid, 去优化);
+    f.打标(过);
+}
+
+fn 发数值字节(计划: &数值计划, 守卫基: u32, 强迫: 强制模式) -> Result<Vec<u8>, String> {
+    let 块数 = 计划.块.len();
+    let 成功标 = 块数 as u16;
+    let 去优化标 = (块数 + 1) as u16;
+    let mut f = 发::new(块数 + 2);
+    let 尾声标 = f.新标();
+
+    // ---- 序言 ----
+    f.b(0x55); // push rbp
+    f.b(0x48); f.b(0x89); f.b(0xE5); // mov rbp, rsp
+    f.push_r(RBX);
+    f.push_r(R13_);
+    f.push_r(R14_);
+    f.push_r(R15_);
+    f.b(0x48); f.b(0x83); f.b(0xEC); f.b(48); // sub rsp, 48
+    f.mov_rr(RBX, 参1); // rbx = ctx
+    f.取32(R13_, RBX, 偏_数值值 as i32);
+    f.取32(R14_, RBX, 偏_数值局部 as i32);
+    f.取32(R15_, RBX, 偏_已赋值 as i32); // r15 = local_set
+
+    // ---- 入参守卫 + 装数值局部槽 ----
+    for (i, &(slot, 形, 状态)) in 计划.参数.iter().enumerate() {
+        let gid = 置信编号(守卫基, i as u32);
+        发强制检查(&mut f, 强迫, gid, 状态, 去优化标);
+        f.取32(R10, RBX, 偏_局部 as i32); // 槽值 locals
+        let 基 = slot as i32 * 24;
+        match 形 {
+            形::整 => {
+                f.取32(RAX, R10, 基);
+                f.cmp_rax_imm8(0);
+                发守卫跳(&mut f, 0x84, gid, 去优化标); // je pass
+                f.取32(RAX, R10, 基 + 8);
+                f.取32(R11, R10, 基 + 16);
+                f.mov_rr(RDX, RAX);
+                f.sar_imm(RDX, 63);
+                f.cmp_rr(R11, RDX);
+                发守卫跳(&mut f, 0x84, gid, 去优化标); // je pass
+                f.存32(R14_, slot as i32 * 8, RAX);
+            }
+            形::浮 => {
+                f.取32(RAX, R10, 基);
+                f.cmp_rax_imm8(1);
+                发守卫跳(&mut f, 0x84, gid, 去优化标);
+                f.取32(RAX, R10, 基 + 8);
+                f.存32(R14_, slot as i32 * 8, RAX);
+            }
+            形::布尔 => {
+                f.取32(RAX, R10, 基);
+                f.cmp_rax_imm8(2);
+                发守卫跳(&mut f, 0x84, gid, 去优化标);
+                f.取32(RAX, R10, 基 + 8);
+                f.cmp_rax_imm8(1);
+                发守卫跳(&mut f, 0x8E, gid, 去优化标); // jle pass（a≤1）
+                f.存32(R14_, slot as i32 * 8, RAX);
+            }
+        }
+    }
+
+    // ---- 常量入口预装 ----
+    for &(dst, v) in &计划.常量们 {
+        let bits = match v {
+            常量值::整(x) => x as u64,
+            常量值::浮(bits) => bits,
+            常量值::布尔(b) => if b { 1 } else { 0 },
+        };
+        f.mov_ri64(RAX, bits);
+        f.存32(R13_, dst as i32 * 8, RAX);
+    }
+
+    // ---- 基本块 ----
+    for b in &计划.块 {
+        let 本标 = u16::try_from(b.id).map_err(|_| "块号超出 u16".to_string())?;
+        f.打标(本标);
+        for ins in &b.指令 {
+            match ins {
+                数值指令::读槽 { slot, dst, 形: _, 状态, 守卫 } => {
+                    if let Some(g) = 守卫 {
+                        let gid = 置信编号(守卫基, *g);
+                        发强制检查(&mut f, 强迫, gid, *状态, 去优化标);
+                        f.读字节(RAX, R15_, *slot as i32);
+                        f.test_rr(RAX);
+                        发守卫跳(&mut f, 0x85, gid, 去优化标); // jne pass
+                    }
+                    f.取32(RAX, R14_, *slot as i32 * 8);
+                    f.存32(R13_, *dst as i32 * 8, RAX);
+                }
+                数值指令::写槽 { slot, src } => {
+                    f.取32(RAX, R13_, *src as i32 * 8);
+                    f.存32(R14_, *slot as i32 * 8, RAX);
+                    f.存字节立即(R15_, *slot as i32, 1);
+                }
+                数值指令::二元 {
+                    op, 左, 右, 左形, 右形, 结果形, dst, 状态, 守卫,
+                } => {
+                    if let Some(g) = 守卫 {
+                        let gid = 置信编号(守卫基, *g);
+                        发强制检查(&mut f, 强迫, gid, *状态, 去优化标);
+                    }
+                    let gid = 守卫.map(|g| 置信编号(守卫基, g)).unwrap_or(0);
+                    f.取32(RAX, R13_, *左 as i32 * 8);
+                    f.取32(RCX, R13_, *右 as i32 * 8);
+                    match *op {
+                        0 | 1 | 2 if *左形 == 形::整 && *右形 == 形::整 => {
+                            match *op {
+                                0 => f.add_rr(RAX, RCX),
+                                1 => f.sub_rr(RAX, RCX),
+                                _ => f.imul_rr(RAX, RCX),
+                            }
+                            发守卫跳(&mut f, 0x81, gid, 去优化标); // jno pass
+                            f.存32(R13_, *dst as i32 * 8, RAX);
+                        }
+                        3 => {
+                            if *左形 == 形::整 && *右形 == 形::整 {
+                                f.test_rr(RCX);
+                                发守卫跳(&mut f, 0x85, gid, 去优化标); // jnz pass
+                                f.cvtsi2sd(0, RAX);
+                                f.cvtsi2sd(1, RCX);
+                            } else {
+                                if *左形 == 形::整 { f.cvtsi2sd(0, RAX); } else { f.movq_xmm_r(0, RAX); }
+                                if *右形 == 形::整 { f.cvtsi2sd(1, RCX); } else { f.movq_xmm_r(1, RCX); }
+                                f.movq_r_xmm(R10, 1);
+                                f.add_rr(R10, R10);
+                                f.test_rr(R10);
+                                发守卫跳(&mut f, 0x85, gid, 去优化标);
+                            }
+                            f.sd_arith(0x5E, 0, 1);
+                            f.movq_r_xmm(RAX, 0);
+                            f.存32(R13_, *dst as i32 * 8, RAX);
+                        }
+                        4 | 5 if *左形 == 形::整 && *右形 == 形::整 => {
+                            let 过1 = f.新标();
+                            f.test_rr(RCX);
+                            f.jnz(过1);
+                            发守卫失败(&mut f, gid, 去优化标);
+                            f.打标(过1);
+                            let 过2 = f.新标();
+                            f.mov_ri64(R11, u64::MAX); // -1
+                            f.cmp_rr(RCX, R11);
+                            f.jnz(过2);
+                            f.mov_ri64(R11, (i64::MIN) as u64);
+                            f.cmp_rr(RAX, R11);
+                            f.jnz(过2);
+                            发守卫失败(&mut f, gid, 去优化标);
+                            f.打标(过2);
+                            f.cqo();
+                            f.idiv_r(RCX);
+                            if *op == 4 {
+                                let 过3 = f.新标();
+                                f.test_rr(RDX);
+                                f.jz(过3);
+                                f.mov_rr(R11, RDX);
+                                f.xor_rr(R11, RCX);
+                                f.test_rr(R11);
+                                f.jcc(0x89, 过3); // jns
+                                f.mov_ri64(R11, 1);
+                                f.sub_rr(RAX, R11);
+                                f.打标(过3);
+                                f.存32(R13_, *dst as i32 * 8, RAX);
+                            } else {
+                                let 过3 = f.新标();
+                                f.test_rr(RDX);
+                                f.jz(过3);
+                                f.mov_rr(R11, RDX);
+                                f.xor_rr(R11, RCX);
+                                f.test_rr(R11);
+                                f.jcc(0x89, 过3);
+                                f.add_rr(RDX, RCX);
+                                f.打标(过3);
+                                f.存32(R13_, *dst as i32 * 8, RDX);
+                            }
+                        }
+                        0 | 1 | 2 => {
+                            // 浮点/混合加法族
+                            let 转 = |f: &mut 发, f形: 形, 源: u8, 目的: u8| {
+                                if f形 == 形::整 {
+                                    f.cvtsi2sd(目的, 源);
+                                } else {
+                                    f.movq_xmm_r(目的, 源);
+                                }
+                            };
+                            转(&mut f, *左形, RAX, 0);
+                            转(&mut f, *右形, RCX, 1);
+                            let code = match *op { 0 => 0x58, 1 => 0x5C, _ => 0x59 };
+                            f.sd_arith(code, 0, 1);
+                            f.movq_r_xmm(RAX, 0);
+                            f.存32(R13_, *dst as i32 * 8, RAX);
+                        }
+                        _ => return Err("二元特化码不在支持范围".to_string()),
+                    }
+                    let _ = 结果形;
+                }
+                数值指令::一元 { op, 源, 源形, 结果形, dst, 状态, 守卫 } => {
+                    if let Some(g) = 守卫 {
+                        let gid = 置信编号(守卫基, *g);
+                        发强制检查(&mut f, 强迫, gid, *状态, 去优化标);
+                    }
+                    let gid = 守卫.map(|g| 置信编号(守卫基, g)).unwrap_or(0);
+                    f.取32(RAX, R13_, *源 as i32 * 8);
+                    if *op == 0 {
+                        if *源形 == 形::整 {
+                            f.neg_r(RAX);
+                            发守卫跳(&mut f, 0x81, gid, 去优化标); // jno
+                        } else {
+                            f.mov_ri64(R11, 0x8000_0000_0000_0000);
+                            f.xor_rr(RAX, R11);
+                        }
+                        f.存32(R13_, *dst as i32 * 8, RAX);
+                    } else {
+                        match *源形 {
+                            形::布尔 => {
+                                f.xor_imm8(RAX, 1);
+                            }
+                            形::整 => {
+                                f.cmp_rax_imm8(0);
+                                f.sete_al(0x94);
+                                f.movzx_eax_al();
+                            }
+                            形::浮 => {
+                                f.add_rr(RAX, RAX);
+                                f.cmp_rax_imm8(0);
+                                f.sete_al(0x94);
+                                f.movzx_eax_al();
+                            }
+                        }
+                        f.存32(R13_, *dst as i32 * 8, RAX);
+                    }
+                    let _ = 结果形;
+                }
+                数值指令::比较 { op, 左, 右, 左形, 右形, dst, 状态: _ } => {
+                    f.取32(RAX, R13_, *左 as i32 * 8);
+                    f.取32(RCX, R13_, *右 as i32 * 8);
+                    if *左形 == 形::整 && *右形 == 形::整 {
+                        f.cmp_rr(RAX, RCX);
+                        f.sete_al(置位码台(*op));
+                        f.movzx_eax_al();
+                        f.存32(R13_, *dst as i32 * 8, RAX);
+                    } else {
+                        if *左形 == 形::整 { f.cvtsi2sd(0, RAX); } else { f.movq_xmm_r(0, RAX); }
+                        if *右形 == 形::整 { f.cvtsi2sd(1, RCX); } else { f.movq_xmm_r(1, RCX); }
+                        f.ucomisd(0, 1);
+                        let 真 = f.新标();
+                        let 假 = f.新标();
+                        let 汇 = f.新标();
+                        match *op {
+                            0 => {
+                                f.jcc(0x8A, 假); // jp
+                                f.jcc(0x85, 假); // jne
+                                f.jmp(真);
+                            }
+                            1 => {
+                                f.jcc(0x8A, 真);
+                                f.jcc(0x85, 真);
+                                f.jmp(假);
+                            }
+                            2 => {
+                                f.jcc(0x8A, 假);
+                                f.jcc(0x82, 真); // jb
+                                f.jmp(假);
+                            }
+                            3 => {
+                                f.jcc(0x8A, 假);
+                                f.jcc(0x87, 真); // ja
+                                f.jmp(假);
+                            }
+                            4 => {
+                                f.jcc(0x8A, 假);
+                                f.jcc(0x86, 真); // jbe
+                                f.jmp(假);
+                            }
+                            _ => {
+                                f.jcc(0x8A, 假);
+                                f.jcc(0x83, 真); // jae
+                                f.jmp(假);
+                            }
+                        }
+                        f.打标(真);
+                        f.mov_ri32(RAX, 1);
+                        f.jmp(汇);
+                        f.打标(假);
+                        f.mov_ri32(RAX, 0);
+                        f.打标(汇);
+                        f.存32(R13_, *dst as i32 * 8, RAX);
+                    }
+                }
+                数值指令::真值 { 源, 源形, dst } => {
+                    f.取32(RAX, R13_, *源 as i32 * 8);
+                    match *源形 {
+                        形::布尔 => {}
+                        形::整 => {
+                            f.test_rr(RAX);
+                            f.sete_al(0x95); // setne
+                            f.movzx_eax_al();
+                        }
+                        形::浮 => {
+                            f.add_rr(RAX, RAX);
+                            f.test_rr(RAX);
+                            f.sete_al(0x95);
+                            f.movzx_eax_al();
+                        }
+                    }
+                    f.存32(R13_, *dst as i32 * 8, RAX);
+                }
+            }
+        }
+        match &b.终结 {
+            数值终结::跳(t) => {
+                let 标 = u16::try_from(*t).map_err(|_| "块号超出 u16".to_string())?;
+                f.jmp(标);
+            }
+            数值终结::条件跳 { 值, 形, 真, 假 } => {
+                let 真标 = u16::try_from(*真).map_err(|_| "块号超出 u16".to_string())?;
+                let 假标 = u16::try_from(*假).map_err(|_| "块号超出 u16".to_string())?;
+                f.取32(RAX, R13_, *值 as i32 * 8);
+                if *形 == 形::浮 {
+                    f.add_rr(RAX, RAX);
+                }
+                f.test_rr(RAX);
+                f.jnz(真标);
+                f.jmp(假标);
+            }
+            数值终结::条件跳比较 { op, 左, 右, 左形, 右形, 真, 假 } => {
+                let 真标 = u16::try_from(*真).map_err(|_| "块号超出 u16".to_string())?;
+                let 假标 = u16::try_from(*假).map_err(|_| "块号超出 u16".to_string())?;
+                f.取32(RAX, R13_, *左 as i32 * 8);
+                f.取32(RCX, R13_, *右 as i32 * 8);
+                if *左形 == 形::整 && *右形 == 形::整 {
+                    f.cmp_rr(RAX, RCX);
+                    f.jcc(条件码台(*op), 真标);
+                    f.jmp(假标);
+                } else {
+                    if *左形 == 形::整 { f.cvtsi2sd(0, RAX); } else { f.movq_xmm_r(0, RAX); }
+                    if *右形 == 形::整 { f.cvtsi2sd(1, RCX); } else { f.movq_xmm_r(1, RCX); }
+                    f.ucomisd(0, 1);
+                    match *op {
+                        0 => {
+                            f.jcc(0x8A, 假标);
+                            f.jcc(0x85, 假标);
+                            f.jmp(真标);
+                        }
+                        1 => {
+                            f.jcc(0x8A, 真标);
+                            f.jcc(0x85, 真标);
+                            f.jmp(假标);
+                        }
+                        2 => {
+                            f.jcc(0x8A, 假标);
+                            f.jcc(0x82, 真标);
+                            f.jmp(假标);
+                        }
+                        3 => {
+                            f.jcc(0x8A, 假标);
+                            f.jcc(0x87, 真标);
+                            f.jmp(假标);
+                        }
+                        4 => {
+                            f.jcc(0x8A, 假标);
+                            f.jcc(0x86, 真标);
+                            f.jmp(假标);
+                        }
+                        _ => {
+                            f.jcc(0x8A, 假标);
+                            f.jcc(0x83, 真标);
+                            f.jmp(假标);
+                        }
+                    }
+                }
+            }
+            数值终结::返回 { 值, 形 } => {
+                // 调 ctx.handlers[0] = t2_返回数值(ctx, raw, kind)
+                f.取32(参2, R13_, *值 as i32 * 8);
+                let kind = match 形 {
+                    形::整 => 0,
+                    形::浮 => 1,
+                    形::布尔 => 2,
+                };
+                f.mov_ri32(参3, kind);
+                f.取32(R11, RBX, 偏_助手表 as i32);
+                f.mov_rr(参1, RBX);
+                f.call_r(R11);
+                f.test_rr(RAX);
+                f.jnz(去优化标);
+                f.jmp(成功标);
+            }
+        }
+    }
+
+    // ---- 尾声 ----
+    f.打标(成功标);
+    f.mov_ri32(RAX, 0);
+    f.jmp(尾声标);
+    f.打标(去优化标);
+    f.mov_ri32(RAX, 1);
+    f.打标(尾声标);
+    f.add_rsp(48);
+    f.pop_r(R15_);
+    f.pop_r(R14_);
+    f.pop_r(R13_);
+    f.pop_r(RBX);
+    f.pop_r(5); // rbp
+    f.b(0xC3);  // ret
+    f.收尾().ok_or_else(|| "跳转补丁越界".to_string())
+}
+
+/// 编译 Tier 2 数值特化字节（x64）。
+pub(crate) fn 编译数值字节(
+    计划: &数值计划,
+    守卫基: u32,
+    强迫: 强制模式,
+) -> Result<Vec<u8>, String> {
+    发数值字节(计划, 守卫基, 强迫)
+}

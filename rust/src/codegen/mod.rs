@@ -30,6 +30,8 @@ use crate::Module;
 
 /// 默认函数热度阈值：调用这么多次后尝试整函数编译（M353 实测取此值）。
 pub const T1默认阈值: u32 = 64;
+/// M356：Tier 2 数值特化升级阈值（连续同形调用达到这么多次才编特化码）。
+pub const T2默认阈值: u32 = 128;
 
 #[cfg(all(
     feature = "jit",
@@ -47,6 +49,15 @@ mod rt;
     )
 ))]
 mod arm64;
+pub(crate) mod num;
+#[cfg(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
+))]
+pub(crate) use rt::数值编译为函数;
 #[cfg(all(
     feature = "jit",
     target_arch = "x86_64",
@@ -62,8 +73,8 @@ mod x64;
     )
 ))]
 pub(crate) use rt::{
-    上下文, 执行, 已编函数, 函数元数据, 编译产物, 元数据从IR, 新上下文, jit写允许, jit写禁止,
-    刷新指令缓存,
+    上下文, 执行, 执行数值, 已编函数, 函数元数据, 编译产物, 元数据从IR, 新上下文, jit写允许,
+    jit写禁止, 刷新指令缓存,
 };
 
 #[cfg(all(
@@ -71,14 +82,14 @@ pub(crate) use rt::{
     target_arch = "x86_64",
     any(target_os = "windows", target_os = "linux", target_os = "macos")
 ))]
-pub(crate) use x64::{编译, 编译字节};
+pub(crate) use x64::{编译, 编译字节, 编译数值字节};
 
 #[cfg(all(
     feature = "jit",
     target_arch = "aarch64",
     any(target_os = "linux", target_os = "macos")
 ))]
-pub(crate) use arm64::{编译, 编译字节};
+pub(crate) use arm64::{编译, 编译字节, 编译数值字节};
 
 #[cfg(all(
     feature = "jit",
@@ -107,7 +118,9 @@ mod stub {
     }
 
     #[derive(Default)]
-    pub struct 上下文;
+    pub struct 上下文 {
+        pub(crate) last_guard: u64,
+    }
 
     pub struct 已编函数;
     impl 已编函数 {
@@ -117,7 +130,7 @@ mod stub {
     }
 
     pub fn 新上下文() -> 上下文 {
-        上下文
+        上下文::default()
     }
 
     pub fn 编译(
@@ -138,6 +151,16 @@ mod stub {
     ) -> Option<Val> {
         None
     }
+
+    pub fn 执行数值(
+        _cf: &已编函数,
+        _ctx: &mut 上下文,
+        _module: &Module,
+        _args: &[Val],
+        _code_idx: usize,
+    ) -> Option<Val> {
+        None
+    }
 }
 
 #[cfg(not(all(
@@ -147,7 +170,22 @@ mod stub {
         all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
     )
 )))]
-pub(crate) use stub::{编译, 上下文, 执行, 已编函数, 平台支持, 新上下文};
+pub(crate) use stub::{编译, 上下文, 执行, 执行数值, 已编函数, 平台支持, 新上下文};
+#[cfg(not(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
+)))]
+pub(crate) fn 编译数值代码(
+    _module: &Module,
+    _code_idx: usize,
+    _参数形: &[num::形],
+    _守卫基: u32,
+) -> Result<已编函数, String> {
+    Err("这个平台没有 Tier 2 数值后端".to_string())
+}
 
 /// Tier 1 状态：热度表 / 已编缓存 / 封存原因（有界：每个代码对象一条）。
 pub struct 状态 {
@@ -160,12 +198,36 @@ pub struct 状态 {
     pub 已编: usize,
     /// 已封存（编不了）的代码对象数。
     pub 已封: usize,
+    // ---- M356：Tier 2 数值特化 ----
+    t2环境关: bool,
+    t2阈值: u32,
+    t2强制: num::强制模式,
+    t2表: HashMap<usize, 项2>,
+    t2可能: HashMap<usize, bool>,
+    t2下一守卫号: u32,
+    /// 已编数值特化函数个数（诊断）。
+    pub t2已编: usize,
+    /// 数值特化封存个数。
+    pub t2已封: usize,
 }
 
 enum 项 {
     计(u32),
     编好(std::rc::Rc<已编函数>),
     封存(String),
+}
+
+enum 项2 {
+    观察(Option<Vec<num::形>>, u32),
+    编好(std::rc::Rc<已编函数>),
+    封存(String),
+}
+
+/// Tier 2 数值特化观察/升级结果。
+pub enum 数值查果 {
+    不编,
+    试编(Vec<num::形>),
+    已编(std::rc::Rc<已编函数>),
 }
 
 /// 查热度结果。
@@ -191,6 +253,25 @@ impl 状态 {
             .and_then(|s| s.trim().parse::<u32>().ok())
             .filter(|n| *n >= 1)
             .unwrap_or(T1默认阈值);
+        let t2环境关 = std::env::var("JISHI_NO_TIER2")
+            .map(|v| matches!(v.as_str(), "1" | "真" | "true" | "yes" | "on"))
+            .unwrap_or(false);
+        let t2阈值 = std::env::var("JISHI_TIER2_THRESHOLD")
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .filter(|n| *n >= 1)
+            .unwrap_or(T2默认阈值);
+        let t2强制 = match std::env::var("JISHI_FORCE_DEOPT") {
+            Ok(v) => {
+                let t = v.trim();
+                match t.parse::<u32>() {
+                    Ok(1) => num::强制模式::全部,
+                    Ok(n) => num::强制模式::指定(n),
+                    Err(_) => num::强制模式::无,
+                }
+            }
+            Err(_) => num::强制模式::无,
+        };
         状态 {
             环境关,
             开: !环境关,
@@ -199,7 +280,113 @@ impl 状态 {
             上下文: 上下文::default(),
             已编: 0,
             已封: 0,
+            t2环境关,
+            t2阈值,
+            t2强制,
+            t2表: HashMap::new(),
+            t2可能: HashMap::new(),
+            t2下一守卫号: 0,
+            t2已编: 0,
+            t2已封: 0,
         }
+    }
+
+    /// M356：Tier 2 数值特化是否可用（`JISHI_NO_TIER1` / `JISHI_JIT=0` / `--不用jit`
+    /// 共用 `环境关`/`开`；`JISHI_NO_TIER2=1` 只关 Tier 2）。
+    pub fn 数值开着(&self) -> bool {
+        self.开着() && !self.t2环境关
+    }
+
+    pub fn t2强制(&self) -> num::强制模式 {
+        self.t2强制
+    }
+
+    pub fn 取守卫基(&mut self) -> u32 {
+        self.t2下一守卫号
+    }
+
+    pub fn 提交守卫数(&mut self, n: u32) {
+        self.t2下一守卫号 = self.t2下一守卫号.saturating_add(n);
+    }
+
+    pub fn 上次守卫(&self) -> u64 {
+        self.上下文.last_guard
+    }
+
+    /// M356：按代码对象的「是否可能进数值子集」缓存（只扫一次字节码）。
+    pub fn 数值可试(&mut self, key: usize) -> Option<bool> {
+        self.t2可能.get(&key).copied()
+    }
+
+    pub fn 记数值可试(&mut self, key: usize, 可: bool) {
+        self.t2可能.insert(key, 可);
+    }
+
+    /// M356：观察一次数值调用形；连续同形达到阈值返回 `试编`。
+    pub fn 数值查(&mut self, key: usize, 形们: &[Option<num::形>]) -> 数值查果 {
+        if !self.数值开着() {
+            return 数值查果::不编;
+        }
+        match self.t2表.get(&key) {
+            Some(项2::编好(cf)) => return 数值查果::已编(std::rc::Rc::clone(cf)),
+            Some(项2::封存(_)) => return 数值查果::不编,
+            _ => {}
+        }
+        let mut 都 = Vec::with_capacity(形们.len());
+        for x in 形们 {
+            match x {
+                Some(f) => 都.push(*f),
+                None => return 数值查果::不编,
+            }
+        }
+        match self.t2表.get_mut(&key) {
+            None => {
+                self.t2表.insert(key, 项2::观察(Some(都.clone()), 1));
+                if self.t2阈值 <= 1 {
+                    return 数值查果::试编(都);
+                }
+                数值查果::不编
+            }
+            Some(项2::观察(旧, n)) => {
+                let 同 = 旧.as_ref().map(|s| s == &都).unwrap_or(false);
+                if 同 {
+                    if *n != u32::MAX {
+                        *n = n.saturating_add(1);
+                    }
+                    if *n >= self.t2阈值 {
+                        if *n != u32::MAX {
+                            *n = u32::MAX;
+                        }
+                        return 数值查果::试编(都);
+                    }
+                } else {
+                    *旧 = Some(都.clone());
+                    *n = 1;
+                    if self.t2阈值 <= 1 {
+                        return 数值查果::试编(都);
+                    }
+                }
+                数值查果::不编
+            }
+            _ => 数值查果::不编,
+        }
+    }
+
+    pub fn 数值已编取(&self, key: usize) -> Option<std::rc::Rc<已编函数>> {
+        match self.t2表.get(&key) {
+            Some(项2::编好(cf)) => Some(std::rc::Rc::clone(cf)),
+            _ => None,
+        }
+    }
+
+    pub fn 存数值编好(&mut self, key: usize, cf: 已编函数) {
+        self.t2表.insert(key, 项2::编好(std::rc::Rc::new(cf)));
+        self.t2已编 += 1;
+    }
+
+    pub fn 存数值封存(&mut self, key: usize, 因: String) {
+        self.t2表.insert(key, 项2::封存(因));
+        self.t2已封 += 1;
     }
 
     /// `--不用jit` / `JISHI_JIT=0`：一并关掉新引擎（旧 JIT 也由 `设jit` 关）。
@@ -266,6 +453,17 @@ impl 状态 {
             return None;
         }
         执行(cf, &mut self.上下文, module, globals, args, code_idx)
+    }
+
+    /// M356：跑一个 Tier 2 数值特化函数（由 VM 在调用点调用）。
+    pub fn 试跑数值(
+        &mut self,
+        cf: &已编函数,
+        module: &Module,
+        args: &[Val],
+        code_idx: usize,
+    ) -> Option<Val> {
+        执行数值(cf, &mut self.上下文, module, args, code_idx)
     }
 
     /// 跑一个已编函数：`None` = 去优化/参数不符，交回解释器。
@@ -346,6 +544,57 @@ pub fn 编译代码(
         return Err(format!("IR 验证失败：{}", e.join("；")));
     }
     编译(&irf, module, &code.param_local)
+}
+
+/// M356：编译 Tier 2 数值特化代码（带守卫计划；失败退回 Tier 1）。
+#[cfg(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
+))]
+pub fn 编译数值代码(
+    module: &Module,
+    code_idx: usize,
+    参数形: &[num::形],
+    守卫基: u32,
+) -> Result<已编函数, String> {
+    let code = module.codes.get(code_idx).ok_or_else(|| "代码块编号越界".to_string())?;
+    let irf = crate::ir::lift::提升函数(module, code_idx, code)?;
+    if let Err(e) = crate::ir::verify::验证函数(&irf) {
+        return Err(format!("IR 验证失败：{}", e.join("；")));
+    }
+    let 常量们 = module.consts.get(code.consts_base..).unwrap_or(&[]);
+    let 计划 = num::建计划(&irf, 参数形, &code.param_local, 常量们)?;
+    let 强制 = 强制模式_of();
+    let 码 = 编译数值字节(&计划, 守卫基, 强制)?;
+    if 码.is_empty() {
+        return Err("数值编译产出 0 字节".to_string());
+    }
+    let 元数据 = 函数元数据 {
+        n_vals: 计划.n_vals,
+        n_locals: 计划.n_locals,
+        n_flags: 0,
+        param_count: 计划.参数.len(),
+        param_local: 计划.参数.iter().map(|x| x.0).collect(),
+        consts_init: Vec::new(),
+    };
+    let 产物 = crate::codegen::编译产物 { 码, 元数据, 栈映射们: Vec::new() };
+    数值编译为函数(&产物, true, 守卫基, 计划.守卫们)
+        .ok_or_else(|| "申请可执行内存失败".to_string())
+}
+
+/// 当前强制去优化模式（读环境；供数值编译与 状态::t2强制 同源）。
+fn 强制模式_of() -> num::强制模式 {
+    match std::env::var("JISHI_FORCE_DEOPT") {
+        Ok(v) => match v.trim().parse::<u32>() {
+            Ok(1) => num::强制模式::全部,
+            Ok(n) => num::强制模式::指定(n),
+            Err(_) => num::强制模式::无,
+        },
+        Err(_) => num::强制模式::无,
+    }
 }
 
 // ---------------------------------------------------------------------------

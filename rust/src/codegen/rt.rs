@@ -12,10 +12,12 @@
 
 #![allow(dead_code)]
 
+use super::num;
 use crate::ir::types as irt;
 use crate::{Module, Val};
 
 // 助手编号（与 `上下文.handlers` 下标一致；机器码按 `[ctx + 8*号]` 取）
+pub(crate) const H_返回数值: u8 = 0; // M356：Tier 2 数值返回
 pub(crate) const H_读槽: u8 = 2;
 pub(crate) const H_写槽: u8 = 3;
 pub(crate) const H_读全局: u8 = 4;
@@ -31,6 +33,11 @@ pub(crate) const 偏_标志: i64 = 80;
 pub(crate) const 偏_值槽: i64 = 88;
 pub(crate) const 偏_局部: i64 = 96;
 pub(crate) const 偏_已赋值: i64 = 104;
+// M356：Tier 2 数值槽位与守卫注入（接在固定头之后，Tier 1 不用这些偏移）
+pub(crate) const 偏_数值值: i64 = 112;
+pub(crate) const 偏_数值局部: i64 = 120;
+pub(crate) const 偏_强制集: i64 = 128;
+pub(crate) const 偏_末守卫: i64 = 136;
 
 // ---------------------------------------------------------------------------
 // 槽值（24 字节 Copy）
@@ -70,6 +77,11 @@ pub struct 上下文 {
     pub(crate) vals_ptr: *mut 槽值,
     pub(crate) locals_ptr: *mut 槽值,
     pub(crate) local_set_ptr: *mut u8,
+    // M356：Tier 2 数值槽（8 字节原始位）、强制去优化手持位图与最近守卫号
+    pub(crate) raw_vals_ptr: *mut u64,
+    pub(crate) raw_locals_ptr: *mut u64,
+    pub(crate) force_bits_ptr: *mut u64,
+    pub(crate) last_guard: u64,
 
     pub(crate) vals: Vec<槽值>,
     pub(crate) locals: Vec<槽值>,
@@ -88,11 +100,16 @@ pub struct 上下文 {
     pub(crate) globals: *const Option<Val>,
     pub(crate) globals_len: usize,
     pub(crate) names_base: usize,
+    // M356：Tier 2 数值工作区
+    pub(crate) raw_vals: Vec<u64>,
+    pub(crate) raw_locals: Vec<u64>,
+    pub(crate) force_seen: Vec<u64>,
 }
 
 impl Default for 上下文 {
     fn default() -> Self {
         let mut handlers = [0usize; 10];
+        handlers[H_返回数值 as usize] = t2_返回数值 as usize;
         handlers[H_读槽 as usize] = t1_读槽 as usize;
         handlers[H_写槽 as usize] = t1_写槽 as usize;
         handlers[H_读全局 as usize] = t1_读全局 as usize;
@@ -107,6 +124,10 @@ impl Default for 上下文 {
             vals_ptr: std::ptr::null_mut(),
             locals_ptr: std::ptr::null_mut(),
             local_set_ptr: std::ptr::null_mut(),
+            raw_vals_ptr: std::ptr::null_mut(),
+            raw_locals_ptr: std::ptr::null_mut(),
+            force_bits_ptr: std::ptr::null_mut(),
+            last_guard: 0,
             vals: Vec::new(),
             locals: Vec::new(),
             local_set: Vec::new(),
@@ -122,6 +143,9 @@ impl Default for 上下文 {
             globals: std::ptr::null(),
             globals_len: 0,
             names_base: 0,
+            raw_vals: Vec::new(),
+            raw_locals: Vec::new(),
+            force_seen: Vec::new(),
         }
     }
 }
@@ -158,6 +182,10 @@ pub struct 已编函数 {
     pub(crate) 字节数: usize,
     /// JIT 自有的可执行块；AOT 函数借用产物代码段（`None`，由 `aot::已装载` 持有）。
     pub(crate) _块: Option<执行内存>,
+    /// M356：Tier 2 数值特化标记与守卫表（Tier 1 / AOT 为 `false` / 空）。
+    pub(crate) 是数值: bool,
+    pub(crate) 守卫基: u32,
+    pub(crate) 守卫们: Vec<num::守卫描述>,
 }
 
 impl 已编函数 {
@@ -186,6 +214,34 @@ impl 已编函数 {
             入口,
             字节数,
             _块: None,
+            是数值: false,
+            守卫基: 0,
+            守卫们: Vec::new(),
+        }
+    }
+
+    /// M356：构造一个 Tier 2 数值特化函数。
+    pub(crate) fn 新数值(
+        入口: extern "C" fn(*mut 上下文) -> i64,
+        元: 函数元数据,
+        字节数: usize,
+        是数值: bool,
+        守卫基: u32,
+        守卫们: Vec<num::守卫描述>,
+    ) -> 已编函数 {
+        已编函数 {
+            n_vals: 元.n_vals,
+            n_locals: 元.n_locals,
+            n_flags: 元.n_flags,
+            param_count: 元.param_count,
+            param_local: 元.param_local,
+            consts_init: 元.consts_init,
+            入口,
+            字节数,
+            _块: None,
+            是数值,
+            守卫基,
+            守卫们,
         }
     }
 }
@@ -493,6 +549,21 @@ pub(crate) fn 编译为函数(产物: &编译产物) -> Option<已编函数> {
     写机器码(&块, &产物.码);
     let 入口: extern "C" fn(*mut 上下文) -> i64 = unsafe { std::mem::transmute(块.地) };
     let mut cf = 已编函数::外来(入口, 产物.元数据.clone(), 产物.码.len());
+    cf._块 = Some(块);
+    Some(cf)
+}
+
+/// M356：把数值特化编译产物装进可执行内存（带守卫元数据）。
+pub(crate) fn 数值编译为函数(
+    产物: &编译产物,
+    是数值: bool,
+    守卫基: u32,
+    守卫们: Vec<num::守卫描述>,
+) -> Option<已编函数> {
+    let 块 = 申请(产物.码.len())?;
+    写机器码(&块, &产物.码);
+    let 入口: extern "C" fn(*mut 上下文) -> i64 = unsafe { std::mem::transmute(块.地) };
+    let mut cf = 已编函数::新数值(入口, 产物.元数据.clone(), 产物.码.len(), 是数值, 守卫基, 守卫们);
     cf._块 = Some(块);
     Some(cf)
 }
@@ -862,6 +933,92 @@ extern "C" fn t1_返回(p: *mut 上下文, src: i64) -> i64 {
         ctx.result = ctx.vals[源];
     }
     0
+}
+
+extern "C" fn t2_返回数值(p: *mut 上下文, raw: i64, kind: i64) -> i64 {
+    let ctx = unsafe { &mut *p };
+    match kind {
+        0 => {
+            let u = raw as u64;
+            ctx.result = 槽值 {
+                tag: 标_整数,
+                a: u,
+                b: if raw < 0 { u64::MAX } else { 0 },
+            };
+        }
+        1 => {
+            ctx.result = 槽值 { tag: 标_浮点, a: raw as u64, b: 0 };
+        }
+        2 => {
+            ctx.result = 槽值 {
+                tag: 标_布尔,
+                a: if raw != 0 { 1 } else { 0 },
+                b: 0,
+            };
+        }
+        _ => return 1,
+    }
+    0
+}
+
+/// M356：Tier 2 数值特化函数的执行入口（前置准备：参数槽值、数值槽位、守卫位图）。
+pub fn 执行数值(
+    cf: &已编函数,
+    ctx: &mut 上下文,
+    module: &Module,
+    args: &[Val],
+    code_idx: usize,
+) -> Option<Val> {
+    if !cf.是数值 {
+        return None;
+    }
+    let Some(_code) = module.codes.get(code_idx) else { return None };
+    if args.len() != cf.param_count {
+        return None;
+    }
+    ctx.locals.clear();
+    ctx.locals.resize(cf.n_locals, 槽值::空());
+    ctx.local_set.clear();
+    ctx.local_set.resize(cf.n_locals, 0);
+    ctx.vals.clear();
+    ctx.vals.resize(cf.n_vals.min(1), 槽值::空());
+    ctx.flag_buf.clear();
+    ctx.refs.clear();
+    ctx.result = 槽值::空();
+    ctx.raw_vals.clear();
+    ctx.raw_vals.resize(cf.n_vals.max(1), 0);
+    ctx.raw_locals.clear();
+    ctx.raw_locals.resize(cf.n_locals.max(1), 0);
+    let 需位 = ((cf.守卫基 as usize + cf.守卫们.len()) + 63) / 64;
+    if ctx.force_seen.len() < 需位 {
+        ctx.force_seen.resize(需位, 0);
+    }
+    ctx.locals_ptr = ctx.locals.as_mut_ptr();
+    ctx.local_set_ptr = ctx.local_set.as_mut_ptr();
+    ctx.raw_vals_ptr = ctx.raw_vals.as_mut_ptr();
+    ctx.raw_locals_ptr = ctx.raw_locals.as_mut_ptr();
+    ctx.force_bits_ptr = if ctx.force_seen.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        ctx.force_seen.as_mut_ptr()
+    };
+    ctx.last_guard = 0;
+    // 实参装进槽值 locals（入口守卫按槽值标签/值域核对，再写数值局部槽）
+    for (i, a) in args.iter().enumerate() {
+        let Some(槽) = cf.param_local.get(i).copied().and_then(|x| 取下标(x, cf.n_locals)) else {
+            return None;
+        };
+        let s = 转槽(a, &mut ctx.refs);
+        ctx.locals[槽] = s;
+        ctx.local_set[槽] = 1;
+    }
+    let p: *mut 上下文 = ctx;
+    let 标志 = (cf.入口)(p);
+    if 标志 == 0 {
+        槽转值(ctx.result, &ctx.refs)
+    } else {
+        None
+    }
 }
 
 /// 调一次已编函数；`None` = 去优化（调用方走解释器）。
