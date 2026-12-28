@@ -12,8 +12,8 @@
  "节": {
   "第 1 节（并行）": {
    "用例": 5802,
-   "通过": 5723,
-   "跳过": 79,
+   "通过": 5722,
+   "跳过": 80,
    "失败": 0,
    "墙钟": 371.4,
    "用例耗时和": 3495.32,
@@ -56,6 +56,7 @@
     "tests/test_m223_appearance.py::test_剪贴板在mac与linux的口径 :: Windows 的剪贴板由 test_m185 覆盖",
     "tests/test_m223_appearance.py::test_拖动与跟随主题不报错 :: 真开窗要桌面环境（CI 设 JISHI_NO_GUI=1）",
     "tests/test_m229_page_bridge.py::test_页面消息真的到宿主 :: 要真开窗口（CI 上没有桌面）",
+    "tests/test_m22_packages.py::test_default_index_reachable_online :: 要联网；设 JISHI_ONLINE_TEST=1 才跑（默认索引在线核验）",
     "tests/test_m232_serial.py::test_pty_假串口真往返 :: pty 是 Linux 的东西（Windows 没有；macOS 的 pty 走 /dev/ttys* 另说）",
     "tests/test_m232_serial.py::test_真串口往返 :: 本机没有真实串口设备（设 JISHI_SERIAL_PORT 指向可用串口后可跑）",
     "tests/test_m232_serial.py::test_非Windows不再说没实现 :: 这条验的是**非 Windows** 的行为",
@@ -453,8 +454,8 @@
  "合计": {
   "墙钟": 625.3,
   "用例": 5894,
-  "通过": 5813,
-  "跳过": 81,
+  "通过": 5812,
+  "跳过": 82,
   "失败": 0,
   "用例耗时和": 3739.84,
   "跳过原因": [
@@ -497,6 +498,7 @@
    "tests/test_m223_appearance.py::test_剪贴板在mac与linux的口径 :: Windows 的剪贴板由 test_m185 覆盖",
    "tests/test_m223_appearance.py::test_拖动与跟随主题不报错 :: 真开窗要桌面环境（CI 设 JISHI_NO_GUI=1）",
    "tests/test_m229_page_bridge.py::test_页面消息真的到宿主 :: 要真开窗口（CI 上没有桌面）",
+   "tests/test_m22_packages.py::test_default_index_reachable_online :: 要联网；设 JISHI_ONLINE_TEST=1 才跑（默认索引在线核验）",
    "tests/test_m232_serial.py::test_pty_假串口真往返 :: pty 是 Linux 的东西（Windows 没有；macOS 的 pty 走 /dev/ttys* 另说）",
    "tests/test_m232_serial.py::test_真串口往返 :: 本机没有真实串口设备（设 JISHI_SERIAL_PORT 指向可用串口后可跑）",
    "tests/test_m232_serial.py::test_非Windows不再说没实现 :: 这条验的是**非 Windows** 的行为",

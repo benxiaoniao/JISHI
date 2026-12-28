@@ -480,6 +480,8 @@ def test_cli_check_no_packages(tmp_path):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.网络
+@pytest.mark.skipif(os.environ.get("JISHI_ONLINE_TEST") != "1",
+                    reason="要联网；设 JISHI_ONLINE_TEST=1 才跑（默认索引在线核验）")
 def test_default_index_reachable_online():
     """默认索引必须真实可访问——不能是写死的死链。"""
     import urllib.request
