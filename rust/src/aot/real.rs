@@ -1,4 +1,4 @@
-//! x86-64 AOT 实现：`.jaot` v1 编码 / 校验 / W^X 装载。
+//! AOT 实现（x86-64 / AArch64）：`.jaot` v1 编码 / 校验 / W^X 装载。
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -675,32 +675,66 @@ impl 代码内存 {
             const MAP_PRIVATE: i32 = 0x02;
             extern "C" {
                 fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
-                fn mprotect(addr: *mut u8, len: usize, prot: i32) -> i32;
             }
-            let p = unsafe {
-                mmap(
-                    std::ptr::null_mut(),
-                    长,
-                    PROT_READ | PROT_WRITE,
-                    MAP_PRIVATE | MAP_ANON | MAP_JIT,
-                    -1,
-                    0,
-                )
-            };
-            if p as isize == -1 {
-                return None;
-            }
-            unsafe {
-                std::ptr::copy_nonoverlapping(码.as_ptr(), p, 长);
-                if mprotect(p, 长, PROT_READ | PROT_EXEC) != 0 {
-                    extern "C" {
-                        fn munmap(addr: *mut u8, len: usize) -> i32;
-                    }
-                    munmap(p, 长);
+            // Apple Silicon：MAP_JIT 内存靠 pthread_jit_write_protect_np 做 W^X 切换
+            // （写完关闭写权限即为 RX），不额外 mprotect；与旧 JIT 的用法同源。
+            #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+            {
+                let p = unsafe {
+                    mmap(
+                        std::ptr::null_mut(),
+                        长,
+                        PROT_READ | PROT_WRITE | PROT_EXEC,
+                        MAP_PRIVATE | MAP_ANON | MAP_JIT,
+                        -1,
+                        0,
+                    )
+                };
+                if p as isize == -1 {
                     return None;
                 }
+                unsafe {
+                    crate::codegen::jit写允许();
+                    std::ptr::copy_nonoverlapping(码.as_ptr(), p, 长);
+                    crate::codegen::刷新指令缓存(p, 长);
+                    crate::codegen::jit写禁止();
+                }
+                return Some(代码内存 { 地: p, 长 });
             }
-            Some(代码内存 { 地: p, 长 })
+            #[cfg(not(all(target_arch = "aarch64", target_os = "macos")))]
+            {
+                extern "C" {
+                    fn mprotect(addr: *mut u8, len: usize, prot: i32) -> i32;
+                }
+                let p = unsafe {
+                    mmap(
+                        std::ptr::null_mut(),
+                        长,
+                        PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANON | MAP_JIT,
+                        -1,
+                        0,
+                    )
+                };
+                if p as isize == -1 {
+                    return None;
+                }
+                unsafe {
+                    crate::codegen::jit写允许();
+                    std::ptr::copy_nonoverlapping(码.as_ptr(), p, 长);
+                    let rc = mprotect(p, 长, PROT_READ | PROT_EXEC);
+                    crate::codegen::刷新指令缓存(p, 长);
+                    crate::codegen::jit写禁止();
+                    if rc != 0 {
+                        extern "C" {
+                            fn munmap(addr: *mut u8, len: usize) -> i32;
+                        }
+                        munmap(p, 长);
+                        return None;
+                    }
+                }
+                Some(代码内存 { 地: p, 长 })
+            }
         }
     }
 }

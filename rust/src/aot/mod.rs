@@ -1,8 +1,8 @@
 //! M354：AOT 基线产物（`.jaot`）—— 离线编译、装载、校验、回退。
 //!
 //! 契约见 `docs/执行架构.md` §6（格式 v1、校验顺序、原因词表）。
-//! 只有 x86-64（Windows / Linux / macOS）有后端；其它架构 / wasm 走 stub：
-//! `jishi 编译` 明确报「不支持本平台」，装载恒回退解释器（AArch64 后端留后续站）。
+//! 后端：x86-64（Windows / Linux / macOS）与 AArch64（Linux / macOS，M355）；
+//! 其它架构 / wasm 走 stub：`jishi 编译` 明确报「不支持本平台」，装载恒回退解释器。
 
 use std::io::Write;
 
@@ -14,20 +14,26 @@ pub const 后缀: &str = ".jaot";
 
 #[cfg(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 ))]
 mod real;
 #[cfg(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 ))]
 pub use real::{编译产物, 装载, 已装载};
 #[cfg(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 ))]
 pub fn 支持() -> bool {
     true
@@ -35,8 +41,10 @@ pub fn 支持() -> bool {
 
 #[cfg(not(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 )))]
 mod stub {
     use super::装载期望;
@@ -66,20 +74,24 @@ mod stub {
         _模块摘要: &str,
         _字节码长: usize,
     ) -> Result<Vec<u8>, String> {
-        Err("不支持本平台：AOT 产物仅支持 x86-64（Windows/Linux/macOS）".to_string())
+        Err("不支持本平台：AOT 产物仅支持 x86-64 / AArch64（Linux/macOS）".to_string())
     }
 }
 
 #[cfg(not(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 )))]
 pub use stub::{编译产物, 装载, 已装载};
 #[cfg(not(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 )))]
 pub fn 支持() -> bool {
     false

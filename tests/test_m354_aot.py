@@ -8,7 +8,7 @@
   状态表/栈映射/未知 tag/段长越界/缺文件）全部不崩、明确中文原因一行、回退解释器输出不变；
 - `JISHI_NO_AOT=1`/`JISHI_NO_TIER1=1`/`JISHI_IR=1` 禁用/忽略（静默）；`--不用jit` 仍可显式用 AOT；
 - 三个 ≥0.5s 代表负载冷跑比解释器 ≥1.3×（无预热）；装载额外启动 ≤ M349 启动预算 +10%；
-- 非 x86-64 平台 `jishi 编译` 明确报「不支持本平台」；
+- 不支持的平台 `jishi 编译` 明确报「不支持本平台」（M355 起 AArch64 也有后端）；
 - 文档 / D211 / 路径图 / CHANGELOG 同步。
 """
 
@@ -35,8 +35,12 @@ from conftest import rust_exe_path  # noqa: E402
 
 EXE = rust_exe_path()
 无宿主 = pytest.mark.skipif(not EXE.is_file(), reason="没有 Rust 宿主（先 cargo build --release）")
-是x64 = platform.machine().lower() in ("amd64", "x86_64")
-无x64后端 = pytest.mark.skipif(not 是x64, reason="AOT 后端目前仅 x86-64（AArch64 由后续站）")
+_机 = platform.machine().lower()
+_系 = platform.system().lower()
+是x64 = _机 in ("amd64", "x86_64") and _系 in ("windows", "linux", "darwin")
+是arm64 = _机 in ("arm64", "aarch64") and _系 in ("linux", "darwin")
+有后端 = 是x64 or 是arm64
+无x64后端 = pytest.mark.skipif(not 有后端, reason="AOT 后端仅支持 x86-64 / AArch64（Linux/macOS）")
 
 
 def _env(extra: dict | None = None) -> dict:
@@ -314,7 +318,7 @@ def test_AOT损坏矩阵不崩且回退(tmp_path: Path):
     h = bytearray(good); struct.pack_into("<I", h, 8, 9999); cases.append(("载荷长不符", bytes(h), "长度不符"))
     h = bytearray(good); struct.pack_into("<H", h, 4, 2); cases.append(("错版本", bytes(h), "版本不支持"))
     h = bytearray(good); struct.pack_into("<H", h, 6, 1); cases.append(("错flags", bytes(h), "标志不支持"))
-    h = bytearray(good); h[12] = 2; cases.append(("错arch", bytes(h), "架构或平台不匹配"))
+    h = bytearray(good); h[12] = 1 if h[12] == 2 else 2; cases.append(("错arch", bytes(h), "架构或平台不匹配"))
     h = bytearray(good); h[13] = 2 if h[13] != 2 else 1; cases.append(("错os", bytes(h), "架构或平台不匹配"))
     h = bytearray(good); struct.pack_into("<H", h, 14, 9); cases.append(("错ABI", bytes(h), "运行时 ABI 不匹配"))
     # 引擎版本（改载荷 + 重算校验和）
@@ -437,7 +441,7 @@ def test_AOT性能与启动预算(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 @无宿主
-@pytest.mark.skipif(是x64, reason="仅非 x86-64 平台验证「不支持本平台」提示")
+@pytest.mark.skipif(有后端, reason="仅在不支持的后端平台验证「不支持本平台」提示")
 def test_非x64平台_编译明确报不支持(tmp_path: Path):
     (tmp_path / "a.jsh").write_text("打印(1)\n", encoding="utf-8")
     rc, out, err = _跑(["编译", "a.jsh", "--输出", "a.jaot"], tmp_path)

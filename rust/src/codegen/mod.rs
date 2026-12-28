@@ -19,8 +19,9 @@
 //! * **未热不编**：按函数调用次数触发（默认阈值见 `T1默认阈值`；判据/排障可用
 //!   `JISHI_TIER1_THRESHOLD`）。`JISHI_NO_TIER1=1` / `JISHI_JIT=0` / `--不用jit`
 //!   全部回退 Tier 0 解释器。
-//! * 只有 x86-64（Windows / Linux / macOS）有后端；其它架构（含 wasm / arm64）走
-//!   stub，恒回退解释器（AArch64 后端是 M355）。
+//! * 两个后端共用同一套运行时（`rt.rs`）：x86-64（`x64.rs`，M353）与
+//!   AArch64（`arm64.rs`，M355）；未支持的架构 / wasm 走 stub，恒回退解释器。
+//!   AArch64 支持 Linux/macOS（Windows-on-ARM 未测，不写进支持表）。
 
 use std::collections::HashMap;
 
@@ -32,27 +33,74 @@ pub const T1默认阈值: u32 = 64;
 
 #[cfg(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 ))]
-mod x64;
+mod rt;
+#[cfg(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
+))]
+mod arm64;
 #[cfg(all(
     feature = "jit",
     target_arch = "x86_64",
     any(target_os = "windows", target_os = "linux", target_os = "macos")
 ))]
-pub(crate) use x64::{
-    编译, 上下文, 执行, 已编函数, 平台支持, 编译字节, 元数据从IR, 编译产物, 函数元数据,
+mod x64;
+
+#[cfg(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
+))]
+pub(crate) use rt::{
+    上下文, 执行, 已编函数, 函数元数据, 编译产物, 元数据从IR, 新上下文, jit写允许, jit写禁止,
+    刷新指令缓存,
 };
 
-#[cfg(not(all(
+#[cfg(all(
     feature = "jit",
     target_arch = "x86_64",
     any(target_os = "windows", target_os = "linux", target_os = "macos")
+))]
+pub(crate) use x64::{编译, 编译字节};
+
+#[cfg(all(
+    feature = "jit",
+    target_arch = "aarch64",
+    any(target_os = "linux", target_os = "macos")
+))]
+pub(crate) use arm64::{编译, 编译字节};
+
+#[cfg(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
+))]
+pub fn 平台支持() -> bool {
+    true
+}
+
+#[cfg(not(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 )))]
 mod stub {
-    use crate::{Module, Val};
     use crate::ir::types as irt;
+    use crate::{Module, Val};
 
     pub fn 平台支持() -> bool {
         false
@@ -77,7 +125,7 @@ mod stub {
         _module: &Module,
         _param_local: &[i64],
     ) -> Result<已编函数, String> {
-        Err("这个平台没有 x86-64 Tier 1 后端（回退解释器）".to_string())
+        Err("这个平台没有 Tier 1 后端（回退解释器）".to_string())
     }
 
     pub fn 执行(
@@ -94,10 +142,12 @@ mod stub {
 
 #[cfg(not(all(
     feature = "jit",
-    target_arch = "x86_64",
-    any(target_os = "windows", target_os = "linux", target_os = "macos")
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
 )))]
-pub(crate) use stub::{编译, 上下文, 执行, 已编函数, 平台支持};
+pub(crate) use stub::{编译, 上下文, 执行, 已编函数, 平台支持, 新上下文};
 
 /// Tier 1 状态：热度表 / 已编缓存 / 封存原因（有界：每个代码对象一条）。
 pub struct 状态 {
@@ -385,6 +435,15 @@ pub fn 自检() -> Result<String, String> {
             通过 += 1;
         }
     }
+    // 1b. AArch64 编码结构自检（任意宿主可跑，不执行机器码）
+    #[cfg(all(
+        feature = "jit",
+        any(
+            all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+            all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+        )
+    ))]
+    arm64::自检编码(&mk(9), &mk(0), &mk(1), &mk(2), &mk(3), &空模块)?;
     // 2. 跳转越界：必须 Err，不 panic
     if 编译(&mk(0), &空模块, &[]).is_ok() {
         return Err("自检失败：跳转越界的 IR 竟通过".to_string());

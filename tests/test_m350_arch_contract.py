@@ -222,7 +222,7 @@ def test_预算数字与M349基线一致():
 
 def test_平台与wasm策略及测试矩阵():
     s = _文()
-    for 词 in ("wasm32-unknown-unknown", "Windows on ARM", "未验", "AArch64 macOS（真机 CI）",
+    for 词 in ("wasm32-unknown-unknown", "Windows on ARM", "未验", "AArch64 macOS", "macos-15",
                "wasm32", "Tier 0 解释器"):
         assert 词 in s, f"平台策略缺：{词}"
     assert "wasm/Cargo.toml" in s and "default-features = false" in s

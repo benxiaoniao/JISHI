@@ -34,8 +34,12 @@ from conftest import rust_exe_path  # noqa: E402
 
 EXE = rust_exe_path()
 无宿主 = pytest.mark.skipif(not EXE.is_file(), reason="没有 Rust 宿主（先 cargo build --release）")
-是x64 = platform.machine().lower() in ("amd64", "x86_64")
-无x64后端 = pytest.mark.skipif(not 是x64, reason="Tier 1 后端目前仅 x86-64（AArch64 是 M355）")
+_机 = platform.machine().lower()
+_系 = platform.system().lower()
+是x64 = _机 in ("amd64", "x86_64") and _系 in ("windows", "linux", "darwin")
+是arm64 = _机 in ("arm64", "aarch64") and _系 in ("linux", "darwin")
+有后端 = 是x64 or 是arm64
+无x64后端 = pytest.mark.skipif(not 有后端, reason="Tier 1 后端仅支持 x86-64 / AArch64（Linux/macOS）")
 
 
 def _env(extra: dict | None = None) -> dict:
