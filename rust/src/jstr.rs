@@ -277,6 +277,53 @@ impl JStr {
         JStr::Heap(HeapStr::拼接(a, b))
     }
 
+    /// 从 i128 直接建十进制串（不经过中间 `String`，M357 分配削减）。
+    pub(crate) fn 从整数(n: i128) -> Self {
+        if n == 0 {
+            return JStr::Inline([1, b'0', 0, 0, 0, 0, 0, 0]);
+        }
+        let neg = n < 0;
+        let mut buf = [0u8; 48];
+        let mut i = buf.len();
+        let mut u: u128 = if neg { n.unsigned_abs() } else { n as u128 };
+        while u > 0 {
+            i -= 1;
+            buf[i] = b'0' + (u % 10) as u8;
+            u /= 10;
+        }
+        if neg {
+            i -= 1;
+            buf[i] = b'-';
+        }
+        // SAFETY: 只含 ASCII 数字与 '-'，必是合法 UTF-8
+        let text = unsafe { std::str::from_utf8_unchecked(&buf[i..]) };
+        JStr::new(text)
+    }
+
+    /// 按字符区间取连续子串（`start`/`count` 以**字符**计，越界自动截断）。
+    /// M357：直接切字节区间建新串 —— 一次分配，不再先 `collect::<String>()` 再拷一遍。
+    pub(crate) fn 子串(&self, start: usize, count: usize) -> Self {
+        if count == 0 {
+            return JStr::empty();
+        }
+        let s = self.as_str();
+        if self.is_ascii() {
+            let n = s.len();
+            let a = start.min(n);
+            let b = a.saturating_add(count).min(n);
+            return JStr::new(&s[a..b]);
+        }
+        let a = match s.char_indices().nth(start) {
+            Some((i, _)) => i,
+            None => return JStr::empty(),
+        };
+        let b = match s[a..].char_indices().nth(count) {
+            Some((off, _)) => a + off,
+            None => s.len(),
+        };
+        JStr::new(&s[a..b])
+    }
+
     /// 从 `&str` 建：≤7 字节走内联，否则一次分配。
     pub(crate) fn new(s: &str) -> Self {
         let b = s.as_bytes();

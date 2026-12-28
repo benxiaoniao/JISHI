@@ -1016,6 +1016,28 @@ pub(crate) fn dict_set(d: &mut Dict, k: Val, v: Val) {
     }
 }
 
+/// M357：整数键专用（键已由调用方校验 `|k| < 2^53`）：一次 entry 查表完成
+/// 「读旧值 + 写入」，返回旧值（没有则 None）。JIT 字典写助手用它做撤销日志，
+/// 避免 `dict_get` + `dict_set` 两次查表。
+pub(crate) fn dict_set_int(d: &mut Dict, k: i128, v: Val) -> Option<Val> {
+    let nk = crate::jint::JInt::new(k);
+    match d.int_index.entry(nk) {
+        std::collections::hash_map::Entry::Occupied(e) => {
+            let pos = *e.get();
+            Some(std::mem::replace(&mut d.items[pos].1, v))
+        }
+        std::collections::hash_map::Entry::Vacant(e) => {
+            let pos = d.items.len();
+            d.items.push((Val::Int(nk), v));
+            if !d.dead.is_empty() {
+                d.dead.push(false);
+            }
+            e.insert(pos);
+            None
+        }
+    }
+}
+
 /// 字典取值：可哈希键走 O(1)，其余线性扫描。没找到返回 None。
 pub(crate) fn dict_get(d: &Dict, k: &Val) -> Option<Val> {
     if let Some(nk) = dict_int_key(k) {
@@ -1075,7 +1097,7 @@ fn dict_contains(d: &Dict, k: &Val) -> bool {
 }
 
 /// 删一个键，返回被删的值；没有返回 None。
-fn dict_remove(d: &mut Dict, k: &Val) -> Option<Val> {
+pub(crate) fn dict_remove(d: &mut Dict, k: &Val) -> Option<Val> {
     let pos = if let Some(nk) = dict_int_key(k) {
         let pos = *d.int_index.get(&nk)?;
         d.int_index.remove(&nk);
@@ -1120,7 +1142,7 @@ pub(crate) struct SliceVal {
 
 /// 把切片换算成实际下标 `(start, stop, step)`——对齐 CPython 的
 /// `PySlice_AdjustIndices`：负值先加长度，再按方向裁到边界。
-fn slice_indices(sl: &SliceVal, len: usize) -> Result<(i128, i128, i128), JishiError> {
+pub(crate) fn slice_indices(sl: &SliceVal, len: usize) -> Result<(i128, i128, i128), JishiError> {
     let step = sl.step.unwrap_or(1);
     if step == 0 {
         return Err(err("值错误", "切片的步长不能为 0"));
@@ -1443,7 +1465,7 @@ impl ExcValue {
 ///
 /// 为什么这个数：基准里最热的属性访问点不到 100 个；512 项足够互不冲突，
 /// 而一个缓存项是 `Option<属性缓存项>`（约 48 字节）⇒ 24 KB，仍在 L2 里。
-const 属性缓存槽数: usize = 512;
+const 属性缓存槽数: usize = 2048;
 
 /// 属性访问的内联缓存项（M295）。见 `VM::attr_cache` 的注释。
 pub(crate) struct 属性缓存项 {
@@ -1471,6 +1493,38 @@ pub(crate) struct 属性缓存项 {
     版本: u32,
     /// 上次读到的值（方法的话已经绑好了这个实例）
     值: Val,
+}
+
+/// M357：内建方法（列表/字典/文本/集合/记录/…）的绑定方法缓存项。
+///
+/// 以前每次 `列表方法` 的 `GET_ATTR` 都 `gated_method` 现造一个 `Rc<BoundMethod>`
+/// （`Rc` + `String` + `Box<Val>` 三次分配）。同一指令点、同一接收者、同一方法
+/// 的绑定方法完全可复用（不可变值），缓存命中时只克隆 `Rc`。
+pub(crate) struct 方法缓存项 {
+    名: String,
+    行: i64,
+    列: i64,
+    接收: Val,
+    值: Val,
+}
+
+/// 两个值是不是「同一个方法接收者」（用于内建方法缓存的身份校验）。
+/// 容器/对象按 `Rc` 指针；文本按内容（内联串/同一堆串都正确）。
+fn 同一接收(a: &Val, b: &Val) -> bool {
+    match (a, b) {
+        (Val::List(x), Val::List(y)) => Rc::ptr_eq(x, y),
+        (Val::Dict(x), Val::Dict(y)) => Rc::ptr_eq(x, y),
+        (Val::Set(x), Val::Set(y)) => Rc::ptr_eq(x, y),
+        (Val::Dec(x), Val::Dec(y)) => Rc::ptr_eq(x, y),
+        (Val::File(x), Val::File(y)) => Rc::ptr_eq(x, y),
+        (Val::Native(x), Val::Native(y)) => Rc::ptr_eq(x, y),
+        (Val::Record(x), Val::Record(y)) => Rc::ptr_eq(x, y),
+        (Val::Bytes(x), Val::Bytes(y)) => Rc::ptr_eq(x, y),
+        (Val::Image(x), Val::Image(y)) => Rc::ptr_eq(x, y),
+        (Val::Str(x), Val::Str(y)) => x == y,
+        (Val::Module(_, x), Val::Module(_, y)) => Rc::ptr_eq(x, y),
+        _ => false,
+    }
 }
 
 #[derive(Clone)]
@@ -1519,11 +1573,21 @@ pub(crate) struct RecordClass {
     pub(crate) fields: Rc<[Rc<str>]>,
     pub(crate) n_required: usize,
     pub(crate) defaults: Vec<Val>,
+    /// M357：字段名 → 下标（记录字段读 / `改` 不再逐项扫字段表）。
+    pub(crate) field_index: std::collections::HashMap<Rc<str>, usize>,
 }
 
 impl RecordClass {
+    pub(crate) fn new(name: Rc<str>, fields: Rc<[Rc<str>]>, n_required: usize, defaults: Vec<Val>) -> Self {
+        let mut field_index = std::collections::HashMap::with_capacity(fields.len());
+        for (i, f) in fields.iter().enumerate() {
+            field_index.insert(Rc::clone(f), i);
+        }
+        RecordClass { name, fields, n_required, defaults, field_index }
+    }
+    #[inline]
     pub(crate) fn index_of(&self, attr: &str) -> Option<usize> {
-        self.fields.iter().position(|f| f.as_ref() == attr)
+        self.field_index.get(attr).copied()
     }
 }
 
@@ -2067,52 +2131,49 @@ fn 全局有同名模块(names: &[String], globals: &[Option<Val>], 名: &str) -
     })
 }
 
-pub(crate) fn type_label(v: &Val) -> String {    match v {
-        Val::None_ => "空".to_string(),
-        Val::Bool(_) => "布尔".to_string(),
-        Val::Int(_) => "整数".to_string(),
-        Val::Float(_) => "小数".to_string(),
-        Val::Str(_) => "文本".to_string(),
-        Val::Bytes(_) => "字节".to_string(),
-        Val::Image(_) => "图像".to_string(),
-        Val::Dec(_) => "精确小数".to_string(),
-        // Python 侧 `类型(日期.解析(…))` 给的就是这个
-        Val::Date(_) => "datetime".to_string(),
-        Val::Table(_) => "表格".to_string(),
-        Val::Slice(_) => "切片".to_string(),
-        // 原样片段（M50）：Python 侧给「原样片段」（）
-        Val::HtmlRaw(_) => "原样片段".to_string(),
-        Val::List(_) => "列表".to_string(),
-        Val::Dict(_) => "字典".to_string(),
-        Val::Set(_) => "集合".to_string(),
-        Val::File(_) => "文件".to_string(),
-        // 宿主对象（M165d）：类型名就是它自己带的那个（`计时器`）
-        Val::Native(o) => o.type_name.to_string(),
-        Val::Func(_) => "函数".to_string(),
-        Val::WalkFn(f) => if f.self_val.is_some() {
-            "方法".to_string()
-        } else {
-            "函数".to_string()
-        },
-        // 实例与类要给**带名字**的结果，与 Python 侧一致（M34 修）：
-        // Python 的 `type_name` 对实例给 `A 实例`、对类给 `类 A`，
-        // 以前这里一律给「对象」/「类」——用户拿 `类型(x) == "A 实例"`
-        // 判断会永远为假，属于「说好的能力给了错答案」。
+pub(crate) fn 类型名(v: &Val) -> &'static str {
+    match v {
+        Val::None_ => "空",
+        Val::Bool(_) => "布尔",
+        Val::Int(_) => "整数",
+        Val::Float(_) => "小数",
+        Val::Str(_) => "文本",
+        Val::Bytes(_) => "字节",
+        Val::Image(_) => "图像",
+        Val::Dec(_) => "精确小数",
+        Val::Date(_) => "datetime",
+        Val::Table(_) => "表格",
+        Val::Slice(_) => "切片",
+        Val::HtmlRaw(_) => "原样片段",
+        Val::List(_) => "列表",
+        Val::Dict(_) => "字典",
+        Val::Set(_) => "集合",
+        Val::File(_) => "文件",
+        Val::Native(o) => o.type_name,
+        Val::Func(_) => "函数",
+        Val::WalkFn(f) => if f.self_val.is_some() { "方法" } else { "函数" },
+        Val::Class(_) => "类",
+        Val::Instance(_) => "实例",
+        Val::Record(_) => "记录",
+        Val::RecordClass(_) => "记录类型",
+        Val::Builtin(..) => "内建函数",
+        Val::Module(..) => "模块",
+        Val::ExcType(_) => "异常类型",
+        Val::Exc(_) => "异常",
+        Val::UserMethod { .. } => "方法",
+        Val::BoundMethod(_) => "内建方法",
+        _ => "其他",
+    }
+}
+
+pub(crate) fn type_label(v: &Val) -> String {
+    match v {
         Val::Class(c) => format!("类 {}", c.name),
         Val::Instance(inst) => format!("{} 实例", inst.borrow().class.name),
         Val::Record(r) => r.class.name.to_string(),
-        Val::RecordClass(_) => "记录类型".to_string(),
-        // 内建函数 / 模块 / 异常类型 / 绑定方法：对齐 Python 的 `type_name`
-        Val::Builtin(..) => "内建函数".to_string(),
-        Val::Module(..) => "模块".to_string(),
-        Val::ExcType(_) => "异常类型".to_string(),
-        // 被捕获的异常：Python / Node 的 `类型(e)` 都给「异常」（M56）
-        Val::Exc(_) => "异常".to_string(),
-        Val::UserMethod { .. } => "方法".to_string(),
-        Val::BoundMethod(_) => "内建方法".to_string(),
-        // 环境记录（`遍历 x 在 …` 的内部用途）不该被用户看到，
-        // 但类型名总要给一个——与 Python 侧同样是兜底
-        _ => "其他".to_string(),
+        // 字节（M113）：显式列出，保持「语义助手类型名都接上了」这条判据
+        Val::Bytes(_) => "字节".to_string(),
+        _ => 类型名(v).to_string(),
     }
 }
 
@@ -2920,6 +2981,11 @@ pub struct VM {
     /// 都会 +1），而且类的 `class_vars` 是空的（一旦有类变量，「类变量优先于
     /// 方法」这条规则就可能改变结果）。
     attr_cache: Vec<Option<属性缓存项>>,
+    /// M357：内建方法绑定缓存（1024 直映；见 `方法缓存项`）。
+    方法缓存: Vec<Option<方法缓存项>>,
+    /// M357：活迭代器对象池（`遍历 文本/列表` 每轮不再新建 `Rc<RefCell<…>>`）。
+    str迭代池: Vec<Rc<RefCell<StrIter>>>,
+    list迭代池: Vec<Rc<RefCell<ListIter>>>,
     /// **M322**：共享的「空单元表」—— `pop_frame` 回收帧时把 `free` 指回它
     /// （原来是 `Rc::new(Vec::new())`，**每次调用一次堆分配**）。空表不可变、
     /// 只当「没有 freevars」的占位用。
@@ -3027,6 +3093,9 @@ impl VM {
             基石库模块缓存: HashMap::new(),
             宿主模块缓存: HashMap::new(),
             attr_cache: (0..属性缓存槽数).map(|_| None).collect(),
+            方法缓存: (0..1024).map(|_| None).collect(),
+            str迭代池: Vec::new(),
+            list迭代池: Vec::new(),
             空单元: Rc::new(Vec::new()),
             last_value: Val::None_,
             output: String::new(),
@@ -3773,6 +3842,16 @@ impl VM {
                                     crate::jit::推断元素类型(&l.borrow(), 0),
                                 );
                             }
+                            // M357：文本 / 字典 / 实例槽
+                            Some(Val::Str(_)) => {
+                                m.insert(位, crate::jit::类型::文本);
+                            }
+                            Some(Val::Dict(_)) => {
+                                m.insert(位, crate::jit::类型::字典);
+                            }
+                            Some(Val::Instance(_)) => {
+                                m.insert(位, crate::jit::类型::实例);
+                            }
                             _ => {}
                         }
                     }
@@ -3887,13 +3966,21 @@ impl VM {
                         Some(x) => {
                             let 整 = x.槽型().iter().filter(|t| **t == crate::jit::类型::整数).count();
                             let 引 = x.槽型().iter().filter(|t| **t == crate::jit::类型::引用).count();
-                            let 浮 = x.槽型().len() - 整 - 引;
+                            let 浮 = x.槽型().iter().filter(|t| **t == crate::jit::类型::浮点).count();
+                            let 文 = x.槽型().iter().filter(|t| **t == crate::jit::类型::文本).count();
+                            let 典 = x.槽型().iter().filter(|t| **t == crate::jit::类型::字典).count();
+                            let 实 = x.槽型().iter().filter(|t| **t == crate::jit::类型::实例).count();
+                            let mut 附 = String::new();
+                            if 文 > 0 { 附.push_str(&format!(" / {} 文本", 文)); }
+                            if 典 > 0 { 附.push_str(&format!(" / {} 字典", 典)); }
+                            if 实 > 0 { 附.push_str(&format!(" / {} 实例", 实)); }
                             format!(
-                                "编好了（{} 个槽：{} 整数 / {} 浮点 / {} 引用{}{}）",
+                                "编好了（{} 个槽：{} 整数 / {} 浮点 / {} 引用{}{}{}）",
                                 x.槽们().len(),
                                 整,
                                 浮,
                                 引,
+                                附,
                                 if x.是遍历() { "，遍历" } else { "" },
                                 if x.是遍历() { format!("，中断口 {}", x.中断口()) } else { String::new() },
                             )
@@ -3903,7 +3990,7 @@ impl VM {
                 );
             }
             let 编好 = r.is_some();
-            self.jit.存(code_idx, 抬头, r);
+            self.jit.存(code_idx, 抬头, r.map(std::rc::Rc::new));
             if 编好 {
                 // M182：编好之后**每次回边都要进**（见 `jit::已编好` 的说明）
                 self.jit.标记已编(code_idx, 回跳);
@@ -3915,20 +4002,25 @@ impl VM {
             return Ok(None);
         }
 
-        let (槽们, 槽型, 出口, 中断口, 是遍历, 调用点, 内置点, 遍历元素) =
-            match self.jit.取(code_idx, 抬头) {
-                Some(Some(x)) => (
-                    x.槽们().to_vec(),
-                    x.槽型().to_vec(),
-                    x.出口(),
-                    x.中断口(),
-                    x.是遍历(),
-                    x.调用点().to_vec(),
-                    x.内置点().to_vec(),
-                    x.遍历元素类型(),
-                ),
-                _ => return Ok(None),
-            };
+        // M357：拿一份 `Rc<已编>`（只加计数）—— 不再每次进循环都克隆槽表/常量表
+        let 已: std::rc::Rc<crate::jit::已编> = match self.jit.取(code_idx, 抬头) {
+            Some(Some(x)) => std::rc::Rc::clone(x),
+            _ => return Ok(None),
+        };
+        let 槽们: &[crate::jit::槽位] = 已.槽们();
+        let 槽型: &[crate::jit::类型] = 已.槽型();
+        let 出口 = 已.出口();
+        let 中断口 = 已.中断口();
+        let 是遍历 = 已.是遍历();
+        let 调用点 = 已.调用点();
+        let 内置点 = 已.内置点();
+        let 遍历元素 = 已.遍历元素类型();
+        let 只计数 = 已.只计数();
+        let 常量项 = 已.常量项();
+        let 实例方法 = 已.实例方法();
+        if 槽们.len() > 16 {
+            return Ok(None);
+        }
 
         // —— 2a-0. 单态守卫（M191）——
         //
@@ -3936,7 +4028,7 @@ impl VM {
         // `加一 = 别的` 是合法写法 —— 抄进来的那份不是「现在这个名字指向的东西」，
         // 算出来的结果会静默出错（不报错，数字不对）。
         // ⇒ 每次进循环前核对：那个全局槽里还是不是编译期那个函数。
-        for (槽号, 期望) in &调用点 {
+        for (槽号, 期望) in 调用点 {
             let 还是 = matches!(
                 self.globals.get(*槽号).and_then(|x| x.as_ref()),
                 Some(Val::Func(f)) if f.id == *期望
@@ -3953,7 +4045,7 @@ impl VM {
         // **M323**：内建 `长度` 的单态守卫 —— 那个全局槽必须还是内建 `长度`
         // 本身（`init_globals` 把内建预填进全局槽；用户一旦写 `长度 = ...` /
         // `函数 长度(...)` 就把它换掉，机器码里的取长度就错了）。
-        for 槽号 in &内置点 {
+        for 槽号 in 内置点 {
             let 仍是长度 = matches!(
                 self.globals.get(*槽号).and_then(|x| x.as_ref()),
                 Some(Val::Builtin(b)) if b.name == "长度"
@@ -3969,8 +4061,25 @@ impl VM {
             }
         }
 
+        // M357：内建 `文本` 的单态守卫（同上）
+        for 槽号 in 已.文本内置点() {
+            let 仍是文本 = matches!(
+                self.globals.get(*槽号).and_then(|x| x.as_ref()),
+                Some(Val::Builtin(b)) if b.name == "文本"
+            );
+            if !仍是文本 {
+                if self.jit.调试么() {
+                    eprintln!(
+                        "[jit] 抬头 {抬头}：内建 `文本` 被换掉了（全局槽 {槽号}），这个循环以后走解释器"
+                    );
+                }
+                self.jit.封存(code_idx, 回跳);
+                return Ok(None);
+            }
+        }
+
         // —— 2a. 槽的类型守卫（最多 7 个，便宜）——
-        let mut 值: Vec<i64> = Vec::with_capacity(槽们.len());
+        let mut 值buf = [0i64; 16];
         // **M294**：引用表 + 保活。
         //
         // 机器码里只放「引用表里的位置」，真正的东西（`Rc<RefCell<Vec<Val>>>`）
@@ -3978,6 +4087,38 @@ impl VM {
         // 所以机器码借看的那块内存一直有效。
         let mut 保活: Vec<JList> = Vec::new();
         let mut 引用: Vec<crate::jit::引用项> = Vec::new();
+        // M357：常量区（文本常量 / 文本草稿箱 / 实例字段名占位）先占引用表前 K 位
+        let mut 保活文本: Vec<Box<crate::jit::文本节点>> = Vec::new();
+        let mut 保活整数: Vec<Box<i64>> = Vec::new();
+        let mut 保活字典: Vec<crate::JDict> = Vec::new();
+        let mut 保活实例: Vec<JInst> = Vec::new();
+        let mut 实例表: Vec<Option<JInst>> = if 实例方法.is_empty() {
+            Vec::new()
+        } else {
+            vec![None; 槽们.len()]
+        };
+        for 项 in 常量项 {
+            match 项 {
+                crate::jit::常量项::文本(t) => {
+                    let b = Box::new(crate::jit::文本节点::新(
+                        t.clone(),
+                        t.chars().count(),
+                    ));
+                    let ptr = b.as_ref() as *const crate::jit::文本节点 as *const ();
+                    保活文本.push(b);
+                    引用.push(crate::jit::引用项::新原始(ptr));
+                }
+                crate::jit::常量项::文本槽 => {
+                    let b = Box::new(crate::jit::文本节点::空());
+                    let ptr = b.as_ref() as *const crate::jit::文本节点 as *const ();
+                    保活文本.push(b);
+                    引用.push(crate::jit::引用项::新原始(ptr));
+                }
+                crate::jit::常量项::实例字段 => {
+                    引用.push(crate::jit::引用项::新原始(std::ptr::null()));
+                }
+            }
+        }
         {
             let fr = &self.frames[fi];
             for (k, 槽) in 槽们.iter().enumerate() {
@@ -4001,7 +4142,7 @@ impl VM {
                     // M191：临时槽只活在机器码里（内联时存实参），不对应任何变量
                     // ⇒ 给个 0 占位，**不读 VM、也不做类型守卫**。
                     crate::jit::槽位::临时(_) => {
-                        值.push(0);
+                        值buf[k] = 0;
                         continue;
                     }
                 };
@@ -4009,7 +4150,7 @@ impl VM {
                 if 计划 == crate::jit::类型::引用 {
                     match 取到 {
                         Some(Val::List(l)) => {
-                            值.push(引用.len() as i64);
+                            值buf[k] = 引用.len() as i64;
                             引用.push(crate::jit::引用项::新(Rc::as_ptr(l)));
                             保活.push(Rc::clone(l));
                         }
@@ -4027,11 +4168,88 @@ impl VM {
                     }
                     continue;
                 }
+                // M357：文本槽 → 独立 `文本节点` 盒，槽里放原始指针
+                if 计划 == crate::jit::类型::文本 {
+                    match 取到 {
+                        Some(Val::Str(st)) => {
+                            let b = Box::new(crate::jit::文本节点::新(
+                                String::from(st.as_str()),
+                                st.char_count(),
+                            ));
+                            let ptr = b.as_ref() as *const crate::jit::文本节点 as i64;
+                            保活文本.push(b);
+                            值buf[k] = ptr;
+                        }
+                        _ => {
+                            if self.jit.调试么() {
+                                let 型 = 取到.map(crate::type_label)
+                                    .unwrap_or_else(|| "未赋值".to_string());
+                                eprintln!(
+                                    "[jit] 抬头 {抬头}：{槽:?} 现在是「{型}」，不是文本，这个循环以后走解释器"
+                                );
+                            }
+                            self.jit.封存(code_idx, 回跳);
+                            return Ok(None);
+                        }
+                    }
+                    continue;
+                }
+                // M357：字典槽 → 引用表位置（句柄 = `RefCell<Dict>`）
+                if 计划 == crate::jit::类型::字典 {
+                    match 取到 {
+                        Some(Val::Dict(d)) => {
+                            值buf[k] = 引用.len() as i64;
+                            引用.push(crate::jit::引用项::新原始(
+                                Rc::as_ptr(d) as *const (),
+                            ));
+                            保活字典.push(Rc::clone(d));
+                        }
+                        _ => {
+                            if self.jit.调试么() {
+                                let 型 = 取到.map(crate::type_label)
+                                    .unwrap_or_else(|| "未赋值".to_string());
+                                eprintln!(
+                                    "[jit] 抬头 {抬头}：{槽:?} 现在是「{型}」，不是字典，这个循环以后走解释器"
+                                );
+                            }
+                            self.jit.封存(code_idx, 回跳);
+                            return Ok(None);
+                        }
+                    }
+                    continue;
+                }
+                // M357：实例槽 → 引用表位置（句柄 = `RefCell<Instance>`）
+                if 计划 == crate::jit::类型::实例 {
+                    match 取到 {
+                        Some(Val::Instance(inst)) => {
+                            值buf[k] = 引用.len() as i64;
+                            引用.push(crate::jit::引用项::新原始(
+                                Rc::as_ptr(inst) as *const (),
+                            ));
+                            保活实例.push(Rc::clone(inst));
+                            if !实例表.is_empty() {
+                                实例表[k] = Some(Rc::clone(inst));
+                            }
+                        }
+                        _ => {
+                            if self.jit.调试么() {
+                                let 型 = 取到.map(crate::type_label)
+                                    .unwrap_or_else(|| "未赋值".to_string());
+                                eprintln!(
+                                    "[jit] 抬头 {抬头}：{槽:?} 现在是「{型}」，不是实例，这个循环以后走解释器"
+                                );
+                            }
+                            self.jit.封存(code_idx, 回跳);
+                            return Ok(None);
+                        }
+                    }
+                    continue;
+                }
                 // 按**编译期定下来的类型**收值：整数进 i64，浮点进它的位模式。
                 // 类型对不上就整段不进（编译时是按「当前值的类型」定型的）。
                 match (计划, 取到) {
                     (crate::jit::类型::整数, Some(Val::Int(x))) => match i64::try_from(x.get()) {
-                        Ok(y) => 值.push(y),
+                        Ok(y) => 值buf[k] = y,
                         // 超出 i64：机器码只做 64 位算术，这一圈交给解释器
                         Err(_) => {
                             if self.jit.调试么() {
@@ -4041,7 +4259,7 @@ impl VM {
                             return Ok(None);
                         }
                     },
-                    (crate::jit::类型::浮点, Some(Val::Float(f))) => 值.push(f.to_bits() as i64),
+                    (crate::jit::类型::浮点, Some(Val::Float(f))) => 值buf[k] = f.to_bits() as i64,
                     // 类型不对（整数槽里是浮点、浮点槽里是整数 / 文本 / 空）：
                     // 那说明这段代码在不同调用里换了类型 —— 这一圈交给解释器。
                     别 => {
@@ -4058,14 +4276,135 @@ impl VM {
             }
         }
 
+        // M357：实例 getter 解析（宿主在进机器码前核对方法形状并把字段名塞进常量区）
+        for 点 in 实例方法 {
+            let mut 失败原因: Option<String> = None;
+            let mut 字段值: Option<i64> = None;
+            if let Some(inst) = 实例表.get(点.槽号).and_then(|x| x.as_ref()) {
+                let ib = inst.borrow();
+                if ib.fields.contains_key(点.方法名.as_str()) {
+                    失败原因 = Some("实例字段遮蔽了方法".to_string());
+                } else if !ib.class.class_vars.borrow().is_empty() {
+                    失败原因 = Some("类变量非空".to_string());
+                } else {
+                    match ib.class.methods.get(点.方法名.as_str()) {
+                        Some(Val::Func(f)) if f.defaults.is_none() && f.cells.is_empty() => {
+                            if let Some(code) = module.codes.get(f.code_idx) {
+                                let ins = &code.instrs;
+                                if ins.len() >= 3
+                                    && ins[0].op == crate::op::LOAD_FAST && ins[0].a == 0
+                                    && ins[1].op == crate::op::GET_ATTR
+                                    && ins[2].op == crate::op::RETURN
+                                {
+                                    let idx = code.names_base + ins[1].a as usize;
+                                    if let Some(名) = module.names.get(idx) {
+                                        // M357：循环体没有 SET_ATTR / 调用，实例字段在本轮
+                                        // 循环里不会变 ⇒ 入口读一次当常量（省掉每圈的哈希查表）。
+                                        match ib.fields.get(名.as_str()) {
+                                            Some(Val::Int(x)) => match i64::try_from(x.get()) {
+                                                Ok(v) => 字段值 = Some(v),
+                                                Err(_) => 失败原因 = Some("字段值超出 i64".to_string()),
+                                            },
+                                            _ => 失败原因 = Some("字段不是 i64 整数".to_string()),
+                                        }
+                                    } else {
+                                        失败原因 = Some("字段名下标越界".to_string());
+                                    }
+                                } else {
+                                    失败原因 = Some("方法体不是简单 getter".to_string());
+                                }
+                            } else {
+                                失败原因 = Some("方法代码对象缺失".to_string());
+                            }
+                        }
+                        _ => 失败原因 = Some("方法不是普通函数".to_string()),
+                    }
+                }
+            } else {
+                失败原因 = Some("找不到接收者实例".to_string());
+            }
+            if let Some(v) = 字段值 {
+                let b = Box::new(v);
+                let ptr = b.as_ref() as *const i64 as *const ();
+                保活整数.push(b);
+                if let Some(格) = 引用.get_mut(点.常量位) {
+                    *格 = crate::jit::引用项::新原始(ptr);
+                } else {
+                    失败原因 = Some("常量位越界".to_string());
+                }
+            }
+            if let Some(因) = 失败原因 {
+                if self.jit.调试么() {
+                    eprintln!(
+                        "[jit] 抬头 {抬头}：实例方法「{}」不能内联（{因}），这个循环以后走解释器",
+                        点.方法名
+                    );
+                }
+                self.jit.封存(code_idx, 回跳);
+                return Ok(None);
+            }
+        }
+
         // —— 2b. `遍历`：把**剩下那些**元素摊平成 `[个数, 元素…]` ——
         //
         // 为什么能摊平：`遍历 列表` 用的是**活迭代器**（共享列表 + 下标），
         // 所以「先拷出来」只在「循环体碰不到这个列表」时成立 —— 而我们的前端
         // 只认「取槽 / 取数 / 四则 / 比较 / 分支 / 存槽」，**调用、下标、属性
         // 一律不认** ⇒ 循环体没有能力改它。见 `rust/src/jit.rs` 模块文档。
-        let mut 元素: Vec<i64> = Vec::new();
-        if 是遍历 {
+        let mut 元素单 = [0i64; 1];
+        let mut 元素vec: Vec<i64> = Vec::new();
+        let mut 用单 = false;
+        if 是遍历 && 只计数 {
+            // M357：只计数遍历 —— 元素缓冲只有 `[剩余个数]`，不摊平元素
+            match self.stack.last() {
+                Some(Val::ListIter(st)) => {
+                    let st = st.borrow();
+                    let 清单 = Rc::clone(&st.list);
+                    let 起点 = st.idx;
+                    let 个数 = 清单.borrow().len().saturating_sub(起点);
+                    // 被遍历的列表若同时是引用槽（循环体能改它）⇒ 退回解释器
+                    for 保 in &保活 {
+                        if Rc::ptr_eq(保, &清单) {
+                            if self.jit.调试么() {
+                                eprintln!(
+                                    "[jit] 抬头 {抬头}：被遍历的列表同时也被引用槽装着，这个循环以后走解释器"
+                                );
+                            }
+                            self.jit.封存(code_idx, 回跳);
+                            return Ok(None);
+                        }
+                    }
+                    元素单[0] = 个数 as i64;
+                    用单 = true;
+                }
+                Some(Val::StrIter(st)) => {
+                    let st = st.borrow();
+                    let s = st.s.as_str();
+                    let b = st.byte.min(s.len());
+                    let 个数 = s[b..].chars().count();
+                    // 剩余字符太短时不值得每轮进一次机器码（嵌套遍历文本：外层
+                    // 每圈都会重建迭代器、JIT 守卫成本反超解释执行）⇒ 封存退回
+                    if 个数 < 8 {
+                        if self.jit.调试么() {
+                            eprintln!(
+                                "[jit] 抬头 {抬头}：文本遍历只剩 {个数} 个字符，太短不值得进机器码，这个循环以后走解释器"
+                            );
+                        }
+                        self.jit.封存(code_idx, 回跳);
+                        return Ok(None);
+                    }
+                    元素单[0] = 个数 as i64;
+                    用单 = true;
+                }
+                _ => {
+                    if self.jit.调试么() {
+                        eprintln!("[jit] 抬头 {抬头}：栈顶不是列表/文本迭代器，这个循环以后走解释器");
+                    }
+                    self.jit.封存(code_idx, 回跳);
+                    return Ok(None);
+                }
+            }
+        } else if 是遍历 {
             let 摊 = match self.stack.last() {
                 Some(Val::ListIter(st)) => {
                     let st = st.borrow();
@@ -4101,13 +4440,13 @@ impl VM {
             }
             let 列 = 清单.borrow();
             let 个数 = 列.len().saturating_sub(起点);
-            元素.reserve(个数 + 1);
-            元素.push(个数 as i64);
+            元素vec.reserve(个数 + 1);
+            元素vec.push(个数 as i64);
             let 元素浮点 = 遍历元素 == crate::jit::类型::浮点;
             for v in 列.iter().skip(起点) {
                 if 元素浮点 {
                     match v {
-                        Val::Float(f) => 元素.push(f.to_bits() as i64),
+                        Val::Float(f) => 元素vec.push(f.to_bits() as i64),
                         _ => {
                             if self.jit.调试么() {
                                 eprintln!("[jit] 抬头 {抬头}：元素不是浮点，这个循环以后走解释器");
@@ -4120,7 +4459,7 @@ impl VM {
                 }
                 match v {
                     Val::Int(x) => match i64::try_from(x.get()) {
-                        Ok(y) => 元素.push(y),
+                        Ok(y) => 元素vec.push(y),
                         Err(_) => {
                             if self.jit.调试么() {
                                 eprintln!("[jit] 抬头 {抬头}：元素超出 i64，这个循环以后走解释器");
@@ -4140,40 +4479,46 @@ impl VM {
             }
         }
 
+        let 元素: &[i64] = if 用单 { &元素单 } else { &元素vec };
+
         // —— 3. 跑 ——
         //
         // ⚠️ 快照要在**进机器码之前**取：`列表.追加` 是真改那个数组的，
         // 去优化时得截回去（解释器会把整个循环重跑一遍）。
-        let 记轨迹 = std::env::var_os("JISHI_JIT_EMU_TRACE").is_some();
+        // 入口每轮都查环境变量在 Windows 上要几微秒（嵌套循环每轮进一次 JIT
+        // 时这笔钱很贵）⇒ 进程内只查一次（环境变量运行期本来也不会改）。
+        static 记轨迹缓存: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let 记轨迹 = *记轨迹缓存.get_or_init(|| std::env::var_os("JISHI_JIT_EMU_TRACE").is_some());
         let (果, 快照, 写快照) = {
-            let 已 = match self.jit.取(code_idx, 抬头) {
-                Some(Some(x)) => x,
-                _ => return Ok(None),
-            };
             let 快照 = 已.快照追加(&引用);
             let 写快照 = 已.快照写入(&引用);
+            crate::jit::字典撤销_开始();
             if 记轨迹 {
                 let 型: String = 槽型.iter().map(|t| match t {
                     crate::jit::类型::整数 => "I",
                     crate::jit::类型::浮点 => "F",
                     crate::jit::类型::引用 => "R",
+                    crate::jit::类型::文本 => "T",
+                    crate::jit::类型::字典 => "D",
+                    crate::jit::类型::实例 => "O",
+                    crate::jit::类型::布尔 => "B",
                     crate::jit::类型::占位 => "P",
                 }).collect();
-                let 值串: Vec<String> = 值.iter().map(|v| v.to_string()).collect();
+                let 值串: Vec<String> = 值buf[..槽们.len()].iter().map(|v| v.to_string()).collect();
                 let 元串: Vec<String> = 元素.iter().map(|v| v.to_string()).collect();
                 let 引串: Vec<String> = 引用.iter().map(|x| x.句柄值().to_string()).collect();
                 let 列串: Vec<String> = 引用.iter().map(|x| x.列表文本()).collect();
                 eprintln!("[jit-emu] RUN\t{}\t{}\t{}\t{}\t{}\t{}\t{}", code_idx, 抬头, 型,
                           值串.join(","), 元串.join(","), 引串.join(","), 列串.join("\t"));
             }
-            let 果 = 已.跑(&mut 值, &元素, &引用);
+            let 果 = 已.跑(&mut 值buf[..槽们.len()], 元素, &引用);
             if 记轨迹 {
                 let 码 = match 果 {
                     crate::jit::结果::跑完 => 0,
                     crate::jit::结果::中断 => 2,
                     crate::jit::结果::去优化 => 1,
                 };
-                let 值串: Vec<String> = 值.iter().map(|v| v.to_string()).collect();
+                let 值串: Vec<String> = 值buf[..槽们.len()].iter().map(|v| v.to_string()).collect();
                 let 列串: Vec<String> = 引用.iter().map(|x| x.列表文本()).collect();
                 eprintln!("[jit-emu] RESULT\t{}\t{}\t{}", 码, 值串.join(","), 列串.join("\t"));
             }
@@ -4182,17 +4527,16 @@ impl VM {
 
         match 果 {
             crate::jit::结果::去优化 => {
+                crate::jit::字典撤销_回滚();
                 if !快照.is_empty() || !写快照.is_empty() {
                     // 🔴 **不恢复就是静默多出来 / 被算两遍**：这一轮已经改过的
                     // 列表还留着改后的样子，而解释器要从抬头把整个循环再跑一遍。
                     // 下标写是就地的 ⇒ 用整份快照恢复（M323）；追加只需截回长度。
-                    if let Some(Some(已)) = self.jit.取(code_idx, 抬头) {
-                        if !写快照.is_empty() {
-                            已.回滚写入(&引用, &写快照);
-                        }
-                        if !快照.is_empty() {
-                            已.回滚追加(&引用, &快照);
-                        }
+                    if !写快照.is_empty() {
+                        已.回滚写入(&引用, &写快照);
+                    }
+                    if !快照.is_empty() {
+                        已.回滚追加(&引用, &快照);
                     }
                 }
                 // 溢出 / 除零 / `MIN / -1`：`值` 没被写回 ⇒ 局部变量还是进 JIT
@@ -4205,15 +4549,17 @@ impl VM {
                 Ok(None)
             }
             crate::jit::结果::中断 => {
+                crate::jit::字典撤销_清();
                 // 写回是**必须**的：跳出循环之后那些变量还要用。
-                self.写回jit槽(fi, &槽们, &槽型, &值);
+                self.写回jit槽(fi, 槽们, 槽型, &值buf[..槽们.len()]);
                 self.补last_value(code_idx, 抬头, &引用, &快照);
                 // `遍历` 的中断口是 `SETUP_LOOP.b` 的清理块（POP_TOP + POP_BLOCK），
                 // 它自己会把迭代器弹掉；`当` 的中断口就是出口（POP_BLOCK）。
                 Ok(Some(中断口))
             }
             crate::jit::结果::跑完 => {
-                self.写回jit槽(fi, &槽们, &槽型, &值);
+                crate::jit::字典撤销_清();
+                self.写回jit槽(fi, 槽们, 槽型, &值buf[..槽们.len()]);
                 self.补last_value(code_idx, 抬头, &引用, &快照);
                 if 是遍历 {
                     // 元素耗尽：解释器那边是 `FOR_ITER` 自己把迭代器弹掉，
@@ -4267,9 +4613,16 @@ impl VM {
             let 新值 = match 槽型[k] {
                 crate::jit::类型::整数 => Val::Int(crate::jint::JInt::new(值[k] as i128)),
                 crate::jit::类型::浮点 => Val::Float(f64::from_bits(值[k] as u64)),
+                // M357：文本槽 → 从最终 `文本节点` 造回不可变 JStr
+                crate::jit::类型::文本 => {
+                    let p = 值[k] as usize as *const crate::jit::文本节点;
+                    let s = unsafe { (*p).s.clone() };
+                    Val::Str(crate::jstr::JStr::new(&s))
+                }
                 // 🔴 **引用槽不写回**（M294）：`值[k]` 是引用表位置，写回去
                 // 用户那个变量就变成一个整数了。它本来就是同一个列表，不用动。
-                crate::jit::类型::引用 | crate::jit::类型::占位 => continue,
+                crate::jit::类型::引用 | crate::jit::类型::字典 | crate::jit::类型::实例
+                | crate::jit::类型::布尔 | crate::jit::类型::占位 => continue,
             };
             match 槽 {
                 crate::jit::槽位::局部(号) => {
@@ -4488,6 +4841,12 @@ impl VM {
                                 "字节码里的常量下标越界（{}）", ins.b))),
                         }
                     };
+                    if ins.c == 0 {
+                        if let (Val::Str(a), Val::Str(b)) = (&l, &r) {
+                            self.stack.push(Val::Str(jstr::JStr::拼接(a.as_str(), b.as_str())));
+                            continue;
+                        }
+                    }
                     let out = binop(ins.c, l, r)?;
                     self.stack.push(out);
                 }
@@ -4565,26 +4924,36 @@ impl VM {
                 }
                 op::LOAD_DEREF => {
                     // 读的是**单元里的值**（不是单元本身 —— 那是 `LOAD_CELL`）。
-                    // `set == false` = 还没赋过值：与 Python / Node 一样报
-                    // 「找不到名字」，**不许静默给 `空`**（M54 补齐的漂移）。
-                    let cell = self.取单元(fi, ins.a as usize);
-                    let c = cell.borrow();
-                    if !c.set {
-                        let name = cell_name(&self.module.codes[self.frames[fi].code_idx],
-                                             ins.a as usize);
-                        // 同 LOAD_FAST：单元没赋过值时 Python 也报「赋值之前被用到」
-                        return Err(err_with_hint(
-                            T_NAME, unbound_msg(&name), unbound_hint(&name)));
-                    }
-                    let v = c.value.clone();
-                    drop(c);
+                    // M357：直接借帧里的单元引用（不再 clone `Rc`）。
+                    let v = {
+                        let f = &self.frames[fi];
+                        let a = ins.a as usize;
+                        let cell = if a < f.own {
+                            &f.cells[a]
+                        } else {
+                            &f.free[a - f.own]
+                        };
+                        let c = cell.borrow();
+                        if !c.set {
+                            let name = cell_name(&self.module.codes[self.frames[fi].code_idx], a);
+                            return Err(err_with_hint(
+                                T_NAME, unbound_msg(&name), unbound_hint(&name)));
+                        }
+                        c.value.clone()
+                    };
                     self.stack.push(v);
                 }
                 op::STORE_DEREF => {
                     let v = self.stack.pop().unwrap_or(Val::None_);
                     // ⚠️ **改单元里的值，不是换掉单元**（M54）：闭包抓走的是同一个
                     // `Rc<RefCell<Cell>>`，整体替换就断了 —— 见 `JCell` 的说明。
-                    let cell = self.取单元(fi, ins.a as usize);
+                    let f = &self.frames[fi];
+                    let a = ins.a as usize;
+                    let cell = if a < f.own {
+                        &f.cells[a]
+                    } else {
+                        &f.free[a - f.own]
+                    };
                     let mut c = cell.borrow_mut();
                     c.value = v;
                     c.set = true;
@@ -4608,12 +4977,21 @@ impl VM {
                 op::LOAD_CELL => {
                     // 压的是**单元本身**（共享的 `Rc`），好让 `MAKE_FUNCTION` 抓走
                     // 同一个 —— 「先捕获、后赋值」才成立（嵌套递归函数就靠这个，M54）。
-                    let cell = self.取单元(fi, ins.a as usize);
-                    self.stack.push(Val::Cell(cell));
+                    let f = &self.frames[fi];
+                    let a = ins.a as usize;
+                    let cell = if a < f.own { &f.cells[a] } else { &f.free[a - f.own] };
+                    self.stack.push(Val::Cell(Rc::clone(cell)));
                 }
                 op::BIN_OP => {
                     let r = self.stack.pop().unwrap_or(Val::None_);
                     let l = self.stack.pop().unwrap_or(Val::None_);
+                    // M357：文本拼接内联快路径（一次 `JStr::拼接`）
+                    if ins.a == 0 {
+                        if let (Val::Str(a), Val::Str(b)) = (&l, &r) {
+                            self.stack.push(Val::Str(jstr::JStr::拼接(a.as_str(), b.as_str())));
+                            continue;
+                        }
+                    }
                     let out = binop(ins.a, l, r)?;
                     self.stack.push(out);
                 }
@@ -4622,6 +5000,12 @@ impl VM {
                     // 两个操作数的未绑定检查都要做 —— 与分开的三条逐字相同。
                     let l = self.read_local(fi, ins.a as u32)?;
                     let r = self.read_local(fi, ins.b as u32)?;
+                    if ins.c == 0 {
+                        if let (Val::Str(a), Val::Str(b)) = (&l, &r) {
+                            self.stack.push(Val::Str(jstr::JStr::拼接(a.as_str(), b.as_str())));
+                            continue;
+                        }
+                    }
                     let out = binop(ins.c, l, r)?;
                     self.stack.push(out);
                 }
@@ -4633,12 +5017,35 @@ impl VM {
                         None => return Err(err(T_NAME, format!(
                             "字节码里的常量下标越界（{}）", ins.b))),
                     };
+                    if ins.c == 0 {
+                        if let (Val::Str(a), Val::Str(b)) = (&l, &r) {
+                            self.stack.push(Val::Str(jstr::JStr::拼接(a.as_str(), b.as_str())));
+                            continue;
+                        }
+                    }
                     let out = binop(ins.c, l, r)?;
                     self.stack.push(out);
                 }
                 op::COMPARE => {
                     let r = self.stack.pop().unwrap_or(Val::None_);
                     let l = self.stack.pop().unwrap_or(Val::None_);
+                    // M357：标量比较内联快路径（文本相等 / 整数六种比较），
+                    // 语义与 `compare` 逐条相同（不涉精确小数）。
+                    let 快 = match (ins.a, &l, &r) {
+                        (0, Val::Str(a), Val::Str(b)) => Some(a == b),
+                        (1, Val::Str(a), Val::Str(b)) => Some(a != b),
+                        (0, Val::Int(a), Val::Int(b)) => Some(a == b),
+                        (1, Val::Int(a), Val::Int(b)) => Some(a != b),
+                        (2, Val::Int(a), Val::Int(b)) => Some(a < b),
+                        (3, Val::Int(a), Val::Int(b)) => Some(a > b),
+                        (4, Val::Int(a), Val::Int(b)) => Some(a <= b),
+                        (5, Val::Int(a), Val::Int(b)) => Some(a >= b),
+                        _ => None,
+                    };
+                    if let Some(b) = 快 {
+                        self.stack.push(Val::Bool(b));
+                        continue;
+                    }
                     let out = compare(ins.a, l, r)?;
                     self.stack.push(out);
                 }
@@ -4764,10 +5171,10 @@ impl VM {
                     let call_line = ins.line;
                     let call_col = ins.col;
                     let attr_col = ins.c;
-                    let 来源名: Option<String> = if ins.op == op::CALLM_FF {
-                        let slot = ins.a as usize;
-                        self.module.codes[self.frames[fi].code_idx].local_names
-                            .get(slot).cloned()
+                    // M357：只记槽号，报错路径才取名字（原来每次 `自身.方法()` 都
+                    // clone 一个 String —— 自举前端里方法调用上百万次）。
+                    let 来源槽: Option<usize> = if ins.op == op::CALLM_FF {
+                        Some(ins.a as usize)
                     } else {
                         None
                     };
@@ -4910,12 +5317,15 @@ impl VM {
                                         e.line = Some(call_line);
                                         e.col = Some(attr_col);
                                     }
-                                    if let Some(名) = &来源名 {
-                                        if 全局有同名模块(&self.module.names, &self.globals, 名)
-                                            && !matches!(other, Val::Module(..))
-                                        {
-                                            追加阴影提示(&mut e, 名, name,
-                                                         &type_label(&other));
+                                    if let Some(槽) = 来源槽 {
+                                        let code = &self.module.codes[self.frames[fi].code_idx];
+                                        if let Some(名) = code.local_names.get(槽) {
+                                            if 全局有同名模块(&self.module.names, &self.globals, 名)
+                                                && !matches!(other, Val::Module(..))
+                                            {
+                                                追加阴影提示(&mut e, 名, name,
+                                                             &type_label(&other));
+                                            }
                                         }
                                     }
                                     return Err(e);
@@ -5025,7 +5435,7 @@ impl VM {
                                     }
                                 }
                             }
-                            let bound_out = self.call_bound((*bm).clone(), &[]);
+                            let bound_out = self.call_bound(bm.as_ref(), &[]);
                             match bound_out {
                                 Ok(out) => self.stack.push(out),
                                 Err(mut e) => {
@@ -5066,6 +5476,38 @@ impl VM {
                 op::CALL => {
                     let nargs = ins.a as usize;
                     let kwi = ins.b;
+                    // M357：单实参纯内建（类型 / 文本 / $文本 / 长度）快路径 ——
+                    // 不走实参缓冲/截栈/弹函数三件套（自举前端这类调用上千万次）。
+                    if nargs == 1 && kwi < 0 {
+                        let fn_idx = self.stack.len().saturating_sub(2);
+                        if let Some(Val::Builtin(bd)) = self.stack.get(fn_idx) {
+                            let 快: Option<Val> = match bd.name {
+                                "类型" => Some(match &self.stack[fn_idx + 1] {
+                                    Val::Class(c) => Val::Str(format!("类 {}", c.name).as_str().into()),
+                                    Val::Instance(inst) => Val::Str(
+                                        format!("{} 实例", inst.borrow().class.name).as_str().into()
+                                    ),
+                                    Val::Record(r) => Val::Str((&*r.class.name).into()),
+                                    v => Val::Str(类型名(v).into()),
+                                }),
+                                "文本" | "$文本" => 标量转文本(&self.stack[fn_idx + 1]),
+                                "长度" => match &self.stack[fn_idx + 1] {
+                                    Val::Str(x) => Some(Val::Int(crate::jint::JInt::new(x.char_count() as i128))),
+                                    Val::List(l) => Some(Val::Int(crate::jint::JInt::new(l.borrow().len() as i128))),
+                                    Val::Dict(d) => Some(Val::Int(crate::jint::JInt::new(d.borrow().len() as i128))),
+                                    Val::Set(st) => Some(Val::Int(crate::jint::JInt::new(st.borrow().len() as i128))),
+                                    Val::Bytes(b) => Some(Val::Int(crate::jint::JInt::new(b.len() as i128))),
+                                    _ => None,
+                                },
+                                _ => None,
+                            };
+                            if let Some(v) = 快 {
+                                self.stack.truncate(fn_idx);
+                                self.stack.push(v);
+                                continue;
+                            }
+                        }
+                    }
                     let knames: Vec<String> = if kwi >= 0 { self.module.kw_names[kbase + kwi as usize].clone() } else { Vec::new() };
                     let nkw = knames.len();
                     let fn_base = self.stack.len() - (1 + nargs + nkw);
@@ -5265,7 +5707,7 @@ impl VM {
                             // ⚠️ **关键字参数要一起传下去**（R6.7）：`o.方法(不存在的名=1)`
                             // 的 kwargs 不许被静默丢掉（M51 修过同款）。
                             reject_kwargs("这个方法", &knames)?;
-                            let bound_out = self.call_bound((*bm).clone(), &参);
+                            let bound_out = self.call_bound(bm.as_ref(), &参);
                             self.arg_buf = 参;
                             match bound_out {
                                 Ok(out) => self.stack.push(out),
@@ -5437,14 +5879,10 @@ impl VM {
                             }
                         }
                     }
-                    // **M295：内联缓存快路径**（只认实例；别的接收者一律走下面）。
-                    //
-                    // 命中条件见 `VM::attr_cache` 的注释 —— 三个校验全是 O(1)，
-                    // 而省掉的是两趟哈希 + 两趟 `RefCell` + 一次大 match。
+                    // **M295：内联缓存快路径**（只认实例；别的接收者走下面的通用缓存/大分发）。
                     let 缓存槽 = (code_idx.wrapping_mul(0x9E37_79B1)
                                   ^ (ip as usize)) & (属性缓存槽数 - 1);
                     // ⚠️ 只借栈顶、**不 clone**：命中时用不到那个 `Val` 本身
-                    //   （缓存里已经绑好实例了），而 clone 一次是两次原子增减。
                     if let Some(Val::Instance(inst_rc)) = self.stack.last() {
                         let mut 命中值: Option<Val> = None;
                         if let Some(项) = &self.attr_cache[缓存槽] {
@@ -5467,18 +5905,15 @@ impl VM {
                         #[cfg(feature = "vmprofile")]
                         if let Some(p) = self.prof.as_mut() { p.on_ic(false); }
                     }
-                    // 🔴 M215：**不再 clone 名字**。原来是
-                    // `self.module.names[ins.a as usize].clone()` —— 每次属性访问
-                    // 一次 `String` 分配 + 拷贝 + 释放。属性读的基准里这是
-                    // **170 ns 里的一大半**（同机 CPython 读属性约 20 ns）。
-                    // `get_attr` 是自由函数、只吃 `&str`，直接借常量池就行。
                     // M334：记下「这个对象是不是刚从某个局部变量读出来的」——
                     // 属性查找失败时若局部变量同名于一个已导入模块，点名遮蔽。
-                    let 属性来源名: Option<String> = if ip > 1 {
+                    // M357：只记槽号，不在这里 clone 名字（那让每次 `自己.字段`
+                    // 都白做一次 String 分配）；名字只在报错路径上才取。
+                    let 属性来源槽: Option<usize> = if ip > 1 {
                         let code = &self.module.codes[code_idx];
                         let prev = &code.instrs[ip - 2];
                         if prev.op == op::LOAD_FAST {
-                            code.local_names.get(prev.a as usize).cloned()
+                            Some(prev.a as usize)
                         } else {
                             None
                         }
@@ -5486,18 +5921,34 @@ impl VM {
                         None
                     };
                     let obj = self.stack.pop().unwrap_or(Val::None_);
-                    // 🔴 **M280**：名字表也要加基址！M237 给 `LOAD_CONST` / `LOAD_GLOBAL`
-                    //    加了，**漏了属性访问和导入** —— 于是「包里的函数用标准库」
-                    //    （`数学.开方`）会在运行期报「模块「包」里没有「插」」
-                    //    （下标指到了主程序的名字表里）。
                     let name = &self.module.names[nbase + ins.a as usize];
+                    // M357：内建类型方法 / 模块属性的绑定缓存（同一指令点、同一
+                    // 接收者、同一方法名 ⇒ 复用上次结果，零分配）。
+                    let 可方法缓存 = matches!(
+                        &obj,
+                        Val::List(_) | Val::Str(_) | Val::Dict(_) | Val::Set(_)
+                            | Val::Dec(_) | Val::File(_) | Val::Native(_)
+                            | Val::Record(_) | Val::Bytes(_) | Val::Image(_)
+                            | Val::Module(..)
+                    );
+                    let 方法槽 = (code_idx.wrapping_mul(0x9E37_79B1) ^ (ip as usize)) & 1023;
+                    if 可方法缓存 {
+                        let mut 命中: Option<Val> = None;
+                        if let Some(项) = &self.方法缓存[方法槽] {
+                            if 项.行 == ins.line && 项.列 == ins.col
+                                && 项.名 == name.as_str() && 同一接收(&项.接收, &obj)
+                            {
+                                命中 = Some(项.值.clone());
+                            }
+                        }
+                        if let Some(v) = 命中 {
+                            #[cfg(feature = "vmprofile")]
+                            if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
+                            self.stack.push(v);
+                            continue;
+                        }
+                    }
                     // 🔴 M215：**实例字段命中的内联快路径**。
-                    // `get_attr` 是个几百行的分发函数（模块 / 实例 / 类 / 超 /
-                    // 异常 / 七八种内建类型），每次属性访问都要进去 match 一遍。
-                    // 而最常见的 `自己.值` / `对象.字段` 只要一次查表 ——
-                    // 在这里先试一次，命中就不进那个大函数。
-                    // 先把「能不能缓存」要用的三件事取出来（`obj` 马上要被
-                    // 移进 `get_attr`，之后就拿不到实例了）
                     let 可缓存 = if let Val::Instance(inst) = &obj {
                         let b = inst.borrow();
                         if b.class.class_vars.borrow().is_empty() {
@@ -5522,10 +5973,13 @@ impl VM {
                     let out = match out_res {
                         Ok(v) => v,
                         Err(mut e) => {
-                            if let Some(名) = &属性来源名 {
-                                if 全局有同名模块(&self.module.names, &self.globals, 名) {
-                                    if !matches!(obj, Val::Module(..)) {
-                                        追加阴影提示(&mut e, 名, name, &type_label(&obj));
+                            if let Some(槽) = 属性来源槽 {
+                                let code = &self.module.codes[code_idx];
+                                if let Some(名) = code.local_names.get(槽) {
+                                    if 全局有同名模块(&self.module.names, &self.globals, 名) {
+                                        if !matches!(obj, Val::Module(..)) {
+                                            追加阴影提示(&mut e, 名, name, &type_label(&obj));
+                                        }
                                     }
                                 }
                             }
@@ -5535,10 +5989,34 @@ impl VM {
                     // 把这次结果记进缓存（只记实例；类变量一旦非空就**不记**，
                     // 免得记下一个随时会被类变量盖掉的结果）
                     if let Some((实例, 类, 版本)) = 可缓存 {
-                        self.attr_cache[缓存槽] = Some(属性缓存项 {
-                            名: name.to_string(),
-                            实例, 类, 版本, 值: out.clone(),
-                        });
+                        if let Some(项) = self.attr_cache[缓存槽].as_mut() {
+                            if 项.名.as_str() == name.as_str() {
+                                项.实例 = 实例; 项.类 = 类; 项.版本 = 版本; 项.值 = out.clone();
+                            } else {
+                                项.名.clear(); 项.名.push_str(name);
+                                项.实例 = 实例; 项.类 = 类; 项.版本 = 版本; 项.值 = out.clone();
+                            }
+                        } else {
+                            self.attr_cache[缓存槽] = Some(属性缓存项 {
+                                名: name.to_string(), 实例, 类, 版本, 值: out.clone(),
+                            });
+                        }
+                    } else if 可方法缓存 {
+                        if let Some(项) = self.方法缓存[方法槽].as_mut() {
+                            if 项.名.as_str() == name.as_str() {
+                                项.行 = ins.line; 项.列 = ins.col;
+                                项.接收 = obj.clone(); 项.值 = out.clone();
+                            } else {
+                                项.名.clear(); 项.名.push_str(name);
+                                项.行 = ins.line; 项.列 = ins.col;
+                                项.接收 = obj.clone(); 项.值 = out.clone();
+                            }
+                        } else {
+                            self.方法缓存[方法槽] = Some(方法缓存项 {
+                                名: name.to_string(), 行: ins.line, 列: ins.col,
+                                接收: obj.clone(), 值: out.clone(),
+                            });
+                        }
                     }
                     self.stack.push(out);
                 }
@@ -5562,7 +6040,34 @@ impl VM {
                 op::GET_ITEM => {
                     let idx = self.stack.pop().unwrap_or(Val::None_);
                     let obj = self.stack.pop().unwrap_or(Val::None_);
-                    let out = get_item(obj, idx)?;
+                    // M357：列表整数下标 / 文本整数下标 / 字典查键 内联快路径
+                    let out = match (&obj, &idx) {
+                        (Val::List(l), Val::Int(i)) => {
+                            let l = l.borrow();
+                            match norm_index(i.get(), l.len()) {
+                                Some(j) => l[j].clone(),
+                                None => return Err(err("索引错误", INDEX_MSG)),
+                            }
+                        }
+                        (Val::Str(st), Val::Int(i)) => {
+                            let i = i.get();
+                            if i >= 0 {
+                                match st.char_at(i as usize) {
+                                    Some(c) => 单字符(c),
+                                    None => return Err(err("索引错误", STR_INDEX_MSG)),
+                                }
+                            } else {
+                                let n = st.char_count();
+                                match norm_index(i, n) {
+                                    Some(j) => 单字符(st.char_at(j).expect("已归一")),
+                                    None => return Err(err("索引错误", STR_INDEX_MSG)),
+                                }
+                            }
+                        }
+                        (Val::Dict(d), k) => dict_get(&d.borrow(), k)
+                            .ok_or_else(|| err("键错误", missing_key_msg(k)))?,
+                        _ => get_item(obj, idx)?,
+                    };
                     if self.feedback.is_some() {
                         let 标 = crate::feedback::值标签(&out);
                         if let Some(fb) = self.feedback.as_mut() {
@@ -5627,7 +6132,34 @@ impl VM {
                     self.stack.push(it);
                 }
                 op::FOR_ITER => {
-                    let next = iter_next(self.stack.last_mut().unwrap())?;
+                    // M357：列表活迭代器 / 文本迭代器的内联快路径（不再进
+                    // `iter_next` 的大 match + RefCell 借还），自举与遍历文本都热。
+                    let next = match self.stack.last_mut() {
+                        Some(Val::StrIter(st)) => {
+                            let mut b = st.borrow_mut();
+                            let s = b.s.as_str();
+                            let byte = b.byte;
+                            if byte < s.len() {
+                                let c = s[byte..].chars().next().unwrap();
+                                b.byte = byte + c.len_utf8();
+                                Some(Val::Str(jstr::JStr::from(c)))
+                            } else {
+                                None
+                            }
+                        }
+                        Some(Val::ListIter(st)) => {
+                            let mut b = st.borrow_mut();
+                            let item = b.list.borrow().get(b.idx).cloned();
+                            match item {
+                                Some(v) => {
+                                    b.idx += 1;
+                                    Some(v)
+                                }
+                                None => None,
+                            }
+                        }
+                        _ => iter_next(self.stack.last_mut().unwrap())?,
+                    };
                     match next {
                         Some(v) => {
                             if self.feedback.is_some() {
@@ -5676,7 +6208,7 @@ impl VM {
                     } else {
                         let bm = get_attr(obj, "追加", ins.line, ins.col)?;
                         if let Val::BoundMethod(bm) = bm {
-                            self.call_bound((*bm).clone(), &[val])?;
+                            self.call_bound(bm.as_ref(), &[val])?;
                         }
                         self.stack.push(Val::None_);
                     }
@@ -5755,12 +6287,12 @@ impl VM {
                         Val::Str(s) => s.to_string(),
                         o => display(&o),
                     };
-                    self.stack.push(Val::RecordClass(Rc::new(RecordClass {
-                        name: Rc::from(rname.as_str()),
-                        fields: fnames.into(),
+                    self.stack.push(Val::RecordClass(Rc::new(RecordClass::new(
+                        Rc::from(rname.as_str()),
+                        fnames.into(),
                         n_required,
                         defaults,
-                    })));
+                    ))));
                 }
                 op::IMPORT => {
                     // 🔴 **M280**：同上，名字表加基址（包里的 `导入 数学` 靠它）
@@ -6219,7 +6751,7 @@ impl VM {
             Val::Func(func) => self.call_frame(&func, args, None),
             Val::UserMethod { func, instance } =>
                 self.call_frame(&func, args, Some(Val::Instance(instance))),
-            Val::BoundMethod(bm) => self.call_bound((*bm).clone(), &args),
+            Val::BoundMethod(bm) => self.call_bound(bm.as_ref(), &args),
             Val::RecordClass(rc) => make_record(&rc, &args, &[], &[], 0, 0),
             other => Err(err("类型错误",
                 format!("「{}」不能当函数调用", display(&other)))),
@@ -6378,7 +6910,37 @@ impl VM {
                 return make_iterator(out);
             }
         }
-        make_iterator(obj)
+        // M357：文本/列表的活迭代器走对象池 —— `遍历` 每轮不再新建
+        // `Rc<RefCell<…>>`（基准「遍历文本」每轮外层循环一次分配）。
+        match obj {
+            Val::Str(s) => {
+                for st in &self.str迭代池 {
+                    if Rc::strong_count(st) == 1 {
+                        let mut b = st.borrow_mut();
+                        b.s = s;
+                        b.byte = 0;
+                        return Ok(Val::StrIter(Rc::clone(st)));
+                    }
+                }
+                let st = Rc::new(RefCell::new(StrIter { s, byte: 0 }));
+                self.str迭代池.push(Rc::clone(&st));
+                Ok(Val::StrIter(st))
+            }
+            Val::List(l) => {
+                for st in &self.list迭代池 {
+                    if Rc::strong_count(st) == 1 {
+                        let mut b = st.borrow_mut();
+                        b.list = l;
+                        b.idx = 0;
+                        return Ok(Val::ListIter(Rc::clone(st)));
+                    }
+                }
+                let st = Rc::new(RefCell::new(ListIter { list: l, idx: 0 }));
+                self.list迭代池.push(Rc::clone(&st));
+                Ok(Val::ListIter(st))
+            }
+            other => make_iterator(other),
+        }
     }
 
     /// 取属性（`get_attr` 的方法版：`self` 仅为将来可能需要的 VM 相关属性留位）。
@@ -6393,10 +6955,11 @@ impl VM {
     /// 否则「拿着 RefCell 的借用去回调」会撞上运行时借用冲突。
     /// ⚠️ M215：只剩内建方法了 —— 用户方法走 `Val::UserMethod`（内联、零分配），
     /// 不再经过这里。
-    fn call_bound(&mut self, bm: BoundMethod, args: &[Val]) -> Result<Val, JishiError> {
+    fn call_bound(&mut self, bm: &BoundMethod, args: &[Val]) -> Result<Val, JishiError> {
         let BoundMethod::Builtin { name, receiver, .. } = bm;
         // 方法表是**自由函数**（树遍历也用同一份），见它的文档注释。
-        call_builtin_method(self, name, *receiver, args)
+        // M357：借引用传下去 —— 不再 clone `BoundMethod`（那每次要两次分配）。
+        call_builtin_method(self, name.as_str(), (**receiver).clone(), args)
     }
     /// 内建方法分发表（列表 / 字典 / 文本 / 集合 / 文件）。
     ///
@@ -6855,6 +7418,18 @@ fn 转储文本(v: &Val, 深度: usize, 缩进: usize) -> String {
     }
 }
 
+/// M357：`文本(x)` 的标量快路径（与 `format_value(top=true)` 逐字相同，省掉中间 `String`）。
+fn 标量转文本(v: &Val) -> Option<Val> {
+    match v {
+        Val::Str(s) => Some(Val::Str(s.clone())),
+        Val::Int(i) => Some(Val::Str(jstr::JStr::从整数(i.get()))),
+        Val::None_ => Some(Val::Str(jstr::JStr::new("空"))),
+        Val::Bool(true) => Some(Val::Str(jstr::JStr::new("真"))),
+        Val::Bool(false) => Some(Val::Str(jstr::JStr::new("假"))),
+        _ => None,
+    }
+}
+
 pub(crate) fn display(v: &Val) -> String {
     match v {
         Val::None_ => "空".to_string(),
@@ -7216,7 +7791,7 @@ fn numeric_add(a: Val, b: Val) -> Result<Val, JishiError> {
     match (a, b) {
         (Val::Int(x), Val::Float(y)) | (Val::Float(y), Val::Int(x)) => Ok(Val::Float(x.get() as f64 + y)),
         (Val::Float(x), Val::Float(y)) => Ok(Val::Float(x + y)),
-        (Val::Str(x), Val::Str(y)) => Ok(Val::Str(format!("{x}{y}").into())),
+        (Val::Str(x), Val::Str(y)) => Ok(Val::Str(jstr::JStr::拼接(x.as_str(), y.as_str()))),
         // 字节（M113）：只能字节拼字节 —— 与文本拼会掉到 `_` 那条报错（D79 §三）
         (Val::Bytes(x), Val::Bytes(y)) => {
             let mut out = x.as_ref().clone();
@@ -7902,7 +8477,10 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
     }));
     m.insert("文本".to_string(), crate::builtin("文本", |args, vm| {
         need_builtin_args("文本", args, 1, 1)?;
-        // 同样走 format_value：`文本(空)` 给「空」，`文本(对象)` 用「文本()」方法
+        if let Some(v) = 标量转文本(&args[0]) {
+            return Ok(v);
+        }
+        // 其余走 format_value：`文本(对象)` 用「文本()」方法
         let mut out = String::new();
         for a in args {
             out.push_str(&vm.format_value(a, true)?);
@@ -7914,6 +8492,9 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
     // INTERP_TO_TEXT 同名，语义与 `文本` 一致。
     m.insert("$文本".to_string(), crate::builtin("$文本", |args, vm| {
         need_builtin_args("$文本", args, 1, 1)?;
+        if let Some(v) = 标量转文本(&args[0]) {
+            return Ok(v);
+        }
         let mut out = String::new();
         for a in args {
             out.push_str(&vm.format_value(a, true)?);
@@ -8085,7 +8666,15 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
     }));
     m.insert("类型".to_string(), crate::builtin("类型", |args, _vm| {
         need_builtin_args("类型", args, 1, 1)?;
-        Ok(Val::Str(type_label(&args[0]).into()))
+        // M357：常见静态类型名直接内联/单次分配，不经中间 String
+        match &args[0] {
+            Val::Class(c) => Ok(Val::Str(format!("类 {}", c.name).as_str().into())),
+            Val::Instance(inst) => {
+                Ok(Val::Str(format!("{} 实例", inst.borrow().class.name).as_str().into()))
+            }
+            Val::Record(r) => Ok(Val::Str((&*r.class.name).into())),
+            v => Ok(Val::Str(类型名(v).into())),
+        }
     }));
     // M224：`环境()` —— 这段代码跑在哪儿。用户实测要的（写游戏的想在命令行跑
     // `--测试` 分流，而 `导入 系统` 在沙箱里是被拒的 —— 那个拒绝是对的：
@@ -9176,44 +9765,20 @@ pub(crate) fn get_item(obj: Val, idx: Val) -> Result<Val, JishiError> {
                 ))
             }
             Val::Str(text) => {
-                // 🔴 M164：**不再 `text.chars().collect::<Vec<char>>()`** ——
-                // 那是「为了切 5 个字符，先把整串拆成 40 字节的 Vec」：
-                // 每次切片一次全量分配 + 一次全量遍历。文本切片原本 0.85x 就栽在这。
-                //
-                // 现在两条路：
-                //   ① **ASCII**（英文/JSON/路径这类最常见）：字节就是字符，
-                //      算完偏移直接 `&text[a..b]` —— 一次 memcpy，不遍历；
-                //   ② 含非 ASCII（中文等）：`chars().skip(a).take(len)`，
-                //      只有结果那一次分配。
-                if text.is_ascii() {
-                    let (a, b, st) = slice_indices(sl, text.len())?;
-                    if st == 1 {
-                        let s0 = a.max(0) as usize;
-                        let e0 = b.max(0) as usize;
-                        return Ok(Val::Str(text[s0..e0.max(s0)].to_string().into()));
-                    }
-                    let bytes = text.as_bytes();
-                    return Ok(Val::Str(
-                        slice_positions(a, b, st)
-                            .into_iter()
-                            .filter_map(|i| bytes.get(i as usize))
-                            .map(|&c| c as char)
-                            .collect::<String>().into()));
-                }
-                let n = text.chars().count();
+                // M357：按字符数算区间后直接切一次字节区间建串（`JStr::子串`）：
+                // ASCII 与连续中文都只一次分配，不再先 `collect::<String>()` 再拷。
+                let n = if text.is_ascii() { text.len() } else { text.char_count() };
                 let (a, b, st) = slice_indices(sl, n)?;
                 if st == 1 {
-                    // 连续区间（`a[2:7]` 这种）：跳过前 a 个字符、取 len 个
                     let s0 = a.max(0) as usize;
                     let e0 = b.max(0) as usize;
-                    return Ok(Val::Str(
-                        text.chars().skip(s0).take(e0.saturating_sub(s0)).collect::<String>().into()));
+                    return Ok(Val::Str(text.子串(s0, e0.saturating_sub(s0))));
                 }
                 let chars: Vec<char> = text.chars().collect();
                 Ok(Val::Str(
                     slice_positions(a, b, st)
                         .into_iter()
-                        .filter_map(|i| chars.get(i as usize))
+                        .filter_map(|i| chars.get(i as usize).copied())
                         .collect::<String>().into()))
             }
             Val::Bytes(b) => {
@@ -10062,16 +10627,16 @@ pub(crate) fn iter_next(it: &mut Val) -> Result<Option<Val>, JishiError> {
 /// 表里只用到一个宿主能力（`call_value`，给 `映射` / `过滤` / `排序按` / `归约`
 /// 回调用户函数），所以从 `impl VM` 里搬出来毫不费劲 ——
 /// 而**方法语义仍然只有一份实现**（两边都调它）。
-pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
+pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: &str,
                                   receiver: Val, args: &[Val])
     -> Result<Val, JishiError> {
-        match (receiver, name.as_str()) {
+        match (receiver, name) {
             // -- 列表方法 --
             // 这里全部走 `borrow_mut()`：改的是共享容器本身，
             // 所以 `a.追加(3)` 之后原变量 `a` 也会变（M28 修的就是这个）。
-            (Val::List(l), "追加") => { need_args(&name, args, 1, 1)?; l.borrow_mut().push(args[0].clone()); Ok(Val::None_) }
+            (Val::List(l), "追加") => { need_args(name, args, 1, 1)?; l.borrow_mut().push(args[0].clone()); Ok(Val::None_) }
             (Val::List(l), "插入") => {
-                need_args(&name, args, 2, 2)?;
+                need_args(name, args, 2, 2)?;
                 let i = as_int(&args[0])?;
                 let mut l = l.borrow_mut();
                 // ⚠️ Python 的 `list.insert(i, v)` 的**夹取规则**（R6.5）：
@@ -10086,7 +10651,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 Ok(Val::None_)
             }
             (Val::List(l), "弹出") => {
-                need_args(&name, args, 0, 1)?;
+                need_args(name, args, 0, 1)?;
                 let mut l = l.borrow_mut();
                 // 文案照 Python 的 `_m_list_pop`：空列表与下标越界**是两回事**
                 // （`[1].弹出(9)` 里列表并不空）。R6.2 起两边都分开并逐字对齐。
@@ -10102,14 +10667,14 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 };
                 v.ok_or_else(|| err("索引错误", INDEX_MSG))
             }
-            (Val::List(l), "排序") => { need_args(&name, args, 0, 0)?; l.borrow_mut().sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); Ok(Val::None_) }
-            (Val::List(l), "反转") => { need_args(&name, args, 0, 0)?; l.borrow_mut().reverse(); Ok(Val::None_) }
-            (Val::List(l), "清空") => { need_args(&name, args, 0, 0)?; l.borrow_mut().clear(); Ok(Val::None_) }
-            (Val::List(l), "索引") => { need_args(&name, args, 1, 1)?; l.borrow().iter().position(|x| *x == args[0]).map(|i| Val::Int(crate::jint::JInt::new(i as i128))).ok_or_else(|| err("值错误", "找不到元素")) }
-            (Val::List(l), "计数") => { need_args(&name, args, 1, 1)?; Ok(Val::Int(crate::jint::JInt::new(l.borrow().iter().filter(|x| **x == args[0]).count() as i128))) }
-            (Val::List(l), "包含") => { need_args(&name, args, 1, 1)?; Ok(Val::Bool(l.borrow().contains(&args[0]))) }
+            (Val::List(l), "排序") => { need_args(name, args, 0, 0)?; l.borrow_mut().sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); Ok(Val::None_) }
+            (Val::List(l), "反转") => { need_args(name, args, 0, 0)?; l.borrow_mut().reverse(); Ok(Val::None_) }
+            (Val::List(l), "清空") => { need_args(name, args, 0, 0)?; l.borrow_mut().clear(); Ok(Val::None_) }
+            (Val::List(l), "索引") => { need_args(name, args, 1, 1)?; l.borrow().iter().position(|x| *x == args[0]).map(|i| Val::Int(crate::jint::JInt::new(i as i128))).ok_or_else(|| err("值错误", "找不到元素")) }
+            (Val::List(l), "计数") => { need_args(name, args, 1, 1)?; Ok(Val::Int(crate::jint::JInt::new(l.borrow().iter().filter(|x| **x == args[0]).count() as i128))) }
+            (Val::List(l), "包含") => { need_args(name, args, 1, 1)?; Ok(Val::Bool(l.borrow().contains(&args[0]))) }
             (Val::List(l), "移除") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let mut l = l.borrow_mut();
                 if let Some(pos) = l.iter().position(|x| *x == args[0]) { l.remove(pos); Ok(Val::None_) }
                 else {
@@ -10121,17 +10686,17 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
             }
             // -- 字典方法 --
             (Val::Dict(d), "获取") => {
-                need_args(&name, args, 1, 2)?;
+                need_args(name, args, 1, 2)?;
                 let dflt = if args.len() == 2 { args[1].clone() } else { Val::None_ };
                 Ok(dict_get(&d.borrow(), &args[0]).unwrap_or(dflt))
             }
-            (Val::Dict(d), "键") => { need_args(&name, args, 0, 0)?; Ok(list_new(d.borrow().iter().map(|(k, _)| k.clone()).collect())) }
-            (Val::Dict(d), "值") => { need_args(&name, args, 0, 0)?; Ok(list_new(d.borrow().iter().map(|(_, v)| v.clone()).collect())) }
-            (Val::Dict(d), "包含") => { need_args(&name, args, 1, 1)?; Ok(Val::Bool(dict_contains(&d.borrow(), &args[0]))) }
+            (Val::Dict(d), "键") => { need_args(name, args, 0, 0)?; Ok(list_new(d.borrow().iter().map(|(k, _)| k.clone()).collect())) }
+            (Val::Dict(d), "值") => { need_args(name, args, 0, 0)?; Ok(list_new(d.borrow().iter().map(|(_, v)| v.clone()).collect())) }
+            (Val::Dict(d), "包含") => { need_args(name, args, 1, 1)?; Ok(Val::Bool(dict_contains(&d.borrow(), &args[0]))) }
             // M36 补：`更新` / `弹出` 此前在 Rust 宿主上**根本没实现**
             // （报「方法调用未实现」——是明确报错，但确实是漏的）
             (Val::Dict(d), "更新") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 match &args[0] {
                     Val::Dict(other) => {
                         let items = other.borrow().items.clone();
@@ -10145,7 +10710,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 }
             }
             (Val::Dict(d), "合并") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 match &args[0] {
                     Val::Dict(other) => {
                         // 返回**新字典**：双方都不动（与就地改的「更新」分工清楚）
@@ -10160,7 +10725,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 }
             }
             (Val::Dict(d), "弹出") => {
-                need_args(&name, args, 1, 2)?;
+                need_args(name, args, 1, 2)?;
                 let mut cur = d.borrow_mut();
                 if let Some(v) = dict_remove(&mut cur, &args[0]) {
                     Ok(v)
@@ -10170,20 +10735,20 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                     Err(err("键错误", missing_key_msg(&args[0])))
                 }
             }
-            (Val::Dict(d), "清空") => { need_args(&name, args, 0, 0)?; d.borrow_mut().clear(); Ok(Val::None_) }
+            (Val::Dict(d), "清空") => { need_args(name, args, 0, 0)?; d.borrow_mut().clear(); Ok(Val::None_) }
             // -- 字符串方法 --
-            (Val::Str(s), "大写") => { need_args(&name, args, 0, 0)?; Ok(Val::Str(s.to_uppercase().into())) }
-            (Val::Str(s), "小写") => { need_args(&name, args, 0, 0)?; Ok(Val::Str(s.to_lowercase().into())) }
-            (Val::Str(s), "去空白") => { need_args(&name, args, 0, 0)?; Ok(Val::Str(s.trim().to_string().into())) }
+            (Val::Str(s), "大写") => { need_args(name, args, 0, 0)?; Ok(Val::Str(s.to_uppercase().into())) }
+            (Val::Str(s), "小写") => { need_args(name, args, 0, 0)?; Ok(Val::Str(s.to_lowercase().into())) }
+            (Val::Str(s), "去空白") => { need_args(name, args, 0, 0)?; Ok(Val::Str(s.trim().to_string().into())) }
             (Val::Str(s), "拆分") => {
-                need_args(&name, args, 0, 1)?;
+                need_args(name, args, 0, 1)?;
                 let sep = args.first().map(display).unwrap_or_default();
                 Ok(list_new(s.split(&sep).map(|p| Val::Str(p.to_string().into())).collect()))
             }
             (Val::Str(s), "查找") => {
                 // M54 补：以前 Rust 宿主**根本没有这个方法**（`文本` 少这一个，
                 // 是 M53 靠四引擎对拍偶然撞见的 —— 方法漂移检测就是为此建的）。
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let needle = match &args[0] {
                     Val::Str(n) => n.clone(),
                     other => return Err(err("类型错误", format!(
@@ -10197,15 +10762,15 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                     None => -1,
                 })))
             }
-            (Val::Str(s), "替换") => { need_args(&name, args, 2, 2)?; let a = display(&args[0]); let b = display(&args[1]); Ok(Val::Str(s.replace(&a, &b).into())) }
-            (Val::Str(s), "包含") => { need_args(&name, args, 1, 1)?; Ok(Val::Bool(s.contains(&display(&args[0])))) }
-            (Val::Str(s), "开头是") => { need_args(&name, args, 1, 1)?; Ok(Val::Bool(s.starts_with(&display(&args[0])))) }
-            (Val::Str(s), "结尾是") => { need_args(&name, args, 1, 1)?; Ok(Val::Bool(s.ends_with(&display(&args[0])))) }
-            (Val::Str(s), "转整数") => { need_args(&name, args, 0, 0)?; s.parse::<i128>().map(|n| Val::Int(crate::jint::JInt::new(n))).map_err(|_| err("值错误", format!("「{s}」不能转成整数"))) }
-            (Val::Str(s), "转小数") => { need_args(&name, args, 0, 0)?; s.parse::<f64>().map(Val::Float).map_err(|_| err("值错误", "不能转成小数")) }
+            (Val::Str(s), "替换") => { need_args(name, args, 2, 2)?; let a = display(&args[0]); let b = display(&args[1]); Ok(Val::Str(s.replace(&a, &b).into())) }
+            (Val::Str(s), "包含") => { need_args(name, args, 1, 1)?; Ok(Val::Bool(s.contains(&display(&args[0])))) }
+            (Val::Str(s), "开头是") => { need_args(name, args, 1, 1)?; Ok(Val::Bool(s.starts_with(&display(&args[0])))) }
+            (Val::Str(s), "结尾是") => { need_args(name, args, 1, 1)?; Ok(Val::Bool(s.ends_with(&display(&args[0])))) }
+            (Val::Str(s), "转整数") => { need_args(name, args, 0, 0)?; s.parse::<i128>().map(|n| Val::Int(crate::jint::JInt::new(n))).map_err(|_| err("值错误", format!("「{s}」不能转成整数"))) }
+            (Val::Str(s), "转小数") => { need_args(name, args, 0, 0)?; s.parse::<f64>().map(Val::Float).map_err(|_| err("值错误", "不能转成小数")) }
             // -- 列表高阶方法（数据流水线，M29）--
             (Val::List(l), "映射") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let f = ensure_callable(&args[0], "映射")?;
                 let snapshot: Vec<Val> = l.borrow().clone();
                 let mut out = Vec::with_capacity(snapshot.len());
@@ -10215,7 +10780,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 Ok(list_new(out))
             }
             (Val::List(l), "过滤") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let f = ensure_callable(&args[0], "过滤")?;
                 let snapshot: Vec<Val> = l.borrow().clone();
                 let mut out = Vec::new();
@@ -10228,7 +10793,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
             (Val::List(l), "排序按") => {
                 // M344（W10）：第二个参数 `降序` 可选（默认 假）—— 同名对齐 `表格.排序按(t, 列, 倒序)`；
                 // 同向多键直接拼复合键 + 降序，不必再回退到逐次回调的 `排序按比较`。
-                need_args(&name, args, 1, 2)?;
+                need_args(name, args, 1, 2)?;
                 let 降序 = match args.get(1) {
                     None => false,
                     Some(Val::Bool(b)) => *b,
@@ -10267,7 +10832,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
             // 想要「先按甲、甲相同再按乙」就只能拼一个复合键 —— 有了比较函数
             // 就照直写 `函数(左, 右)：如果 左[0] != 右[0]：返回 …`。
             (Val::List(l), "排序按比较") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let f = ensure_callable(&args[0], "排序按比较")?;
                 let snapshot: Vec<Val> = l.borrow().clone();
                 // ⚠️ 借用分开：闭包独占 `host`，`snapshot` 已经不借 `l` 了
@@ -10281,7 +10846,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
             // 取值路径**，而不是另写一份截取逻辑：同一个含义在语言里不该有两种算法。
             // M321：`列表.安全取(下标, 默认=空)` —— 与下标读同口径，越界给默认值
             (Val::List(l), "安全取") => {
-                need_args(&name, args, 1, 2)?;
+                need_args(name, args, 1, 2)?;
                 let default = if args.len() == 2 { args[1].clone() } else { Val::None_ };
                 let idx = match &args[0] {
                     Val::Int(i) => i.get(),
@@ -10303,7 +10868,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 }
             }
             (Val::List(l), "切片") => {
-                need_args(&name, args, 0, 2)?;
+                need_args(name, args, 0, 2)?;
                 let 数 = |v: &Val| -> Result<Option<i128>, JishiError> {
                     match v {
                         Val::None_ => Ok(None),
@@ -10319,7 +10884,7 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 get_item(Val::List(l.clone()), sl)
             }
             (Val::List(l), "归约") => {
-                need_args(&name, args, 2, 2)?;
+                need_args(name, args, 2, 2)?;
                 let f = ensure_callable(&args[0], "归约")?;
                 let mut acc = args[1].clone();
                 let snapshot: Vec<Val> = l.borrow().clone();
@@ -10330,9 +10895,9 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
             }
             // -- 集合方法（M29）--
             // 与列表一样，改的是共享容器本身；`并集` 等返回**新**集合。
-            (Val::Set(s), "添加") => { need_args(&name, args, 1, 1)?; s.borrow_mut().push(args[0].clone())?; Ok(Val::None_) }
+            (Val::Set(s), "添加") => { need_args(name, args, 1, 1)?; s.borrow_mut().push(args[0].clone())?; Ok(Val::None_) }
             (Val::Set(s), "移除") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 if s.borrow_mut().remove(&args[0]) {
                     Ok(Val::None_)
                 } else {
@@ -10341,41 +10906,41 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: String,
                 }
             }
             (Val::Set(s), "丢弃") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 s.borrow_mut().remove(&args[0]);
                 Ok(Val::None_)
             }
-            (Val::Set(s), "包含") => { need_args(&name, args, 1, 1)?; Ok(Val::Bool(s.borrow().contains(&args[0]))) }
+            (Val::Set(s), "包含") => { need_args(name, args, 1, 1)?; Ok(Val::Bool(s.borrow().contains(&args[0]))) }
             (Val::Set(s), "并集") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let other = as_iterable(&args[0], "「并集」的另一个集合")?;
                 let mut v = s.borrow().to_items(); v.extend(other); set_new(v)
             }
             (Val::Set(s), "交集") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let other = as_iterable(&args[0], "「交集」的另一个集合")?;
                 let look = Lookup::build(&other);
                 let v: Vec<Val> = s.borrow().iter().filter(|x| look.contains(x)).cloned().collect();
                 set_new(v)
             }
             (Val::Set(s), "差集") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let other = as_iterable(&args[0], "「差集」的另一个集合")?;
                 let look = Lookup::build(&other);
                 let v: Vec<Val> = s.borrow().iter().filter(|x| !look.contains(x)).cloned().collect();
                 set_new(v)
             }
             (Val::Set(s), "对称差") => {
-                need_args(&name, args, 1, 1)?;
+                need_args(name, args, 1, 1)?;
                 let other = as_iterable(&args[0], "「对称差」的另一个集合")?;
                 let look = Lookup::build(&other);
                 let a: Vec<Val> = s.borrow().iter().filter(|x| !look.contains(x)).cloned().collect();
                 let b: Vec<Val> = other.iter().filter(|x| !s.borrow().contains(x)).cloned().collect();
                 let mut v = a; v.extend(b); set_new(v)
             }
-            (Val::Set(s), "清空") => { need_args(&name, args, 0, 0)?; s.borrow_mut().clear(); Ok(Val::None_) }
-            (Val::Set(s), "转列表") => { need_args(&name, args, 0, 0)?; Ok(list_new(s.borrow().to_items())) }
-            (Val::Set(s), "复制") => { need_args(&name, args, 0, 0)?; set_new(s.borrow().to_items()) }
+            (Val::Set(s), "清空") => { need_args(name, args, 0, 0)?; s.borrow_mut().clear(); Ok(Val::None_) }
+            (Val::Set(s), "转列表") => { need_args(name, args, 0, 0)?; Ok(list_new(s.borrow().to_items())) }
+            (Val::Set(s), "复制") => { need_args(name, args, 0, 0)?; set_new(s.borrow().to_items()) }
             // -- 文件方法（M29）--
             (Val::File(f), _) => file_call(&name, f, args),
             // -- 宿主对象的方法（M165d）：方法表在对象自己身上 --

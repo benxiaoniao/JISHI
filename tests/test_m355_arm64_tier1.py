@@ -179,16 +179,19 @@ def test_arm64真机差分与AOT(tmp_path: Path):
 @pytest.mark.skipif(not 有后端, reason="仅支持的后端平台跑性能闸门")
 @pytest.mark.计时
 def test_AArch64与x64同口径性能闸门(tmp_path: Path):
+    # M357：与 test_m353 同一口径同步换负载（解释器文本拼接变快后原文本累积基线抬高，D214）
     脚本 = tmp_path / "通用.jsh"
     脚本.write_text(
         "函数 攒(份)：\n"
-        "    令 串 = \"\"\n"
+        "    令 串 = \"ab\"\n"
+        "    令 和 = 0\n"
         "    令 i = 0\n"
         "    当 i < 份：\n"
-        "        串 = 串 + \"ab\"\n"
+        "        串 = \"cd\"\n"
+        "        和 = 和 + i\n"
         "        i = i + 1\n"
-        "    返回 串\n"
-        "打印(攒(100000))\n",
+        "    返回 和\n"
+        "打印(攒(2000000))\n",
         encoding="utf-8",
     )
 
@@ -204,7 +207,7 @@ def test_AArch64与x64同口径性能闸门(tmp_path: Path):
 
     解时, 解出 = 计时({}, ["--不用jit"])
     梯时, 梯出 = 计时({"JISHI_TIER1_THRESHOLD": "1"}, [])
-    assert 解出 == 梯出 and len(解出) > 100000
+    assert 解出 == 梯出 and 解出.strip() == b"1999999000000"
     倍 = 解时 / 梯时
     print(f"Tier1 性能闸门（{_机}/{_系}）：{倍:.2f}×（解 {解时:.3f}s / Tier1 {梯时:.3f}s）")
     assert 倍 >= 1.3, f"Tier 1 相对解释器仅 {倍:.2f}×（解 {解时:.3f}s / Tier1 {梯时:.3f}s）"

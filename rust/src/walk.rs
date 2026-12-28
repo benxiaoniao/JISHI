@@ -883,12 +883,12 @@ impl Walker {
                 d => defaults.push(self.eval(d)?),
             }
         }
-        let rc = Rc::new(RecordClass {
-            name: Rc::from(name.as_str()),
-            fields: fields.into(),
+        let rc = Rc::new(RecordClass::new(
+            Rc::from(name.as_str()),
+            fields.into(),
             n_required,
             defaults,
-        });
+        ));
         self.assign_name(name, Val::RecordClass(rc));
         Ok(())
     }
@@ -1539,7 +1539,7 @@ impl Walker {
                         };
                     }
                 }
-                match call_builtin_method(self, name, *receiver, &args) {
+                match call_builtin_method(self, &name, *receiver, &args) {
                     Ok(v) => Ok(v),
                     Err(mut e) => {
                         // ⚠️ 方法内部报错：位置用「取属性」那处（`a.追加` 的 `a`），
@@ -1916,7 +1916,7 @@ impl BuiltinHost for Walker {
             Val::RecordClass(rc) => crate::make_record(&rc, &args, &[], &[], 0, 0),
             Val::BoundMethod(bm) => {
                 let BoundMethod::Builtin { name, receiver, line, col } = (*bm).clone();
-                match call_builtin_method(self, name, *receiver, &args) {
+                match call_builtin_method(self, &name, *receiver, &args) {
                     Ok(v) => Ok(v),
                     Err(mut e) => {
                         if e.line.is_none() && line > 0 {

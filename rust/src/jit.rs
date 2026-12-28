@@ -310,6 +310,15 @@ pub enum 类型 {
     /// 而机器码里没有任何地方能表达「这块内存还有人看着」；位置 + 宿主保活
     /// 是唯一不需要引用计数的写法。
     引用,
+    /// **文本槽**（M357）：寄存器里放 `*const 文本节点`（宿主/TLS 保活）。
+    文本,
+    /// **字典槽**（M357）：寄存器里放引用表位置（句柄 = `RefCell<Dict>`）。
+    字典,
+    /// **实例槽**（M357）：寄存器里放引用表位置（句柄 = `RefCell<Instance>`）。
+    实例,
+    /// **布尔**（M357，只活在类型栈 / 比较结果上，**不进槽表**）：
+    /// `列表.追加(i % 2 == 0)` 这种把比较结果直接追加的形状。
+    布尔,
     /// **编译期占位**（只在类型栈里出现，**绝不进 `槽型`**）。
     ///
     /// 目前只有一处：`列表.追加(x)` 的 `LIST_APPEND` 在栈上留一个 `空`，
@@ -317,6 +326,74 @@ pub enum 类型 {
     /// 🔴 不给它一个独立形态的话，`x = 列表.追加(1)` 这种（真的会编出来的）
     /// 写法会把「空」当成整数 `0` 存进槽 —— **静默算错**。
     占位,
+}
+
+/// M357：JIT 文本值（指向堆上 `文本节点`；哥个槽/常量/临时各自独立，避免别名）。
+///
+/// `s` 是当前字节（带容量，追加可原地复用）；`n` 是字符数缓存（长度 O(1)）。
+#[repr(C)]
+pub struct 文本节点 {
+    pub s: String,
+    pub n: usize,
+    /// M357：ASCII 缓存（0 未知 / 1 全 ASCII / 2 含非 ASCII）。
+    /// `文本_下标` / `文本_切片` 命中 ASCII 后直接按字节切，O(1)，
+    /// 不再每次 `chars().nth()` 线性扫描（长文本下标会退化成 O(n)）。
+    pub ascii: std::cell::Cell<u8>,
+}
+
+impl 文本节点 {
+    pub fn 新(s: String, n: usize) -> Self {
+        let a = if s.is_ascii() { 1 } else { 2 };
+        Self { s, n, ascii: std::cell::Cell::new(a) }
+    }
+    pub fn 空() -> Self {
+        Self { s: String::new(), n: 0, ascii: std::cell::Cell::new(1) }
+    }
+    #[inline]
+    pub fn 是ascii(&self) -> bool {
+        let c = self.ascii.get();
+        if c != 0 {
+            return c == 1;
+        }
+        let r = self.s.is_ascii();
+        self.ascii.set(if r { 1 } else { 2 });
+        r
+    }
+    #[inline]
+    pub fn 置ascii(&self, v: bool) {
+        self.ascii.set(if v { 1 } else { 2 });
+    }
+}
+
+/// M357：引用表常量区的一项（`方案.常量项` / `已编.常量项()`）。
+///
+/// 常量区占引用表前 `K` 个位置；宿主在进机器码前按这个表填指针：
+/// - `文本(s)`：新建独立 `文本节点`（初值 `s`），占一个位置；
+/// - `文本槽`：空的 `文本节点` 草稿箱（给「某条创建文本的指令」当结果）；
+/// - `实例字段`：占位（宿主按 `方案.实例方法` 解析出字段名后填 `*const JStr`）。
+#[derive(Clone)]
+pub enum 常量项 {
+    文本(String),
+    文本槽,
+    实例字段,
+}
+
+/// M357：一条 `CALLM_GG` / `CALLM_FF` 实例方法调用的编译期计划。
+#[derive(Clone)]
+pub struct 实例方法点 {
+    /// 接收者所在槽的寄存器编号（= 槽表下标；宿主按它找 `实例值`）。
+    pub 槽号: usize,
+    /// 要解析的方法名（如「取」）。
+    pub 方法名: String,
+    /// 解析出的字段名指针放进引用表哪一个位置。
+    pub 常量位: usize,
+}
+
+/// M357：`文本追加槽` 右边源（常量或槽）。
+#[derive(Clone, Copy, Debug)]
+pub(super) enum 文本源 {
+    常(u16),
+    槽(u8),
 }
 
 /// 比较。顺序与字节码的 `CMPOP_*` 一致。
@@ -331,7 +408,7 @@ pub(super) enum 比较 {
 }
 
 /// 一个操作数：某个槽寄存器，或者一个字面量。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum 源 {
     槽(u8),
     数(i64),
@@ -345,7 +422,7 @@ pub(super) enum 源 {
 /// 两条**融合**形态（`算存` / `比跳`）是给常见语句走的捷径：它们不碰栈，
 /// 实测比栈式快一倍（5000 万次累加 118 ms → 59 ms）。融合由 [`压扁`] 做，
 /// 坏了也只影响快慢，不影响语义。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum 指令 {
     /// 打一个标签（落点）
     标(u16),
@@ -447,6 +524,41 @@ pub(super) enum 指令 {
         方法: 内建方法,
         浮点: bool,
     },
+    // ---- M357：文本 / 字典 / 实例引用快路径 ----
+    /// 压入常量区的文本指针（`[r12 + pos*8]`）。
+    压文本常(u16),
+    /// 栈顶两文本拼接 → 写入常量区 `dst` 草稿箱，压回该指针。
+    文本拼接 { dst: u16 },
+    /// 槽 = 槽 + 源（**原地追加**，快路径；槽寄存器不变）。
+    文本追加槽 { 槽: u8, 源: 文本源 },
+    /// 栈：[文本指针, 下标] → 下标字符写入 `dst` 草稿箱并压回（越界去优化）。
+    取文本下标 { dst: u16 },
+    /// 栈：[文本指针, 起, 止] → 切片写入 `dst` 草稿箱并压回。
+    切片文本 { dst: u16 },
+    /// 栈顶文本指针 → 字符数（整数）。
+    文本长度,
+    /// 栈：[文本, 文本] → 比较结果 0/1。
+    比文本 { 比较: 比较 },
+    /// 字典整数键写入（通用形态）：栈：[字典位置, 键, 值]。
+    存字典 { 浮点: bool },
+    /// 字典整数键写入（槽直给）：栈：[值]，容器/键来自槽。
+    存字典槽 { 容器: u8, 索引: u8, 浮点: bool },
+    /// 字典整数键读：栈：[字典位置, 键] → 整数。
+    取字典整数,
+    /// `长度(字典)`：栈：[字典位置] → 整数。
+    取长度字典,
+    /// 实例简单 getter 内联：直接读实例字段到整数（栈空→压结果）。
+    实例读字段 { 槽: u8, 名位: u16 },
+    /// 栈顶整数 → 写成文本节点（`文本(i)` 内建；结果写入常量区 `dst` 并压回指针）。
+    整数转文本 { dst: u16 },
+    /// 追加布尔（栈：[引用位置, 0/1]）。
+    追加元素布尔,
+    /// 追加文本（栈：[引用位置, 文本指针]）。
+    追加元素文本,
+    /// 切片并取字符数（`长度(文本[起:止])` 融合）：栈 [文本,起,止] → 整数。
+    切片文本长度,
+    /// 文本下标并取长度（`长度(文本[i])` 融合）：栈 [文本,下标] → 1（越界去优化）。
+    文本下标长度,
 }
 
 /// **M323**：JIT 认识的白名单方法（都收 1 个整数/浮点实参、返回整数）。
@@ -521,10 +633,19 @@ pub(super) struct 方案 {
     /// **M323**：循环里用到的内建名（`长度`）的全局槽号 —— 每次进 JIT 前
     /// 核对它仍没有被用户变量遮蔽（与内联点的单态守卫同一条规矩）。
     内置点: Vec<usize>,
+    文本内置点: Vec<usize>,
     /// **M336**：`遍历` 的元素类型（整数 / 浮点）。宿主据此摊平元素缓冲：
     /// 整数放原值、浮点放 `f64::to_bits()`（两种都是 8 字节，机器码的
     /// `压元素` 原样读 8 字节）；非 `遍历` 循环恒为 `整数`。
     遍历元素: 类型,
+    /// M357：遍历只计数（循环变量从未被读）—— 元素缓冲只有 `[个数]`，无需摊平。
+    只计数: bool,
+    /// M357：引用表常量区（见 `常量项`）。
+    常量项: Vec<常量项>,
+    /// M357：实例方法调用点（宿主解析 getter 字段名）。
+    实例方法: Vec<实例方法点>,
+    /// M357：字典写不需要撤销日志（循环里没有任何字典读 ⇒ 去优化重跑幂等）。
+    省字典撤销: bool,
 }
 
 /// 寄存器编号 ↔ 槽：同一个槽出现多次时复用同一个寄存器。
@@ -624,6 +745,10 @@ struct 栈格 {
     /// 若这一格是引用槽（装列表的变量），记下编译期推断的元素类型（M336）。
     /// 下标读靠它决定调「读整数」还是「读浮点」帮手。
     引用元素: Option<类型>,
+    /// M357：这一格的文本是不是**新造出来的**（贴文本拼接/下标/切片的结果）。
+    /// 只有新鲜结果才允许存进文本槽（防止两个槽共享同一块 `文本节点`，
+    /// 那样原地追加会串改另一个变量）。
+    新鲜: bool,
 }
 
 struct 前端 {
@@ -633,16 +758,25 @@ struct 前端 {
     /// M336：引用槽 → 元素类型（编译期按列表当前内容推断）。
     元素型: HashMap<槽位, 类型>,
     分配: 分配,
+    /// M357：引用表常量区（文本常量 / 文本草稿箱 / 实例字段名占位）。
+    常量项: Vec<常量项>,
+    /// M357：实例方法调用点（按发现顺序）。
+    实例方法: Vec<实例方法点>,
+    /// M357：本循环里创建文本的指令各自的草稿箱位置（由 `文本槽` 增长）。
+    文本槽数: u32,
 }
 
 impl 前端 {
     fn 压(&mut self, t: 类型) {
-        self.栈.push(栈格 { 型: t, 引用元素: None });
+        self.栈.push(栈格 { 型: t, 引用元素: None, 新鲜: false });
+    }
+    fn 压新鲜(&mut self, t: 类型) {
+        self.栈.push(栈格 { 型: t, 引用元素: None, 新鲜: true });
     }
     /// 压一个引用槽：带上它的元素类型（M336）。
     fn 压引用(&mut self, 位: 槽位) {
         let e = self.元素型.get(&位).copied().unwrap_or(类型::整数);
-        self.栈.push(栈格 { 型: 类型::引用, 引用元素: Some(e) });
+        self.栈.push(栈格 { 型: 类型::引用, 引用元素: Some(e), 新鲜: false });
     }
     fn 弹(&mut self) -> Option<类型> {
         self.栈.pop().map(|x| x.型)
@@ -650,6 +784,22 @@ impl 前端 {
     /// 弹一格，连引用元素类型一起给（`GET_ITEM` 用）。
     fn 弹带元素(&mut self) -> Option<(类型, Option<类型>)> {
         self.栈.pop().map(|x| (x.型, x.引用元素))
+    }
+    fn 弹格(&mut self) -> Option<栈格> {
+        self.栈.pop()
+    }
+    /// M357：新分一个「文本常量」位置（不合并；每个使用点独立节点）。
+    fn 新文本常量(&mut self, s: &str) -> u16 {
+        let p = self.常量项.len() as u16;
+        self.常量项.push(常量项::文本(s.to_string()));
+        p
+    }
+    /// M357：新分一个「文本结果草稿箱」位置。
+    fn 新文本槽(&mut self) -> u16 {
+        let p = self.常量项.len() as u16;
+        self.常量项.push(常量项::文本槽);
+        self.文本槽数 += 1;
+        p
     }
     fn 取槽(&mut self, 位: 槽位) -> Result<u8, &'static str> {
         let 浮 = self.槽型.get(&位) == Some(&类型::浮点);
@@ -711,6 +861,8 @@ pub fn 扫槽(ins: &[crate::Instr], 起: usize, 终: usize) -> Vec<槽位> {
                 if x.a >= 0 { 加(槽位::全局(x.a as usize)); }
                 if x.b >= 0 { 加(槽位::全局(x.b as usize)); }
             }
+            op::CALLM_GG if x.a >= 0 => 加(槽位::全局(x.a as usize)),
+            op::CALLM_FF if x.a >= 0 => 加(槽位::局部(x.a as usize)),
             _ => {}
         }
     }
@@ -914,7 +1066,13 @@ fn 压常量(前: &mut 前端, 常量们: &[Val], a: i64) -> Result<(), &'static
             前.出.push(指令::压浮点(f.to_bits()));
             前.压(类型::浮点);
         }
-        _ => return Err("常量不是整数也不是浮点（精确小数 / 文本 / 空 都不编）"),
+        // M357：文本常量 → 分配引用表常量区位置，压它的指针
+        Val::Str(st) => {
+            let pos = 前.新文本常量(st.as_str());
+            前.出.push(指令::压文本常(pos));
+            前.压(类型::文本);
+        }
+        _ => return Err("常量不是整数、浮点或文本（精确小数 / 空 都不编）"),
     }
     Ok(())
 }
@@ -924,9 +1082,27 @@ fn 压常量(前: &mut 前端, 常量们: &[Val], a: i64) -> Result<(), &'static
 /// 🔴 抽出来是因为超指令要复用它 —— 复制一遍的话，以后改「浮点 `/` 的规则」
 /// 就会只改一处，两边悄悄分叉。
 fn 二元步(前: &mut 前端, 码: i64) -> Result<(), &'static str> {
-    let 右 = 前.弹().ok_or("二元运算前面栈不够深")?;
-    let 左 = 前.弹().ok_or("二元运算前面栈不够深")?;
+    let 右格 = 前.弹格().ok_or("二元运算前面栈不够深")?;
+    let 左格 = 前.弹格().ok_or("二元运算前面栈不够深")?;
+    let (右, 左) = (右格.型, 左格.型);
     let 算 = 认运算(码).ok_or("运算不支持（只编 + - * / // %）")?;
+    if 左 == 类型::布尔 || 右 == 类型::布尔 {
+        return Err("布尔值不参与算术");
+    }
+    if 左 == 类型::文本 || 右 == 类型::文本 {
+        if 左 == 类型::文本 && 右 == 类型::文本 && 算 == 运算::加 {
+            let dst = 前.新文本槽();
+            前.出.push(指令::文本拼接 { dst });
+            前.压新鲜(类型::文本);
+            return Ok(());
+        }
+        return Err("文本只支持 `+` 拼接（且两边都得是文本）");
+    }
+    if matches!(左, 类型::字典 | 类型::实例 | 类型::引用)
+        || matches!(右, 类型::字典 | 类型::实例 | 类型::引用)
+    {
+        return Err("引用类型的二元运算这一版不编");
+    }
     let 整侧 = 左 == 类型::整数 && 右 == 类型::整数;
     match 算 {
         // `/` 在基石里**总是浮点**（`7 / 2 == 3.5`）—— 两边是整数也要转
@@ -975,6 +1151,41 @@ fn 二元步(前: &mut 前端, 码: i64) -> Result<(), &'static str> {
     Ok(())
 }
 
+
+/// M357：文本原地追加模式 —— `槽 = 槽 + 文本` 的下一条指令恰好是存回同一槽。
+/// 返回 `Some((槽号, 源))` 时调用方发射 `文本追加槽` 并跳过两条指令。
+fn 试文本追加(
+    前: &mut 前端,
+    ins: &[crate::Instr],
+    是目标: &[bool],
+    i: usize,
+    起: usize,
+    左位: 槽位,
+    左型: 类型,
+    源: 文本源,
+) -> Result<Option<(u8, 文本源)>, &'static str> {
+    if 左型 != 类型::文本 {
+        return Ok(None);
+    }
+    let 根 = match 左位 {
+        槽位::全局(a) => (op::STORE_GLOBAL, a),
+        槽位::局部(a) => (op::STORE_FAST, a),
+        槽位::临时(_) => return Ok(None),
+    };
+    let 下 = match ins.get(i + 1) {
+        Some(x) => x,
+        None => return Ok(None),
+    };
+    if 下.op != 根.0 || 下.a as usize != 根.1 {
+        return Ok(None);
+    }
+    if 是目标.get(i + 1 - 起).copied().unwrap_or(true) {
+        return Ok(None);
+    }
+    let k = 前.取槽(左位)?;
+    Ok(Some((k, 源)))
+}
+
 fn 认循环(
     ins: &[crate::Instr],
     常量们: &[Val],
@@ -1018,6 +1229,9 @@ fn 认循环(
         槽型: 提示.clone(),
         元素型: 引用元素型.clone(),
         分配: 初始分配,
+        常量项: Vec::new(),
+        实例方法: Vec::new(),
+        文本槽数: 0,
     };
     let mut 出口: Option<usize> = None;
     let mut 有比较出口 = false;       // 出口必须来自「比较」——`当 真` 那种不编
@@ -1054,6 +1268,42 @@ fn 认循环(
     // 循环头的标签：`当` 的条件、`遍历` 的「查个数 + 取元素」，回跳都到这儿
     前.出.push(指令::标(标头));
 
+    // M357：`遍历` 的循环变量在循环体里**从未被读** ⇒ 只计数（不摊平元素、
+    // 不要求元素类型）：`遍历 v 在 列表：计数 = 计数 + 1` 这类常见形状可直接编，
+    // 也覆盖文本/布尔元素的列表与 `遍历 字 在 文本`。
+    let mut 只计数 = false;
+    let mut 死槽位: Option<槽位> = None;
+    if 遍历 {
+        if let Some(首体) = ins.get(起 + 1) {
+            let 候选 = match 首体.op {
+                op::STORE_GLOBAL if 首体.a >= 0 => Some(槽位::全局(首体.a as usize)),
+                op::STORE_FAST if 首体.a >= 0 => Some(槽位::局部(首体.a as usize)),
+                _ => None,
+            };
+            if let Some(位) = 候选 {
+                let 被读 = (起 + 2..终).any(|j| {
+                    ins.get(j).map(|y| match y.op {
+                        op::LOAD_GLOBAL | op::STORE_GLOBAL if y.a >= 0 => {
+                            位 == 槽位::全局(y.a as usize) && y.op == op::LOAD_GLOBAL
+                        }
+                        op::LOAD_FAST | op::STORE_FAST if y.a >= 0 => {
+                            位 == 槽位::局部(y.a as usize) && y.op == op::LOAD_FAST
+                        }
+                        op::BIN_GG => 位 == 槽位::全局(y.a as usize) || 位 == 槽位::全局(y.b as usize),
+                        op::BIN_FF => 位 == 槽位::局部(y.a as usize) || 位 == 槽位::局部(y.b as usize),
+                        op::BIN_GC => 位 == 槽位::全局(y.a as usize),
+                        op::BIN_FC => 位 == 槽位::局部(y.a as usize),
+                        _ => false,
+                    }).unwrap_or(false)
+                });
+                if !被读 {
+                    只计数 = true;
+                    死槽位 = Some(位);
+                }
+            }
+        }
+    }
+
     if 遍历 {
         // `遍历` 的形状（见 `frontend/src/compiler.rs` 的 `c_for`）：
         //   GET_ITER / SETUP_LOOP <top> / top: FOR_ITER <exit> / STORE … / JUMP top
@@ -1075,11 +1325,17 @@ fn 认循环(
         }
         出口 = Some(出ip);
         前.出.push(指令::越界跳(标出));
-        前.出.push(指令::压元素);
-        // **M336**：元素类型由宿主在编译前按被遍历列表当前内容推断
-        //（普通整数列表 → 整数；纯浮点列表 → 浮点；混合/未知按整数编、
-        //  由守卫/摊平退回解释器）。
-        前.压(遍历元素);
+        if 只计数 {
+            // 只要个数（机器码不碰元素缓冲）；类型栈上占一个整数位给紧随的 STORE
+            // 吃掉（不真发 `push 0`/`丢弃` 两条机器码 —— 嵌套遍历里每圈都执行）。
+            前.压(类型::整数);
+        } else {
+            前.出.push(指令::压元素);
+            // **M336**：元素类型由宿主在编译前按被遍历列表当前内容推断
+            //（普通整数列表 → 整数；纯浮点列表 → 浮点；混合/未知按整数编、
+            //  由守卫/摊平退回解释器）。
+            前.压(遍历元素);
+        }
         i = 起 + 1;
     } else {
         i = 起;
@@ -1097,6 +1353,8 @@ fn 认循环(
     let mut 调用点: Vec<(usize, usize)> = Vec::new();
     // **M323**：用到 `长度` 内建的全局槽号（运行期核对没被用户变量遮蔽）
     let mut 内置点: Vec<usize> = Vec::new();
+    let mut 文本内置点: Vec<usize> = Vec::new();
+    let mut 待文本内建: Option<usize> = None;
 
     while i < 终 {
         if (待内联.is_some() || 待内建.is_some() || 待方法.is_some())
@@ -1108,6 +1366,24 @@ fn 认循环(
             前.出.push(指令::标(标签基 + (i - 起) as u16));
         }
         let x = ins.get(i).ok_or("循环体越界")?;
+        // M357：死循环变量的 STORE：丢弃占位 0，不碰槽表
+        if 只计数 {
+            if let Some(位) = 死槽位 {
+                let 是它 = match x.op {
+                    op::STORE_GLOBAL => x.a >= 0 && 位 == 槽位::全局(x.a as usize),
+                    op::STORE_FAST => x.a >= 0 && 位 == 槽位::局部(x.a as usize),
+                    _ => false,
+                };
+                if 是它 {
+                    let t = 前.弹().ok_or("死循环变量赋值前面没有值")?;
+                    if t != 类型::整数 {
+                        return Err("内部不一致：死循环变量占位不是整数");
+                    }
+                    i += 1;
+                    continue;
+                }
+            }
+        }
         match x.op {
             // ── M191：内联一个「小函数」的调用点 ──
             //
@@ -1130,6 +1406,21 @@ fn 认循环(
             }
             // **M323**：`长度(数们)` —— 名字是内建 `长度` 的 LOAD_GLOBAL。
             // 与内联同一套握手：先占一个类型位，`CALL 1` 时才落成 `取长度`。
+            // M357：`文本(整数)` 内建握手（与 `长度` 同一套；结果进文本草稿箱）
+            op::LOAD_GLOBAL
+                if x.a >= 0
+                    && names
+                        .get(names_base + x.a as usize)
+                        .map(String::as_str)
+                        == Some("文本") =>
+            {
+                if 待内联.is_some() || 待内建.is_some() || 待方法.is_some() || 待文本内建.is_some() {
+                    return Err("调用里又套了另一个调用（嵌套调用这一版不编）");
+                }
+                待文本内建 = Some(x.a as usize);
+                前.压(类型::占位);
+                i += 1;
+            }
             op::LOAD_GLOBAL
                 if x.a >= 0
                     && names
@@ -1145,6 +1436,24 @@ fn 认循环(
                 i += 1;
             }
             op::CALL => {
+                if let Some(槽号) = 待文本内建.take() {
+                    if x.a != 1 || x.b != -1 {
+                        return Err("`文本` 内建只支持恰好 1 个位置实参、无关键字");
+                    }
+                    let t = 前.弹().ok_or("`文本` 调用前面没有实参")?;
+                    if t != 类型::整数 {
+                        return Err("`文本(...)` 只编整数实参（其它类型留给解释器）");
+                    }
+                    if 前.弹() != Some(类型::占位) {
+                        return Err("内部不一致：文本调用的占位没了");
+                    }
+                    let dst = 前.新文本槽();
+                    前.出.push(指令::整数转文本 { dst });
+                    前.压新鲜(类型::文本);
+                    文本内置点.push(槽号);
+                    i += 1;
+                    continue;
+                }
                 if let Some(方法) = 待方法.take() {
                     // **M323**：白名单方法 `列表.计数(x)` / `列表.索引(x)`
                     if x.a != 1 || x.b != -1 {
@@ -1160,18 +1469,20 @@ fn 认循环(
                     前.压(类型::整数);
                     i += 1;
                 } else if let Some(槽号) = 待内建.take() {
-                    // **M323**：`长度(数们)` —— 参数必须是引用槽（装列表的变量）
+                    // **M323**：`长度(数们)`；M357 扩到文本 / 字典
                     if x.a != 1 || x.b != -1 {
                         return Err("`长度` 内建只支持恰好 1 个位置实参、无关键字");
                     }
                     let t = 前.弹().ok_or("`长度` 调用前面没有实参")?;
-                    if t != 类型::引用 {
-                        return Err("`长度` 的实参不是「装列表的变量」（其它类型不编）");
-                    }
                     if 前.弹() != Some(类型::占位) {
                         return Err("内部不一致：长度调用的占位没了");
                     }
-                    前.出.push(指令::取长度);
+                    前.出.push(match t {
+                        类型::引用 => 指令::取长度,
+                        类型::文本 => 指令::文本长度,
+                        类型::字典 => 指令::取长度字典,
+                        _ => return Err("`长度` 的实参不是列表/文本/字典（其它类型不编）"),
+                    });
                     前.压(类型::整数);
                     内置点.push(槽号);
                     i += 1;
@@ -1240,21 +1551,7 @@ fn 认循环(
                 i += 1;
             }
             op::LOAD_CONST => {
-                let c = 常量们
-                    .get(usize::try_from(x.a).map_err(|_| "常量下标是负数")?)
-                    .ok_or("常量下标越界")?;
-                match c {
-                    Val::Int(v) => {
-                        let v = i64::try_from(v.get()).map_err(|_| "常量不是 i64 范围内的整数")?;
-                        前.出.push(指令::压数(v));
-                        前.压(类型::整数);
-                    }
-                    Val::Float(f) => {
-                        前.出.push(指令::压浮点(f.to_bits()));
-                        前.压(类型::浮点);
-                    }
-                    _ => return Err("常量不是整数也不是浮点（精确小数 / 文本 / 空 都不编）"),
-                }
+                压常量(&mut 前, 常量们, x.a)?;
                 i += 1;
             }
             op::BIN_OP => {
@@ -1265,12 +1562,45 @@ fn 认循环(
             // ⚠️ 在**识别阶段**展开，不重写字节码数组 —— `函数方案` 里的
             //    `出口`/`中断口`/`调用点` 都是原下标，长度一变全对不上。
             op::BIN_FF => {
+                if x.c == 0 && x.a >= 0 && x.b >= 0 {
+                    let 左位 = 槽位::局部(x.a as usize);
+                    let 右位 = 槽位::局部(x.b as usize);
+                    let 左型 = 前.槽型.get(&左位).copied().unwrap_or(类型::整数);
+                    let 右型 = 前.槽型.get(&右位).copied().unwrap_or(类型::整数);
+                    if 左型 == 类型::文本 && 右型 == 类型::文本 {
+                        if let Some((k, _)) = 试文本追加(
+                            &mut 前, ins, &是目标, i, 起, 左位, 左型, 文本源::常(0),
+                        )? {
+                            let kb = 前.取槽(右位)?;
+                            前.出.push(指令::文本追加槽 { 槽: k, 源: 文本源::槽(kb) });
+                            i += 2;
+                            continue;
+                        }
+                    }
+                }
                 压局部(&mut 前, x.a)?;
                 压局部(&mut 前, x.b)?;
                 二元步(&mut 前, x.c)?;
                 i += 1;
             }
             op::BIN_FC => {
+                if x.c == 0 && x.a >= 0 && x.b >= 0 {
+                    let 左位 = 槽位::局部(x.a as usize);
+                    let 左型 = 前.槽型.get(&左位).copied().unwrap_or(类型::整数);
+                    if 左型 == 类型::文本 {
+                        if let Some(Val::Str(st)) = 常量们.get(x.b as usize) {
+                            let pos = 前.常量项.len() as u16;
+                            if let Some((k, _)) = 试文本追加(
+                                &mut 前, ins, &是目标, i, 起, 左位, 左型, 文本源::常(pos),
+                            )? {
+                                前.常量项.push(常量项::文本(st.to_string()));
+                                前.出.push(指令::文本追加槽 { 槽: k, 源: 文本源::常(pos) });
+                                i += 2;
+                                continue;
+                            }
+                        }
+                    }
+                }
                 压局部(&mut 前, x.a)?;
                 压常量(&mut 前, 常量们, x.b)?;
                 二元步(&mut 前, x.c)?;
@@ -1281,12 +1611,47 @@ fn 认循环(
             // 所以 IR 里照样是 `压槽(k)` —— 前面少一条 `压局部/压全局` 的差别只
             // 在**怎么取到 k**，取到之后完全一样。
             op::BIN_GG => {
+                if x.c == 0 && x.a >= 0 && x.b >= 0 {
+                    let 左位 = 槽位::全局(x.a as usize);
+                    let 右位 = 槽位::全局(x.b as usize);
+                    let 左型 = 前.槽型.get(&左位).copied().unwrap_or(类型::整数);
+                    let 右型 = 前.槽型.get(&右位).copied().unwrap_or(类型::整数);
+                    if 左型 == 类型::文本 && 右型 == 类型::文本 {
+                        // 先看模式（要用取槽分配右槽），再决定
+                        if let Some((k, _)) = 试文本追加(
+                            &mut 前, ins, &是目标, i, 起, 左位, 左型, 文本源::常(0),
+                        )? {
+                            let kb = 前.取槽(右位)?;
+                            前.出.push(指令::文本追加槽 { 槽: k, 源: 文本源::槽(kb) });
+                            i += 2;
+                            continue;
+                        }
+                    }
+                }
                 压全局(&mut 前, x.a)?;
                 压全局(&mut 前, x.b)?;
                 二元步(&mut 前, x.c)?;
                 i += 1;
             }
             op::BIN_GC => {
+                // M357：`文本槽 = 文本槽 + 文本常量` —— 原地追加（O(1) 摊销）
+                if x.c == 0 && x.a >= 0 && x.b >= 0 {
+                    let 位 = 槽位::全局(x.a as usize);
+                    let 左型 = 前.槽型.get(&位).copied().unwrap_or(类型::整数);
+                    if 左型 == 类型::文本 {
+                        if let Some(Val::Str(st)) = 常量们.get(x.b as usize) {
+                            let pos = 前.常量项.len() as u16;
+                            if let Some((k, _)) = 试文本追加(
+                                &mut 前, ins, &是目标, i, 起, 位, 左型, 文本源::常(pos),
+                            )? {
+                                前.常量项.push(常量项::文本(st.to_string()));
+                                前.出.push(指令::文本追加槽 { 槽: k, 源: 文本源::常(pos) });
+                                i += 2;
+                                continue;
+                            }
+                        }
+                    }
+                }
                 压全局(&mut 前, x.a)?;
                 压常量(&mut 前, 常量们, x.b)?;
                 二元步(&mut 前, x.c)?;
@@ -1306,9 +1671,10 @@ fn 认循环(
                 if x.a < 0 {
                     return Err("变量槽下标是负数");
                 }
-                let t = 前.弹().ok_or("赋值前面没有值")?;
-                if t == 类型::占位 {
-                    return Err("把一个「空」（列表.追加 / 比较）存进变量 —— 这一版不编");
+                let 格 = 前.弹格().ok_or("赋值前面没有值")?;
+                let t = 格.型;
+                if t == 类型::占位 || t == 类型::布尔 {
+                    return Err("把一个「空」/布尔（列表.追加 / 比较）存进变量 —— 这一版不编");
                 }
                  let 位 = if x.op == op::STORE_FAST {
                     槽位::局部(x.a as usize)
@@ -1319,6 +1685,23 @@ fn 认循环(
                     // 🔴 引用槽**只读**：它的机器码值只是引用表位置，写进去就把
                     // 那个位置弄丢了；而「换一个列表」还得重建引用表 + 重新守卫。
                     return Err("循环体给「装列表的变量」重新赋值（引用槽只读）");
+                }
+                if matches!(t, 类型::字典 | 类型::实例)
+                    || matches!(前.槽型.get(&位), Some(类型::字典 | 类型::实例))
+                {
+                    return Err("循环体给字典/实例槽重新赋值（引用槽只读）");
+                }
+                let 旧型 = 前.槽型.get(&位).copied();
+                if t == 类型::文本 || 旧型 == Some(类型::文本) {
+                    // M357：文本槽只接收「新鲜」结果（拼接/下标/切片/常量？常量不算）
+                    if t != 类型::文本 || !格.新鲜 {
+                        return Err("文本槽只能由拼接/下标/切片的新结果赋值（防止共享节点）");
+                    }
+                    前.定槽(位, 类型::文本)?;
+                    let k = 前.取槽(位)?;
+                    前.出.push(指令::存槽(k));
+                    i += 1;
+                    continue;
                 }
                 前.定槽(位, t)?;
                 let k = 前.取槽(位)?;
@@ -1339,8 +1722,18 @@ fn 认循环(
                 // 存进槽，而机器码只有整数/浮点 —— 那样循环结束后槽里会变成
                 // `0/1` 而不是 `真/假`（`类型()` 与 `打印` 都看得见）。
                 let 跟 = ins.get(i + 1).ok_or("比较后面没指令")?;
-                if 跟.op != op::POP_JUMP_IF_FALSE && 跟.op != op::POP_JUMP_IF_TRUE {
+                let 只给追加 = 跟.op == op::LIST_APPEND;
+                if 跟.op != op::POP_JUMP_IF_FALSE && 跟.op != op::POP_JUMP_IF_TRUE && !只给追加 {
                     return Err("比较的结果被存起来了（布尔值不在 JIT 的类型里）");
+                }
+                if 左 == 类型::文本 || 右 == 类型::文本 {
+                    if 左 != 类型::文本 || 右 != 类型::文本 {
+                        return Err("文本只能与文本比较（这一版不编跨类型比较）");
+                    }
+                    前.出.push(指令::比文本 { 比较: 认比较(x.a).ok_or("比较码不认识")? });
+                    前.压(类型::布尔);
+                    i += 1;
+                    continue;
                 }
                 let 浮 = 左 == 类型::浮点 || 右 == 类型::浮点;
                 前.出.push(指令::比压 {
@@ -1349,8 +1742,8 @@ fn 认循环(
                     左转: 浮 && 左 == 类型::整数,
                     右转: 浮 && 右 == 类型::整数,
                 });
-                // 布尔不参与算术：压一个占位类型，只有 `零跳/非零跳` 认它
-                前.压(类型::浮点);
+                // 布尔不参与算术：只有 `零跳/非零跳` 与 `列表.追加` 认它
+                前.压(类型::布尔);
                 i += 1;
             }
             op::POP_JUMP_IF_FALSE | op::POP_JUMP_IF_TRUE => {
@@ -1447,8 +1840,14 @@ fn 认循环(
                     return Err("下标赋值的索引不是整数（这一版不编）");
                 }
                 let 容器 = 前.弹().ok_or("下标赋值前面没有容器")?;
+                if 容器 == 类型::字典 {
+                    // M357：字典整数键写（通用形态）
+                    前.出.push(指令::存字典 { 浮点 });
+                    i += 1;
+                    continue;
+                }
                 if 容器 != 类型::引用 {
-                    return Err("下标赋值的不是「装列表的变量」（文本/字典/临时值不编）");
+                    return Err("下标赋值的不是「装列表的变量」（文本/临时值不编）");
                 }
                 前.出.push(指令::存元素 { 浮点 });
                 有写入 = true;
@@ -1470,8 +1869,9 @@ fn 认循环(
                 } else {
                     槽位::全局(x.b as usize)
                 };
-                if 前.槽型.get(&容器位) != Some(&类型::引用) {
-                    return Err("下标赋值的容器不是「装列表的变量」（引用槽）");
+                let 容器型 = 前.槽型.get(&容器位).copied();
+                if 容器型 != Some(类型::引用) && 容器型 != Some(类型::字典) {
+                    return Err("下标赋值的容器不是「装列表/字典的变量」（引用槽）");
                 }
                 if 前.槽型.get(&索引位).copied().unwrap_or(类型::整数) != 类型::整数 {
                     return Err("下标赋值的索引不是整数（这一版不编）");
@@ -1484,9 +1884,56 @@ fn 认循环(
                 };
                 let 容器 = 前.取槽(容器位)?;
                 let 索引 = 前.取槽(索引位)?;
-                前.出.push(指令::存元素槽 { 容器, 索引, 浮点 });
-                有写入 = true;
+                if 容器型 == Some(类型::字典) {
+                    前.出.push(指令::存字典槽 { 容器, 索引, 浮点 });
+                } else {
+                    前.出.push(指令::存元素槽 { 容器, 索引, 浮点 });
+                    有写入 = true;
+                }
                 i += 1;
+            }
+            // ── M357：文本切片 `文本[起:止]`（紧接的 GET_ITEM 一并在编译期吃掉）──
+            op::BUILD_SLICE => {
+                if x.a != 3 {
+                    return Err("只支持 `文本[起:止]` 两分量切片（step / 缺省分量不编）");
+                }
+                let 止 = 前.弹().ok_or("切片前面没有终点")?;
+                let 起型 = 前.弹().ok_or("切片前面没有起点")?;
+                if 止 != 类型::整数 || 起型 != 类型::整数 {
+                    return Err("切片的起止必须是整数");
+                }
+                let 容 = 前.弹格().ok_or("切片前面没有容器")?;
+                if 容.型 != 类型::文本 {
+                    return Err("切片只支持文本值（列表切片不编）");
+                }
+                let 下 = ins.get(i + 1).ok_or("BUILD_SLICE 后面没有 GET_ITEM")?;
+                if 下.op != op::GET_ITEM
+                    || 是目标.get(i + 1 - 起).copied().unwrap_or(true)
+                {
+                    return Err("切片后面不是紧邻的 GET_ITEM（这一版不编）");
+                }
+                // M357：`长度(文本[起:止])` 融合（省一次帮手/指针周转）
+                if let Some(槽号) = 待内建 {
+                    if let Some(呼) = ins.get(i + 2) {
+                        if 呼.op == op::CALL && 呼.a == 1 && 呼.b == -1
+                            && !是目标.get(i + 2 - 起).copied().unwrap_or(true)
+                        {
+                            if 前.弹() != Some(类型::占位) {
+                                return Err("内部不一致：长度调用的占位没了");
+                            }
+                            前.出.push(指令::切片文本长度);
+                            前.压(类型::整数);
+                            内置点.push(槽号);
+                            待内建 = None;
+                            i += 3;
+                            continue;
+                        }
+                    }
+                }
+                let dst = 前.新文本槽();
+                前.出.push(指令::切片文本 { dst });
+                前.压新鲜(类型::文本);
+                i += 2;
             }
             // ── M294：下标读 ──
             //
@@ -1500,8 +1947,39 @@ fn 认循环(
                 }
                 let (容器, 容器元素) =
                     前.弹带元素().ok_or("下标前面没有容器")?;
+                if 容器 == 类型::文本 {
+                    if let Some(槽号) = 待内建 {
+                        if let Some(呼) = ins.get(i + 1) {
+                            if 呼.op == op::CALL && 呼.a == 1 && 呼.b == -1
+                                && !是目标.get(i + 1 - 起).copied().unwrap_or(true)
+                            {
+                                if 前.弹() != Some(类型::占位) {
+                                    return Err("内部不一致：长度调用的占位没了");
+                                }
+                                前.出.push(指令::文本下标长度);
+                                前.压(类型::整数);
+                                内置点.push(槽号);
+                                待内建 = None;
+                                i += 2;
+                                continue;
+                            }
+                        }
+                    }
+                    let dst = 前.新文本槽();
+                    前.出.push(指令::取文本下标 { dst });
+                    前.压新鲜(类型::文本);
+                    i += 1;
+                    continue;
+                }
+                if 容器 == 类型::字典 {
+                    // M357：字典整数键读（`字[i]`）
+                    前.出.push(指令::取字典整数);
+                    前.压(类型::整数);
+                    i += 1;
+                    continue;
+                }
                 if 容器 != 类型::引用 {
-                    return Err("下标读的不是「装列表的变量」（文本/字典/临时值的下标不编）");
+                    return Err("下标读的不是「装列表/文本/字典的变量」（这一版不支持其它容器）");
                 }
                 let 浮点 = 容器元素 == Some(类型::浮点);
                 if 浮点 {
@@ -1525,12 +2003,18 @@ fn 认循环(
                 if 容器 != 类型::引用 {
                     return Err("追加的不是「装列表的变量」（文本/临时值的追加不编）");
                 }
-                let 浮点 = match 值 {
-                    类型::整数 => false,
-                    类型::浮点 => true,
-                    _ => return Err("追加的值不是数（引用/空 这一版不编）"),
-                };
-                前.出.push(指令::追加元素 { 浮点 });
+                match 值 {
+                    类型::整数 | 类型::浮点 => {
+                        前.出.push(指令::追加元素 { 浮点: 值 == 类型::浮点 });
+                    }
+                    类型::布尔 => {
+                        前.出.push(指令::追加元素布尔);
+                    }
+                    类型::文本 => {
+                        前.出.push(指令::追加元素文本);
+                    }
+                    _ => return Err("追加的值不是数/布尔/文本（引用/空 这一版不编）"),
+                }
                 前.出.push(指令::压数(0));   // 占位：`STORE_LAST` 要弹掉一个值
                 前.压(类型::占位);
                 有追加 = true;
@@ -1547,6 +2031,40 @@ fn 认循环(
                 前.出.push(指令::丢弃);
                 i += 1;
             }
+            // ── M357：实例无参方法 `c.取()`（CALLM_FF/GG 超指令）──
+            // 只认「CALLM_GG/FF 接收者是实例槽」；方法体是不是简单 getter、
+            // 名是什么，由宿主进机器码前核对（`实例方法点`）。
+            op::CALLM_FF | op::CALLM_GG => {
+                if 待内联.is_some() || 待内建.is_some() || 待方法.is_some() {
+                    return Err("方法调用里又套了另一个调用（这一版不编）");
+                }
+                if x.a < 0 || x.b < 0 {
+                    return Err("CALLM 的槽/名下标是负数");
+                }
+                let 位 = if x.op == op::CALLM_FF {
+                    槽位::局部(x.a as usize)
+                } else {
+                    槽位::全局(x.a as usize)
+                };
+                if 前.槽型.get(&位) != Some(&类型::实例) {
+                    return Err("CALLM 的接收者不是实例（只编实例 getter）");
+                }
+                let 方法名 = names
+                    .get(names_base + x.b as usize)
+                    .cloned()
+                    .unwrap_or_default();
+                let k = 前.取槽(位)?;
+                let 常量位 = 前.常量项.len() as u16;
+                前.常量项.push(常量项::实例字段);
+                前.实例方法.push(实例方法点 {
+                    槽号: k as usize,
+                    方法名,
+                    常量位: 常量位 as usize,
+                });
+                前.出.push(指令::实例读字段 { 槽: k, 名位: 常量位 });
+                前.压(类型::整数);
+                i += 1;
+            }
             // 函数调用 / 属性 / 下标 / 嵌套循环（`SETUP_LOOP`）/ 异常 … 一律不认。
             _ => return Err("循环体里有 JIT 不认识的指令（调用 / 下标 / 属性 / 嵌套循环 / 异常…）"),
         }
@@ -1556,7 +2074,7 @@ fn 认循环(
         // `LOAD_GLOBAL` 挂了内联的号，但它的 `CALL` 没出现（被分支跳过去了？）
         return Err("内联调用点的 CALL 不见了");
     }
-    if 待内建.is_some() || 待方法.is_some() {
+    if 待内建.is_some() || 待方法.is_some() || 待文本内建.is_some() {
         return Err("调用的 CALL 没出现（循环体里有半截表达式）");
     }
     if !前.栈.is_empty() {
@@ -1586,7 +2104,9 @@ fn 认循环(
         .iter()
         .map(|位| 前.槽型.get(位).copied().unwrap_or(类型::整数))
         .collect();
-    let 有引用 = 槽型.iter().any(|t| *t == 类型::引用);
+    // M357：文本槽也走帮手（比较/下标/长度/切片），同样需要引用表/草稿区/帮手暂存。
+    let 有引用 = 槽型.iter().any(|t| matches!(t, 类型::引用 | 类型::字典 | 类型::实例 | 类型::文本))
+        || !前.常量项.is_empty();
     // `占位` 只该出现在类型栈里；真混进槽型就是认错了（宁可编不了）。
     if 槽型.iter().any(|t| *t == 类型::占位) {
         return Err("内部不一致：占位类型进了槽表");
@@ -1619,7 +2139,13 @@ fn 认循环(
         有追加,
         有写入,
         内置点,
+        文本内置点,
         遍历元素: if 遍历 { 遍历元素 } else { 类型::整数 },
+        只计数,
+        常量项: 前.常量项,
+        实例方法: 前.实例方法,
+        省字典撤销: 前.出.iter().any(|x| matches!(x, 指令::存字典 { .. } | 指令::存字典槽 { .. }))
+            && !前.出.iter().any(|x| matches!(x, 指令::取字典整数 | 指令::取长度字典)),
     })
 }
 
@@ -1713,19 +2239,27 @@ type 入口 = extern "C" fn(*mut i64, *const i64, *const 引用项) -> i64;
 /// 而句柄永远不变，读 / 追加都从它现借现用。
 #[repr(C)]
 pub struct 引用项 {
-    句柄: *const std::cell::RefCell<Vec<Val>>,
+    句柄: *const (),
 }
 
 impl 引用项 {
     /// 宿主建表用：从一个**活着的** `Rc` 取句柄（生命期由调用方负责）。
     pub fn 新(句柄: *const std::cell::RefCell<Vec<Val>>) -> Self {
+        引用项 { 句柄: 句柄 as *const () }
+    }
+    /// M357：任意指针（文本节点 / 字典 / 实例 / 常量文本指针）也走同一张表。
+    pub fn 新原始(句柄: *const ()) -> Self {
         引用项 { 句柄 }
+    }
+    #[inline]
+    fn 列表句柄(&self) -> *const std::cell::RefCell<Vec<Val>> {
+        self.句柄 as *const std::cell::RefCell<Vec<Val>>
     }
     /// **M324 调试探针**（`JISHI_JIT_EMU_TRACE`）：把这项指着的列表按显示口径打出来。
     /// 只给「本地用模拟器对拍 ARM 机器码」的诊断用，正常路径不调。
     pub fn 列表文本(&self) -> String {
         // SAFETY: 同 `读元素整数`（句柄由宿主在整轮 `跑` 期间保活）。
-        let v = unsafe { (*self.句柄).borrow() };
+        let v = unsafe { (*self.列表句柄()).borrow() };
         let items: Vec<String> = v.iter().map(crate::py_repr).collect();
         format!("[{}]", items.join(", "))
     }
@@ -1894,10 +2428,352 @@ extern "C" fn 索引元素(
     }
 }
 
+// ---------------------------------------------------------------------------
+// M357：文本 / 字典 / 实例 引用快路径的帮手
+// ---------------------------------------------------------------------------
+
+/// M357：`文本节点` 指针（宿主/TLS 保活；整轮机器码执行期间有效）。
+type 文Ptr = *const 文本节点;
+
+#[inline]
+unsafe fn 文<'a>(p: 文Ptr) -> &'a 文本节点 {
+    &*p
+}
+#[inline]
+unsafe fn 文mut<'a>(p: *mut 文本节点) -> &'a mut 文本节点 {
+    &mut *p
+}
+
+extern "C" fn 文本_拼接(a: 文Ptr, b: 文Ptr, dst: *mut 文本节点) -> i64 {
+    unsafe {
+        let dstp = dst as *const 文本节点;
+        if dstp == a || dstp == b {
+            // 目标草稿箱与源重合（`t = a + t` 这一类）：先拷出来再写
+            let sa = (*a).s.clone();
+            let sb = (*b).s.clone();
+            let (na, nb) = ((*a).n, (*b).n);
+            let d = &mut *dst;
+            d.s.clear();
+            d.s.reserve(sa.len() + sb.len());
+            d.s.push_str(&sa);
+            d.s.push_str(&sb);
+            d.n = na + nb;
+            d.置ascii((*a).是ascii() && (*b).是ascii());
+            return 0;
+        }
+        let (sa, sb) = (文(a), 文(b));
+        let a_ascii = sa.是ascii();
+        let b_ascii = sb.是ascii();
+        let d = 文mut(dst);
+        d.s.clear();
+        d.s.reserve(sa.s.len() + sb.s.len());
+        d.s.push_str(&sa.s);
+        d.s.push_str(&sb.s);
+        d.n = sa.n + sb.n;
+        d.置ascii(a_ascii && b_ascii);
+    }
+    0
+}
+
+extern "C" fn 文本_追加(slot: *mut 文本节点, src: 文Ptr) -> i64 {
+    unsafe {
+        if slot as *const 文本节点 == src {
+            // `s = s + s`：先拷一份再追加（避免同时借同一块）
+            let 拷 = (*src).s.clone();
+            let 拷n = (*src).n;
+            let 拷ascii = (*src).是ascii();
+            let d = &mut *slot;
+            d.s.push_str(&拷);
+            d.n += 拷n;
+            d.置ascii(拷ascii);
+        } else {
+            // 源与目的代表不同的 `文本节点`（编译期保证）：直接追加
+            let sb: &文本节点 = &*src;
+            let (len, n, s_ascii) = (sb.s.len(), sb.n, sb.是ascii());
+            let d: &mut 文本节点 = &mut *slot;
+            let d_ascii = d.是ascii();
+            d.s.reserve(len);
+            d.s.push_str(&sb.s);
+            d.n += n;
+            d.置ascii(d_ascii && s_ascii);
+        }
+    }
+    0
+}
+
+extern "C" fn 文本_下标(src: 文Ptr, 索引: i64, dst: *mut 文本节点) -> i64 {
+    unsafe {
+        let n = (*src).n as i64;
+        let j = if 索引 < 0 { n.wrapping_add(索引) } else { 索引 };
+        if j < 0 || j >= n {
+            return 1;
+        }
+        let t = &*src;
+        if t.是ascii() {
+            let ch = t.s.as_bytes()[j as usize] as char;
+            let d = &mut *dst;
+            d.s.clear();
+            d.s.push(ch);
+            d.n = 1;
+            d.置ascii(true);
+            return 0;
+        }
+        let ch = match t.s.chars().nth(j as usize) {
+            Some(c) => c,
+            None => return 1,
+        };
+        let d = &mut *dst;
+        d.s.clear();
+        d.s.push(ch);
+        d.n = 1;
+        d.置ascii(ch.is_ascii());
+    }
+    0
+}
+
+extern "C" fn 文本_切片(src: 文Ptr, 起: i64, 止: i64, dst: *mut 文本节点) -> i64 {
+    unsafe {
+        let sl = crate::SliceVal { start: Some(起 as i128), stop: Some(止 as i128), step: None };
+        let (a, b, st) = match crate::slice_indices(&sl, (*src).n) {
+            Ok(x) => x,
+            Err(_) => return 1,
+        };
+        if st != 1 {
+            return 1;
+        }
+        let s0 = a.max(0) as usize;
+        let e0 = b.max(0) as usize;
+        let count = e0.saturating_sub(s0);
+        let 拷;
+        let 源: &str = if dst as *const 文本节点 == src {
+            拷 = (*src).s.clone();
+            &拷
+        } else {
+            &(*src).s
+        };
+        let 源ascii = (*src).是ascii();
+        let d = 文mut(dst);
+        d.s.clear();
+        if 源ascii {
+            let a = s0.min(源.len());
+            let b = a.saturating_add(count).min(源.len());
+            d.s.push_str(&源[a..b]);
+            d.n = b - a;
+            d.置ascii(true);
+            return 0;
+        }
+        let mut 取 = 0usize;
+        for (i, ch) in 源.chars().enumerate() {
+            if i < s0 {
+                continue;
+            }
+            if 取 >= count {
+                break;
+            }
+            d.s.push(ch);
+            取 += 1;
+        }
+        d.n = 取;
+        d.置ascii(count == 0 || 源.is_ascii());
+    }
+    0
+}
+
+extern "C" fn 文本_长度(src: 文Ptr) -> i64 {
+    unsafe { 文(src).n as i64 }
+}
+
+extern "C" fn 文本_切片长度(src: 文Ptr, 起: i64, 止: i64) -> i64 {
+    unsafe {
+        let n = (*src).n;
+        let sl = crate::SliceVal { start: Some(起 as i128), stop: Some(止 as i128), step: None };
+        match crate::slice_indices(&sl, n) {
+            Ok((a, b, st)) if st == 1 => {
+                let s0 = a.max(0) as usize;
+                let e0 = b.max(0) as usize;
+                e0.saturating_sub(s0) as i64
+            }
+            _ => -1,
+        }
+    }
+}
+
+extern "C" fn 文本_下标检查(src: 文Ptr, 索引: i64) -> i64 {
+    unsafe {
+        let n = (*src).n as i64;
+        let j = if 索引 < 0 { n.wrapping_add(索引) } else { 索引 };
+        if j < 0 || j >= n { 1 } else { 0 }
+    }
+}
+
+extern "C" fn 文本_比较(a: 文Ptr, b: 文Ptr, 码: i64) -> i64 {
+    unsafe {
+        let (x, y) = (&文(a).s, &文(b).s);
+        let r = match 码 {
+            0 => x == y,
+            1 => x != y,
+            2 => x < y,
+            3 => x > y,
+            4 => x <= y,
+            5 => x >= y,
+            _ => return 0,
+        };
+        if r { 1 } else { 0 }
+    }
+}
+
+extern "C" fn 整数_转文本(值: i64, dst: *mut 文本节点) -> i64 {
+    unsafe {
+        let j = crate::jstr::JStr::从整数(值 as i128);
+        let d = &mut *dst;
+        d.s.clear();
+        d.s.push_str(j.as_str());
+        d.n = j.char_count();
+        d.置ascii(true);
+    }
+    0
+}
+
+extern "C" fn 追加元素布尔(句柄: *const std::cell::RefCell<Vec<Val>>, 位: i64) -> i64 {
+    unsafe { (*句柄).borrow_mut().push(Val::Bool(位 != 0)); }
+    0
+}
+
+extern "C" fn 追加元素文本(句柄: *const std::cell::RefCell<Vec<Val>>, 源: 文Ptr) -> i64 {
+    unsafe {
+        let s = crate::jstr::JStr::new(&(*源).s);
+        (*句柄).borrow_mut().push(Val::Str(s));
+    }
+    0
+}
+
+// ---- 字典（整数键）----
+// 写操作记撤销日志：去优化时回滚（解释器从头重跑，不能留半截写入）。
+thread_local! {
+    static 字典撤销: std::cell::RefCell<Vec<(usize, crate::jint::JInt, Option<Val>)>> =
+        std::cell::RefCell::new(Vec::new());
+}
+
+fn 字典键合界(k: i64) -> bool {
+    const 限: i64 = 1 << 53;
+    k > -限 && k < 限
+}
+
+/// 进 JIT 前调用：清空上一轮残留的撤销日志。
+pub fn 字典撤销_开始() {
+    字典撤销.with(|c| c.borrow_mut().clear());
+}
+
+/// 正常跑完：丢弃撤销日志。
+pub fn 字典撤销_清() {
+    字典撤销.with(|c| c.borrow_mut().clear());
+}
+
+/// 去优化：按反序恢复所有已做的字典写入。
+pub fn 字典撤销_回滚() {
+    字典撤销.with(|c| {
+        let mut v = c.borrow_mut();
+        for (ptr, key, old) in v.drain(..).rev() {
+            let d = ptr as *mut std::cell::RefCell<crate::Dict>;
+            unsafe {
+                let mut b = (*d).borrow_mut();
+                let kv = Val::Int(crate::jint::JInt::new(key.get()));
+                match old {
+                    Some(ov) => crate::dict_set(&mut b, kv, ov),
+                    None => { crate::dict_remove(&mut b, &kv); }
+                }
+            }
+        }
+    });
+}
+
+extern "C" fn 字典_设(dict: *mut std::cell::RefCell<crate::Dict>, 键: i64, 位: i64, 浮: i64) -> i64 {
+    if !字典键合界(键) {
+        return 1;
+    }
+    let vv = if 浮 != 0 {
+        Val::Float(f64::from_bits(位 as u64))
+    } else {
+        Val::Int(crate::jint::JInt::new(位 as i128))
+    };
+    unsafe {
+        // JIT 循环执行期间该字典没有别的 `RefCell` 借用（循环体不发任何
+        // 会回借它的 VM 调用）⇒ 直接拿 `&mut`，省掉 RefCell 借用标记。
+        let bm = &mut *(*dict).as_ptr();
+        let old = crate::dict_set_int(bm, 键 as i128, vv);
+        字典撤销.with(|c| {
+            c.borrow_mut().push((dict as usize, crate::jint::JInt::new(键 as i128), old));
+        });
+    }
+    0
+}
+
+/// M357：无需撤销日志的字典写（循环里不读字典 ⇒ 重跑幂等，见 `省字典撤销`）。
+extern "C" fn 字典_设快(dict: *mut std::cell::RefCell<crate::Dict>, 键: i64, 位: i64, 浮: i64) -> i64 {
+    if !字典键合界(键) {
+        return 1;
+    }
+    let vv = if 浮 != 0 {
+        Val::Float(f64::from_bits(位 as u64))
+    } else {
+        Val::Int(crate::jint::JInt::new(位 as i128))
+    };
+    unsafe {
+        let bm = &mut *(*dict).as_ptr();
+        crate::dict_set_int(bm, 键 as i128, vv);
+    }
+    0
+}
+
+extern "C" fn 字典_取(dict: *const std::cell::RefCell<crate::Dict>, 键: i64, 出: *mut i64) -> i64 {
+    if !字典键合界(键) {
+        return 1;
+    }
+    unsafe {
+        let b = &mut *(*dict).as_ptr();
+        let kv = Val::Int(crate::jint::JInt::new(键 as i128));
+        match crate::dict_get(b, &kv) {
+            Some(Val::Int(x)) => match i64::try_from(x.get()) {
+                Ok(v) => { *出 = v; 0 }
+                Err(_) => 1,
+            },
+            _ => 1,
+        }
+    }
+}
+
+extern "C" fn 字典_长度(dict: *const std::cell::RefCell<crate::Dict>) -> i64 {
+    unsafe { (&*(*dict).as_ptr()).len() as i64 }
+}
+
+/// 实例简单 getter：字段名是常量区里的 `*const jstr::JStr`。
+extern "C" fn 实例_读字段(
+    inst: *const std::cell::RefCell<crate::Instance>,
+    名: *const crate::jstr::JStr,
+    出: *mut i64,
+) -> i64 {
+    unsafe {
+        let b = &*inst;
+        let 名字 = &*名;
+        let ib = b.borrow();
+        match ib.fields.get(名字.as_str()) {
+            Some(Val::Int(x)) => match i64::try_from(x.get()) {
+                Ok(v) => { *出 = v; 0 }
+                Err(_) => 1,
+            },
+            _ => 1,
+        }
+    }
+}
+
 /// 一段编好的循环。
 pub struct 已编 {
     槽们: Vec<槽位>,
     槽型: Vec<类型>,
+    只计数: bool,
+    常量项: Vec<常量项>,
+    实例方法: Vec<实例方法点>,
+    省字典撤销: bool,
     出口: usize,
     中断口: usize,
     是遍历: bool,
@@ -1909,11 +2785,12 @@ pub struct 已编 {
     有写入: bool,
     /// **M323**：用到的内建名（`长度`）全局槽号（运行期守卫核对没被遮蔽）。
     内置点: Vec<usize>,
+    文本内置点: Vec<usize>,
     /// **M336**：`遍历` 元素类型（宿主摊平缓冲用；非遍历恒为整数）。
     遍历元素: 类型,
     入口: 入口,
-    /// 只是为了让内存在 `Drop` 时还回去（`入口` 指着它）。
-    _块: 内存块,
+    /// 只是为了让内存在 `Drop` 时还回去（`入口` 指着它）；M357 起与编译缓存共享。
+    _块: std::rc::Rc<内存块>,
 }
 
 impl 已编 {
@@ -1959,6 +2836,16 @@ impl 已编 {
     pub fn 遍历元素类型(&self) -> 类型 {
         self.遍历元素
     }
+    /// M357：遍历只计数（无元素摊平）。
+    pub fn 只计数(&self) -> bool { self.只计数 }
+    /// M357：引用表常量区。
+    pub fn 常量项(&self) -> &[常量项] { &self.常量项 }
+    /// M357：实例方法调用点。
+    pub fn 实例方法(&self) -> &[实例方法点] { &self.实例方法 }
+    /// M357：字典写是否省掉了撤销日志。
+    pub fn 省字典撤销(&self) -> bool { self.省字典撤销 }
+    /// M357：`文本(...)` 内建用到的全局槽号。
+    pub fn 文本内置点(&self) -> &[usize] { &self.文本内置点 }
 
     /// 跑完整个循环。
     ///
@@ -1989,7 +2876,7 @@ impl 已编 {
             引用
                 .get(i)
                 // SAFETY: 同 `读元素整数`（句柄由宿主保活）。
-                .map(|项| unsafe { (*项.句柄).borrow().len() } > 长)
+                .map(|项| unsafe { (*项.列表句柄()).borrow().len() } > 长)
                 .unwrap_or(false)
         })
     }
@@ -2007,7 +2894,7 @@ impl 已编 {
             .enumerate()
             .map(|(i, 项)| {
                 // SAFETY: 同 `读元素整数`（句柄由宿主保活）。
-                (i, unsafe { (*项.句柄).borrow().len() })
+                (i, unsafe { (*项.列表句柄()).borrow().len() })
             })
             .collect()
     }
@@ -2021,7 +2908,7 @@ impl 已编 {
         for &(位, 长) in 快照 {
             if let Some(项) = 引用.get(位) {
                 // SAFETY: 同 `读元素整数`。
-                unsafe { (*项.句柄).borrow_mut().truncate(长) };
+                unsafe { (*项.列表句柄()).borrow_mut().truncate(长) };
             }
         }
     }
@@ -2041,7 +2928,7 @@ impl 已编 {
             .enumerate()
             .map(|(i, 项)| {
                 // SAFETY: 同 `读元素整数`。
-                (i, unsafe { (*项.句柄).borrow().clone() })
+                (i, unsafe { (*项.列表句柄()).borrow().clone() })
             })
             .collect()
     }
@@ -2051,7 +2938,7 @@ impl 已编 {
         for (位, 旧) in 快照 {
             if let Some(项) = 引用.get(*位) {
                 // SAFETY: 同 `读元素整数`。
-                unsafe { *(*项.句柄).borrow_mut() = 旧.clone() };
+                unsafe { *(*项.列表句柄()).borrow_mut() = 旧.clone() };
             }
         }
     }
@@ -2115,6 +3002,52 @@ pub fn 自检() -> Result<i64, String> {
 }
 
 /// 编译一个循环。编不出来（形态不认识 / 平台不支持 / 拿不到内存）给 `None`。
+/// M357：认循环失败缓存 —— 同形循环（重复源码块里的未支持形状）失败一次后
+/// 不再重复走一遍识别/报错（失败也按「形状」共享；不限位置，因为原因只由
+/// 指令序列与类型提示决定，与行号/绝对 ip 无关）。
+thread_local! {
+    static 认循环失败缓存: std::cell::RefCell<HashMap<String, String>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+fn 认循环失败键(
+    ins: &[crate::Instr],
+    起: usize,
+    终: usize,
+    提示: &HashMap<槽位, 类型>,
+    引用元素型: &HashMap<槽位, 类型>,
+    遍历元素: 类型,
+) -> String {
+    use std::fmt::Write;
+    let mut k = String::with_capacity(256);
+    for x in ins.get(起..终).unwrap_or(&[]) {
+        let _ = write!(k, "{}:{}:{}:{};", x.op, x.a, x.b, x.c);
+    }
+    let mut v: Vec<String> = 提示.iter().map(|(位, t)| format!("{:?}:{:?}", 位, t)).collect();
+    v.sort();
+    k.push_str(&v.join(","));
+    k.push('|');
+    let mut v: Vec<String> = 引用元素型.iter().map(|(位, t)| format!("{:?}:{:?}", 位, t)).collect();
+    v.sort();
+    k.push_str(&v.join(","));
+    let _ = write!(k, "|{:?}", 遍历元素);
+    k
+}
+
+fn 查失败缓存(键: &str) -> Option<String> {
+    认循环失败缓存.with(|c| c.borrow().get(键).cloned())
+}
+
+fn 存失败缓存(键: String, 因: &str) {
+    认循环失败缓存.with(|c| {
+        let mut m = c.borrow_mut();
+        if m.len() >= 512 {
+            m.clear();
+        }
+        m.insert(键, 因.to_string());
+    });
+}
+
 pub fn 编译(
     指令们: &[crate::Instr],
     常量们: &[Val],
@@ -2130,17 +3063,44 @@ pub fn 编译(
     if !支持() {
         return None;
     }
+    let 失败键 = if 内联表.is_empty() {
+        Some(认循环失败键(指令们, 起, 终, 提示, 引用元素型, 遍历元素))
+    } else {
+        None
+    };
+    if let Some(键) = &失败键 {
+        if let Some(因) = 查失败缓存(键) {
+            if std::env::var("JISHI_JIT_DEBUG").is_ok() || std::env::var("JISHI_JIT").as_deref() == Ok("调试") {
+                eprintln!("[jit] 抬头 {起} 回跳 {终} 编不了：{因}");
+            }
+            return None;
+        }
+    }
     let 方案 = match 认循环(
         指令们, 常量们, names, names_base, 起, 终, 提示, 引用元素型, 遍历元素, 内联表,
     ) {
         Ok(x) => x,
         Err(因) => {
+            if let Some(键) = &失败键 {
+                存失败缓存(键.clone(), 因);
+            }
             if std::env::var("JISHI_JIT_DEBUG").is_ok() || std::env::var("JISHI_JIT").as_deref() == Ok("调试") {
                 eprintln!("[jit] 抬头 {起} 回跳 {终} 编不了：{因}");
             }
             return None;
         }
     };
+    // M357：编译缓存 —— 同形循环（重复出现的相同指令序列/槽型）复用机器码。
+    // 产物里没有绝对地址/行号，键只看「机器码会读的东西」；出口/中断口等宿主
+    // 元数据仍取当前 方案 的（每个循环位置不同）。
+    let 探针 = std::env::var_os("JISHI_JIT_DUMP_ARM").is_some()
+        || std::env::var_os("JISHI_JIT_DUMP").is_some();
+    let 缓存键 = if 探针 { None } else { Some(方案键(&方案)) };
+    if let Some(键) = &缓存键 {
+        if let Some((入口, 块)) = 查循环码缓存(键) {
+            return Some(已编::从方案(方案, 入口, 块));
+        }
+    }
     let 码 = match 后端生成(&方案) {
         Some(x) => x,
         None => {
@@ -2183,32 +3143,79 @@ pub fn 编译(
             None => eprintln!("[jit-arm] 编不了（跳转落点缺失或超出范围）"),
         }
     }
-    let 块 = 申请(码.len())?;
+    let 块 = std::rc::Rc::new(申请(码.len())?);
+    let 地 = 块.地;
     // SAFETY: `码` 是刚发出来的机器码，`块` 至少有 `码.len()` 字节可写可执行。
     // `jit写允许` 只在 macOS + ARM64 上真的做事（见它的说明）。
     jit写允许();
     unsafe {
-        std::ptr::copy_nonoverlapping(码.as_ptr(), 块.地, 码.len());
+        std::ptr::copy_nonoverlapping(码.as_ptr(), 地, 码.len());
     }
-    刷指令缓存(块.地, 码.len());
+    刷指令缓存(地, 码.len());
     jit写禁止();
     // SAFETY: 约定好的签名是 `extern "C" fn(*mut i64, *const i64) -> i64`，
     // 生成码就是这么写的（两个参数从 rcx/rdx 或 rdi/rsi 取，返回值放 rax）。
-    let 入口: 入口 = unsafe { std::mem::transmute(块.地) };
-    Some(已编 {
-        槽们: 方案.槽们,
-        槽型: 方案.槽型,
-        出口: 方案.出口,
-        中断口: 方案.中断口,
-        是遍历: 方案.是遍历,
-        调用点: 方案.调用点,
-        有追加: 方案.有追加,
-        有写入: 方案.有写入,
-        内置点: 方案.内置点,
-        遍历元素: 方案.遍历元素,
-        入口,
-        _块: 块,
-    })
+    let 入口: 入口 = unsafe { std::mem::transmute(地) };
+    if let Some(键) = 缓存键 {
+        存循环码缓存(键, 入口, std::rc::Rc::clone(&块));
+    }
+    Some(已编::从方案(方案, 入口, 块))
+}
+
+/// M357：编译缓存键（只覆盖机器码生成会读的东西：IR 指令序列、槽型、
+/// 有没有引用槽、是不是遍历、标签数；不含行号/绝对 ip/常量内容）。
+fn 方案键(方案: &方案) -> String {
+    format!(
+        "{:?}|{:?}|{}|{}|{}",
+        方案.指令们, 方案.槽型, 方案.有引用 as u8, 方案.是遍历 as u8, 方案.标数
+    )
+}
+
+thread_local! {
+    static 循环码缓存: std::cell::RefCell<HashMap<String, (入口, std::rc::Rc<内存块>)>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+fn 查循环码缓存(键: &str) -> Option<(入口, std::rc::Rc<内存块>)> {
+    循环码缓存.with(|c| c.borrow().get(键).map(|(e, b)| (*e, std::rc::Rc::clone(b))))
+}
+
+fn 存循环码缓存(键: String, 入口: 入口, 块: std::rc::Rc<内存块>) {
+    循环码缓存.with(|c| {
+        let mut m = c.borrow_mut();
+        if m.len() >= 512 {
+            m.clear();
+        }
+        m.insert(键, (入口, 块));
+    });
+}
+
+impl 已编 {
+    fn 从方案(
+        方案: 方案,
+        入口: 入口,
+        块: std::rc::Rc<内存块>,
+    ) -> 已编 {
+        已编 {
+            槽们: 方案.槽们,
+            槽型: 方案.槽型,
+            只计数: 方案.只计数,
+            常量项: 方案.常量项,
+            实例方法: 方案.实例方法,
+            省字典撤销: 方案.省字典撤销,
+            出口: 方案.出口,
+            中断口: 方案.中断口,
+            是遍历: 方案.是遍历,
+            调用点: 方案.调用点,
+            有追加: 方案.有追加,
+            有写入: 方案.有写入,
+            内置点: 方案.内置点,
+            文本内置点: 方案.文本内置点,
+            遍历元素: 方案.遍历元素,
+            入口,
+            _块: 块,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2221,7 +3228,17 @@ pub fn 编译(
 /// 📌 **按 VM 可改**（M186）：常驻 VM 里一帧最多一次回边 ⇒ 1000 圈要 ~17 秒
 /// 才热起来，游戏等不起 ⇒ `图形.运行` 之后由 wasm 入口调 `设阈值(60)`。
 /// 一次性程序用默认值（它们根本活不到 1000 圈以外）。
-const 默认阈值: u32 = 1000;
+// 📌 M357：1000 → 64（与 Tier 1 默认阈值对齐）。合形循环有编译缓存、进入
+// 守卫的元数据也改成共享 Rc，编译一次的成本摊得更薄；小循环（几百圈）也能
+// 及时进机器码。语义不变，只是「何时开始编」。
+pub const 默认阈值: u32 = 64;
+
+/// M357：函数级 JIT 默认阈值 1000 → **256**。两个边界决定不能降到 64：
+/// ① M190 的深递归语义（`试函数jit` 只在帧深 ≤200 时计数，256 保证它在
+///    200 层内永远到不了阈值，`数(1500)` 仍由解释器报「递归层数太深」）；
+/// ② M356 的 Tier 2 默认阈值 128（50 次不编、200 次编）：旧函数 JIT 在 200 次
+///    内不能抢先接管纯数值函数，否则 Tier 2 的默认样本观察不到。
+pub const 函数默认阈值: u32 = 256;
 
 /// 「这个循环已经编好了」的哨兵。
 ///
@@ -2250,11 +3267,14 @@ pub struct 状态 {
     /// `HashMap` 一次查找 ~20 ns，而一次循环迭代才 ~100 ns —— 那就是 20% 的税。
     /// 直接映射表是一次乘加 + 一次数组索引（~1 ns），代价是**可能撞车**：
     /// 撞了只是「某个循环少算了几次热度」（少编一个循环，慢但正确）。
-    计数: [u32; 512],
+    计数: [u32; 4096],
     /// `(代码号, 抬头) → 结果`。`None` = 试过了，编不出来（黑名单）。
-    结果: HashMap<(usize, usize), Option<已编>>,
-    /// 热度阈值（M186 起是**每个 VM 一份**，见 `默认阈值` 的说明）。
+    结果: HashMap<(usize, usize), Option<std::rc::Rc<已编>>>,
+    /// M357：当前正在用的已编对象（避免每次进入都克隆元数据）。
+    /// 循环热度阈值（M186 起是**每个 VM 一份**，见 `默认阈值` 的说明）。
     阈值: u32,
+    /// 函数级 JIT 热度阈值（M190；与循环阈值分开，M357 起循环降到 64、函数仍 1000）。
+    函数阈值: u32,
     /// **函数级 JIT 的表**（M190）：`Func.id → 状态`。
     ///
     /// 与循环那张表分开：循环的键是 `(代码号, 抬头)`，函数的键是**函数身份**
@@ -2269,7 +3289,10 @@ impl Default for 状态 {
 }
 
 fn 位次(代码号: usize, 回跳ip: usize) -> usize {
-    (回跳ip.wrapping_add(代码号.wrapping_mul(64))) & 511
+    // M357：512 → 4096 槽。512 时，重复源码块里的各循环回跳下标必然互撞；
+    // 一个**编不了**的外层循环（如嵌套循环）把撞到的槽钉成封存哨兵，会把
+    // 同槽的内层循环一起「封死」，永远进不了机器码（实测重复块场景丢 1/3）。
+    (回跳ip.wrapping_add(代码号.wrapping_mul(64))) & 4095
 }
 
 impl 状态 {
@@ -2287,8 +3310,8 @@ impl 状态 {
         let 环境关 = 原 == "0" && !探针;
         let 开 = !环境关 && 支持();
         let 调试 = 探针 || 原 == "调试" || 原 == "debug" || std::env::var("JISHI_JIT_DEBUG").is_ok();
-        状态 { 开, 环境关, 已关: false, 调试, 计数: [0; 512], 结果: HashMap::new(),
-               阈值: 默认阈值, 函数表: HashMap::new() }
+        状态 { 开, 环境关, 已关: false, 调试, 计数: [0; 4096], 结果: HashMap::new(),
+               阈值: 默认阈值, 函数阈值: 函数默认阈值, 函数表: HashMap::new() }
     }
 
     /// 运行时开关（`--不用jit`）。关掉之后**已经编好的也不再进**。
@@ -2315,6 +3338,7 @@ impl 状态 {
     pub fn 设阈值(&mut self, n: u32) {
         let n = n.max(1);
         self.阈值 = n;
+        self.函数阈值 = n;
         for c in self.计数.iter_mut() {
             // `已编好` / 封存 的哨兵值原样留着（它们是 u32::MAX 与 MAX-1）
             if *c < u32::MAX - 1 && *c > n {
@@ -2348,11 +3372,11 @@ impl 状态 {
         self.计数[位次(代码号, 回跳ip)] = u32::MAX;
     }
 
-    pub fn 取(&self, 代码号: usize, 抬头: usize) -> Option<&Option<已编>> {
+    pub fn 取(&self, 代码号: usize, 抬头: usize) -> Option<&Option<std::rc::Rc<已编>>> {
         self.结果.get(&(代码号, 抬头))
     }
 
-    pub fn 存(&mut self, 代码号: usize, 抬头: usize, 值: Option<已编>) {
+    pub fn 存(&mut self, 代码号: usize, 抬头: usize, 值: Option<std::rc::Rc<已编>>) {
         self.结果.insert((代码号, 抬头), 值);
     }
 
@@ -2371,7 +3395,7 @@ impl 状态 {
     /// 🔴 与循环 JIT 同一条规矩：**编不了就封存**，以后不再试（否则每个调用点
     /// 都要走一遍「认形态 → 失败」，那比不编还慢）。
     pub fn 函数记一次(&mut self, id: usize) -> bool {
-        let 阈值 = self.阈值;
+        let 阈值 = self.函数阈值;
         函数该编(&mut self.函数表, id, 阈值)
     }
 
