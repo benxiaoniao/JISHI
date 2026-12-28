@@ -119,7 +119,7 @@ def test_AOT编译与运行一致(tmp_path: Path):
     ver, flags, plen = struct.unpack_from("<HHI", 数据, 4)
     arch, osid, abi = struct.unpack_from("<BBH", 数据, 12)
     assert (ver, flags, abi) == (1, 0, 1)
-    assert arch == 1
+    assert arch == (2 if 是arm64 else 1), f"arch 字节应为当前架构标识：{arch}"
     期望os = 1 if sys.platform.startswith("win") else (3 if sys.platform == "darwin" else 2)
     assert osid == 期望os
     assert plen == len(数据) - 48
