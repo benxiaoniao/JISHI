@@ -646,6 +646,7 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
         entry_off: u64,
         code_len: usize,
         元: crate::codegen::函数元数据,
+        栈映射们: Vec<(u32, u32)>,
     }
     let mut 待装们: Vec<待装> = Vec::with_capacity(函数们.len());
     for it in &函数们 {
@@ -691,6 +692,7 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
         let 帧大小 = u32::try_from(元.n_vals.saturating_mul(24))
             .map_err(|_| "栈映射损坏".to_string())?;
         let mut 上偏: Option<u32> = None;
+        let mut 栈映射们: Vec<(u32, u32)> = Vec::with_capacity(irf.块.len());
         for (j, b) in irf.块.iter().enumerate() {
             let 偏 = (it.stack_off as usize + j)
                 .checked_mul(栈映射项长)
@@ -712,12 +714,14 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
             if fsize != 帧大小 || live_words != 0 {
                 return Err("栈映射损坏".to_string());
             }
+            栈映射们.push((native_off, state_id));
         }
         待装们.push(待装 {
             code_idx,
             entry_off: it.entry_off,
             code_len: it.code_len as usize,
             元,
+            栈映射们,
         });
     }
 
@@ -869,7 +873,8 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
             let 址 = unsafe { mem.地.add(v.entry_off as usize) };
             let 入口: extern "C" fn(*mut crate::codegen::上下文) -> i64 =
                 unsafe { std::mem::transmute(址) };
-            let cf = crate::codegen::已编函数::外来(入口, v.元, v.code_len);
+            let mut cf = crate::codegen::已编函数::外来(入口, v.元, v.code_len);
+            cf.栈映射们 = v.栈映射们;
             表.insert(v.code_idx, Rc::new(cf));
         }
         for v in 待装数值们 {

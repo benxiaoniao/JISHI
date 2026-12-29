@@ -7,7 +7,7 @@
 - 产物与解释器 / JIT 输出逐字节同（含错误 / `--json-errors` / 退出码）；
 - 同源码 + 同档案 ⇒ 产物逐字节相同；体积 / 编译耗时登记并有硬上限；
 - 损坏 / 版本 / 标志 / 数值表不匹配全部不崩、明确中文原因一行、回退解释器输出不变；
-- 单文件应用内嵌 AOT（`单文件 --aot [--档案]`）真跑通过，`--查看` 可见，坏产物回退；
+- 单文件应用不内嵌 AOT（M361 起撤除：内嵌原生码触发 Defender 误报），仍按 V1 载荷真跑；
 - 无预热冷跑 ≤ JIT 热态 1.2×（3 个代表负载取中位）；数值热路径比 M354 基线 AOT
   明显快（实测倍数写进 D217）；
 - 文档 / D217 / 路径图 / 执行架构 / CHANGELOG / README / AGENTS 同步。
@@ -18,7 +18,6 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
-import shutil
 import struct
 import subprocess
 import sys
@@ -387,12 +386,13 @@ def test_PGO损坏矩阵不崩且回退(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# 四、单文件应用内嵌 AOT（含 PGO）真跑通过
+# 四、单文件应用仍走 V1 载荷（不内嵌 AOT；M361 撤除内嵌避免 Defender 误报）
 # ---------------------------------------------------------------------------
 
 @无宿主
 @无后端
-def test_单文件内嵌AOT真跑与查看解包(tmp_path: Path):
+def test_单文件不内嵌AOT且V1载荷可跑(tmp_path: Path):
+    from conftest import rust_exe_path as _rx  # noqa: F401
     源 = (
         "函数 算(份)：\n"
         "    令 和 = 0\n"
@@ -404,65 +404,31 @@ def test_单文件内嵌AOT真跑与查看解包(tmp_path: Path):
         '打印("和=", 算(4000))\n'
     )
     _写(tmp_path / "应用.jsh", 源)
-    jip = _采集(tmp_path, "应用.jsh", "应用.jip")
     扩展 = ".exe" if os.name == "nt" else ""
     出 = tmp_path / f"应用{扩展}"
-
-    # 打包（内嵌 PGO AOT）
-    r = _跑(["单文件", "应用.jsh", "-o", str(出), "--aot", "--档案", str(jip)], tmp_path)
+    r = _跑(["单文件", "应用.jsh", "-o", str(出)], tmp_path)
     assert r[0] == 0, (r[1], r[2])
-    # 直接跑 exe
+    # 载荷尾魔数仍是 V1 `JISHIAPP`，不是带 AOT 的 v2
+    尾 = 出.read_bytes()[-40:]
+    assert 尾[32:40] == b"JISHIAPP", 尾[32:40]
+    assert 出.read_bytes().rfind(b"JISHIAP2") < 0
+    # 真跑与解释器一致
     rr = subprocess.run([str(出)], cwd=str(tmp_path), capture_output=True, timeout=120)
-    assert rr.returncode == 0, rr.stderr[:400]
-    assert rr.stdout.strip() == "和= 7998000".encode("utf-8"), rr.stdout
-    # --查看 能看到 AOT 产物字节数
-    rv = subprocess.run([str(出), "--查看"], cwd=str(tmp_path), capture_output=True,
-                        timeout=60)
+    解 = _跑(["应用.jsh"], tmp_path)
+    assert rr.returncode == 0 and rr.stdout == 解[1], (rr.stdout, 解)
+    assert rr.stdout.strip() == "和= 7998000".encode("utf-8")
+    # --查看 与 --解包 不变（不再有 AOT 行）
+    rv = subprocess.run([str(出), "--查看"], cwd=str(tmp_path), capture_output=True, timeout=60)
     assert rv.returncode == 0
     文 = rv.stdout.decode("utf-8", "replace")
-    assert "AOT 产物：" in 文 and "无" not in 文.split("AOT 产物：")[1].splitlines()[0], 文
-    # --解包 仍拿回源码
-    ru = subprocess.run([str(出), "--解包"], cwd=str(tmp_path), capture_output=True,
-                        timeout=60)
+    assert "这是一个基石单文件应用" in 文 and "AOT" not in 文, 文
+    ru = subprocess.run([str(出), "--解包"], cwd=str(tmp_path), capture_output=True, timeout=60)
     assert ru.returncode == 0 and "函数 算(份)：" in ru.stdout.decode("utf-8", "replace")
-
-    # 无 --aot 的旧单文件（V1 载荷）仍可跑、--查看 显示无 AOT
-    出2 = tmp_path / f"旧{扩展}"
-    r = _跑(["单文件", "应用.jsh", "-o", str(出2)], tmp_path)
-    assert r[0] == 0, (r[1], r[2])
-    rr2 = subprocess.run([str(出2)], cwd=str(tmp_path), capture_output=True, timeout=120)
-    assert rr2.returncode == 0 and rr2.stdout == rr.stdout
-    rv2 = subprocess.run([str(出2), "--查看"], cwd=str(tmp_path), capture_output=True,
-                         timeout=60)
-    assert "AOT 产物：无" in rv2.stdout.decode("utf-8", "replace")
-
-    # 内嵌 AOT 被改坏一个字节：明确一行提示 + 回退，程序输出仍同
-    # （先 copy2 保留可执行位，再原地覆写字节 —— Unix 上新建文件默认 0644 跑不了）
-    坏出 = tmp_path / f"坏{扩展}"
-    shutil.copy2(出, 坏出)
-    数据 = bytearray(坏出.read_bytes())
-    idx = 数据.rfind(b"JSA1")
-    assert idx > 0, "exe 载荷里找不到 AOT 魔数"
-    数据[idx + 20] ^= 0x01
-    坏出.write_bytes(bytes(数据))
-    rb = subprocess.run([str(坏出)], cwd=str(tmp_path), capture_output=True, timeout=120)
-    assert rb.returncode == 0 and rb.stdout == rr.stdout, rb.stderr[:400]
-    assert "AOT 产物不可用：" in rb.stderr.decode("utf-8", "replace"), rb.stderr[:400]
-
-
-@无宿主
-@无后端
-def test_单文件档案缺失警告并退回基线AOT(tmp_path: Path):
-    _写(tmp_path / "a.jsh", 整数源)
-    出 = tmp_path / ("a" + (".exe" if os.name == "nt" else ""))
-    r = _跑(["单文件", "a.jsh", "-o", str(出), "--档案", "没有.jip"], tmp_path)
-    assert r[0] == 0, (r[1], r[2])
-    e = r[2].decode("utf-8", "replace")
-    assert "档案不可用：" in e and "已退回基线 AOT" in e, e
-    rr = subprocess.run([str(出)], cwd=str(tmp_path), capture_output=True, timeout=120)
-    assert rr.returncode == 0 and rr.stdout.strip() == b"4498500", rr.stdout
-    rv = subprocess.run([str(出), "--查看"], cwd=str(tmp_path), capture_output=True, timeout=60)
-    assert "AOT 产物：" in rv.stdout.decode("utf-8", "replace")
+    # `单文件 --aot` 已撤除：明确拒绝，不生成内嵌原生码的 exe
+    出2 = tmp_path / f"内嵌{扩展}"
+    r2 = _跑(["单文件", "应用.jsh", "-o", str(出2), "--aot"], tmp_path)
+    assert r2[0] != 0 and not 出2.exists()
+    assert "认不出这个参数" in r2[2].decode("utf-8", "replace"), r2[2]
 
 
 # ---------------------------------------------------------------------------

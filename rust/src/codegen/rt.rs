@@ -186,11 +186,25 @@ pub struct 已编函数 {
     pub(crate) 是数值: bool,
     pub(crate) 守卫基: u32,
     pub(crate) 守卫们: Vec<num::守卫描述>,
+    /// M361：块入口安全点 `(native_off, 源pc)`（数值特化码为空，守卫走状态表）。
+    pub(crate) 栈映射们: Vec<(u32, u32)>,
 }
 
 impl 已编函数 {
     pub fn 字节数(&self) -> usize {
         self.字节数
+    }
+    /// M361：块入口安全点表（供栈映射定位/自检；数值码为空）。
+    pub fn 栈映射们(&self) -> &[(u32, u32)] {
+        &self.栈映射们
+    }
+    /// M361：按全局守卫号取守卫描述（Tier2 / AOT-PGO 调试定位用）。
+    pub(crate) fn 守卫描述(&self, 全局号: u32) -> Option<&num::守卫描述> {
+        if 全局号 == 0 || 全局号 <= self.守卫基 {
+            return None;
+        }
+        let idx = (全局号 - self.守卫基 - 1) as usize;
+        self.守卫们.get(idx)
     }
     pub fn 参数数(&self) -> usize {
         self.param_count
@@ -217,6 +231,7 @@ impl 已编函数 {
             是数值: false,
             守卫基: 0,
             守卫们: Vec::new(),
+            栈映射们: Vec::new(),
         }
     }
 
@@ -242,6 +257,7 @@ impl 已编函数 {
             是数值,
             守卫基,
             守卫们,
+            栈映射们: Vec::new(),
         }
     }
 }
@@ -549,6 +565,7 @@ pub(crate) fn 编译为函数(产物: &编译产物) -> Option<已编函数> {
     写机器码(&块, &产物.码);
     let 入口: extern "C" fn(*mut 上下文) -> i64 = unsafe { std::mem::transmute(块.地) };
     let mut cf = 已编函数::外来(入口, 产物.元数据.clone(), 产物.码.len());
+    cf.栈映射们 = 产物.栈映射们.clone();
     cf._块 = Some(块);
     Some(cf)
 }

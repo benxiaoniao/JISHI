@@ -1,5 +1,48 @@
 ## [未发布]
 
+### 架构 · M361 优化码下的可诊断性（D218，2026-12-29，进 0.4.2）
+
+- **修真 bug：带关键字实参的调用被 JIT/AOT 快路径吞掉（`rust/src/lib.rs`）**：`CALL` 的
+  `试aot` / `试函数jit` / `试tier2_调用点` / `试tier1` 只拿位置实参 `参`，没看 `knames/kwvals`——
+  `tests/error_cases/23_未知关键字参数.jsh` 在 Tier 2 强开下静默输出 `3` 不报 E2002。四个快路径统一
+  `if knames.is_empty()` 守卫；带关键字实参交回 `push_func_frame`（`bind_args` 报未知参数/默认值）；
+  合法关键字调用各形态同结果。
+- **栈映射 / 状态表定位（`rust/src/diag.rs` + `--diag-selftest`）**：`栈映射定位`（≤原生偏移的最近
+  块入口安全点→源 PC→行列）、`状态定位`（IR 状态号→源 PC→行列）；`已编函数` 增 `栈映射们`（Tier 1
+  `编译为函数` 复制、AOT 装载由校验过的段 6 回填）与 `守卫描述`；`JISHI_JIT=调试` 的 Tier 2 /
+  AOT-PGO「去优化」行追加 `源PC=… 行=… 列=…`；`--diag-selftest` 4 项（不执行机器码）。正常/错误
+  路径仍走「去优化 → 解释器重跑」保证报错/行列/调用链/`--json-errors` 逐字节同。
+- **判据**：新增 `tests/test_m361_diag_parity.py` **11 项**（全并行）：
+  - `tests/error_cases` **101/101** 在解释器 / 默认 JIT / Tier 1 强开 / Tier 2 强开四形态
+    stdout+stderr+退出码 0 差异；运行期代表加 `--json-errors` 同样逐字节同；
+  - 嵌套调用（`外→中→内`）Tier 2/AOT-PGO 数值守卫除零 → 去优化重跑；六形态 + `--json-errors` +
+    调用链（`外←13 / 中←12 / 内←10`）同字；调试日志定位 `行=8 列=10`；
+  - Tier 1 纯函数类型错（含文本常量、旧函数 JIT 不认）与大整数（超 i64）同；旧 loop JIT 内联
+    `折算` 第 70 轮除零「中途去优化」后错误块仍指第 3 行、调用链 `折算 ← 第 8 行`；OSR 列表越界同；
+  - 递归深度边界：`是偶(900)` 正常、`是偶(901/1100)` 同报 E2000「递归层数太深了」；
+  - `JISHI_TEST_PANIC` 101 / `JISHI_TEST_SIGNAL` 130·143 在默认/Tier1 强开/Tier2 强开下成立、
+    崩溃日志 `类型：panic`/`signal` 追加；POSIX 真 SIGINT 打断原生循环（默认旧 JIT / Tier2 / AOT-PGO）
+    退出码 **130**（Windows 不新增 skip，模拟入口覆盖映射）；
+  - 调试器只跑解释器：`jishi 调试` 强开 `JISHI_TIER1_THRESHOLD=1`/`JISHI_JIT=调试` 会话逐字节同、
+    100 轮循环第 5 行断点命中 101 次；`jishi dap --执行器 vm` 明确拒绝；
+  - 语言卡与文档同步；`--diag-selftest` 4 项。
+- **回归**：既有 `tests/test_m343_crash_signal.py` 在默认 / Tier 1 强开 / Tier 2 强开下全绿
+  （6 passed / 3 skipped）；`test_m37/m43/m94/m95` 调试器测试绿。
+- **文档**：`docs/调试器.md` 增「七、优化码与调试器（M361）」；`docs/工具链.md` B13 增「五、优化码下的
+  错误与诊断（M361）」；语言卡（`oracle/jishi/ai.py` 坑段第 21 条 → 重新生成 `rust/src/langdata.rs`，
+  避开 M37 判据禁词）写明调试会话/DAP 不跑优化码、查优化报错用普通运行/`--json-errors`/`--不用jit`。
+- **安全修复：撤除单文件内嵌 AOT**：M360 的 `单文件 --aot [--档案]` 把原生码拼进未签名 exe 副本，
+  Windows Defender 判为 **Trojan:Win32/Bearfoos.A!ml**（threatid 2147731250）并隔离生成的 exe。
+  已撤除 `JISHIAP2` 载荷 v2、单文件 `--aot/--档案` 参数与 `aot::装载嵌入`；`单文件` 回到 V1
+  `JISHIAPP` 载荷（只带工作字节码 JSON + 源码，不带原生码，不触发误报）；离线 AOT/PGO 仍走独立
+  `.jaot` + `jishi --aot <文件>`。`tests/test_m360_aot_pgo.py` 两个单文件内嵌测试合并为
+  `test_单文件不内嵌AOT且V1载荷可跑`（9 → 8 项）。
+- `D218`；路径图 v50/§27.6 ✅/总表 M361/下一站 M362；执行架构 M361 落地块 + §5.5；README / AGENTS；
+  `test_m346_serial_split.py` 计时 72 / 并集 98 不变；`test_m348_closeout.py` 跳过保持 83。
+- 全量三节 **5958 项：5875 通过 / 83 跳过 / 0 失败**（本轮单次全量 1174.7 秒：并行节 801.7s / 5860 项 +
+  串行·墙钟节 261.4s / 72 项 + 重活节 111.6s / 26 项；按约定不跑第二轮；≤660s 墙钟闸门本轮未达，如实记录；
+  基线墙钟沿用 625.3 秒口径）。
+
 ### 架构 · M360 AOT 特化 + PGO：档案驱动的离线产物（D217，2026-12-29，进 0.4.2）
 
 - **工作流**：`JISHI_FEEDBACK_OUT=程序.jip jishi 程序.jsh` 采 M352 档案（`.jip` 格式不改）→

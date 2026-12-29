@@ -105,6 +105,7 @@ pub mod ir;      // M351：执行 IR（提升 / 验证 / 规范 dump / IR 解释
 pub mod feedback; // M352：类型反馈与内联缓存档案（.jip）：采集 / 读写 / 校验
 pub mod codegen; // M353：共享后端 ①：x86-64 Tier 1 基线整函数编译（JIT）
 pub mod aot;     // M354：AOT 基线产物 .jaot（离线编译 / 装载 / 校验 / 回退）
+pub mod diag;    // M361：优化码诊断定位（状态表/栈映射 → 源 PC/行列；--diag-selftest）
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。
@@ -3183,6 +3184,22 @@ impl VM {
             if let Some(v) = self.tier1.试跑数值任意(&ncf, &模块, 实参, f.code_idx) {
                 return Some(v);
             }
+            // M361：调试口径把去优化状态经状态表/栈映射还原到源码行（只诊断）
+            if self.jit.调试么() {
+                let g = self.tier1.上次守卫();
+                if let Some(d) = ncf.守卫描述(g as u32) {
+                    let 位 = match crate::diag::状态定位(&模块, f.code_idx, d.状态) {
+                        Some((pc, 行, 列)) => format!(" 源PC={pc} 行={行} 列={列}"),
+                        None => String::new(),
+                    };
+                    eprintln!(
+                        "[jit] aot 数值特化 去优化：守卫#{g} 状态#{} 种类={}{}",
+                        d.状态, d.种类, 位
+                    );
+                } else {
+                    eprintln!("[jit] aot 数值特化 去优化：守卫#{g}");
+                }
+            }
         }
         let cf = self.aot.as_ref()?.取函数(f.code_idx)?;
         self.tier1.试跑任意(&cf, &模块, &self.globals, 实参, f.code_idx)
@@ -3743,7 +3760,13 @@ impl VM {
                     .iter()
                     .enumerate()
                     .find(|(i, _)| cf.守卫基 + *i as u32 + 1 == g as u32)
-                    .map(|(_, d)| format!("守卫#{g} 状态#{} 种类={}", d.状态, d.种类))
+                    .map(|(_, d)| {
+                        let 位 = match crate::diag::状态定位(&模块, f.code_idx, d.状态) {
+                            Some((pc, 行, 列)) => format!(" 源PC={pc} 行={行} 列={列}"),
+                            None => String::new(),
+                        };
+                        format!("守卫#{g} 状态#{} 种类={}{}", d.状态, d.种类, 位)
+                    })
                     .unwrap_or_else(|| format!("守卫#{g}"))
             };
             eprintln!(
@@ -5939,31 +5962,36 @@ impl VM {
                     // `试函数jit` 这个方法**根本不存在** —— 只给方法加 cfg 而漏了调用点，
                     // 本地 x86 编得过、wasm 那边直接 `E0599`（0.3.3 发版后 CI 三平台
                     // 全卡在「构建 wasm 引擎」上就是这么来的）。
+                    // M361：带关键字实参的调用（`knames` 非空）一律不走 JIT/AOT 快路径：
+                    // 那些快路径只拿到位置实参 `参`，吞掉关键字会静默算错 / 漏报
+                    // 「没有叫…的参数」；交回下面的 `push_func_frame`（含 `bind_args`）。
                     #[cfg(feature = "jit")]
-                    if let Val::Func(f) = &fn_val {
-                        // M354：显式 `--aot` 且校验通过的产物优先（AOT 编译码）
-                        if let Some(v) = self.试aot(f, &参) {
-                            self.arg_buf = 参;
-                            self.stack.push(v);
-                            continue;
-                        }
-                        if let Some(v) = self.试函数jit(f, &参) {
-                            self.arg_buf = 参;
-                            self.stack.push(v);
-                            continue;
-                        }
-                        // M356：旧 JIT 接不住（或未到其阈值）的纯数值函数走 Tier 2
-                        // （调用点单态直调缓存 + 拆箱快路径）
-                        if let Some(v) = self.试tier2_调用点(f, &参, code_idx, pc) {
-                            self.arg_buf = 参;
-                            self.stack.push(v);
-                            continue;
-                        }
-                        // M353：旧 JIT 接不住的纯函数走 Tier 1 整函数基线 JIT
-                        if let Some(v) = self.试tier1(f, &参) {
-                            self.arg_buf = 参;
-                            self.stack.push(v);
-                            continue;
+                    if knames.is_empty() {
+                        if let Val::Func(f) = &fn_val {
+                            // M354：显式 `--aot` 且校验通过的产物优先（AOT 编译码）
+                            if let Some(v) = self.试aot(f, &参) {
+                                self.arg_buf = 参;
+                                self.stack.push(v);
+                                continue;
+                            }
+                            if let Some(v) = self.试函数jit(f, &参) {
+                                self.arg_buf = 参;
+                                self.stack.push(v);
+                                continue;
+                            }
+                            // M356：旧 JIT 接不住（或未到其阈值）的纯数值函数走 Tier 2
+                            // （调用点单态直调缓存 + 拆箱快路径）
+                            if let Some(v) = self.试tier2_调用点(f, &参, code_idx, pc) {
+                                self.arg_buf = 参;
+                                self.stack.push(v);
+                                continue;
+                            }
+                            // M353：旧 JIT 接不住的纯函数走 Tier 1 整函数基线 JIT
+                            if let Some(v) = self.试tier1(f, &参) {
+                                self.arg_buf = 参;
+                                self.stack.push(v);
+                                continue;
+                            }
                         }
                     }
                     match fn_val {

@@ -127,6 +127,7 @@ mod stub {
         pub fn 字节数(&self) -> usize { 0 }
         pub fn 参数数(&self) -> usize { 0 }
         pub fn 局部槽数(&self) -> usize { 0 }
+        pub fn 栈映射们(&self) -> &[(u32, u32)] { &[] }
     }
 
     pub fn 新上下文() -> 上下文 {
