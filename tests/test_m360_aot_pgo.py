@@ -437,11 +437,13 @@ def test_单文件内嵌AOT真跑与查看解包(tmp_path: Path):
     assert "AOT 产物：无" in rv2.stdout.decode("utf-8", "replace")
 
     # 内嵌 AOT 被改坏一个字节：明确一行提示 + 回退，程序输出仍同
-    数据 = bytearray(出.read_bytes())
+    # （先 copy2 保留可执行位，再原地覆写字节 —— Unix 上新建文件默认 0644 跑不了）
+    坏出 = tmp_path / f"坏{扩展}"
+    shutil.copy2(出, 坏出)
+    数据 = bytearray(坏出.read_bytes())
     idx = 数据.rfind(b"JSA1")
     assert idx > 0, "exe 载荷里找不到 AOT 魔数"
     数据[idx + 20] ^= 0x01
-    坏出 = tmp_path / f"坏{扩展}"
     坏出.write_bytes(bytes(数据))
     rb = subprocess.run([str(坏出)], cwd=str(tmp_path), capture_output=True, timeout=120)
     assert rb.returncode == 0 and rb.stdout == rr.stdout, rb.stderr[:400]
