@@ -195,10 +195,13 @@ def test_AOT默认输出与确定性(tmp_path: Path):
     (tmp_path / "坏.jsh").write_text("函数 f(：\n", encoding="utf-8")
     rc, out, err = _跑(["编译", "坏.jsh", "--输出", "坏.jaot"], tmp_path)
     assert rc != 0 and not (tmp_path / "坏.jaot").exists()
-    # --档案（M360）当前明确拒绝
+    # --档案（M360 起启用）：档案不可用经一行警告退回基线 AOT（仍产出可用产物）
     (tmp_path / "好.jsh").write_text("打印(1)\n", encoding="utf-8")
     rc, out, err = _跑(["编译", "好.jsh", "--输出", "好.jaot", "--档案", "x.jip"], tmp_path)
-    assert rc == 2 and "M360" in err.decode("utf-8", errors="replace")
+    assert rc == 0 and (tmp_path / "好.jaot").is_file(), (rc, out, err)
+    e = err.decode("utf-8", errors="replace")
+    assert "档案不可用：" in e and "已退回基线 AOT" in e, e
+    assert (tmp_path / "好.jaot").read_bytes()[6:8] == b"\x00\x00"
 
 
 # ---------------------------------------------------------------------------

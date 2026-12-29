@@ -27,6 +27,14 @@ mod real;
         all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
     )
 ))]
+mod pgo;
+#[cfg(all(
+    feature = "jit",
+    any(
+        all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux", target_os = "macos")),
+        all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")),
+    )
+))]
 pub use real::{编译产物, 装载, 已装载};
 #[cfg(all(
     feature = "jit",
@@ -62,6 +70,15 @@ mod stub {
         pub(crate) fn 函数数(&self) -> usize {
             0
         }
+        pub(crate) fn 取数值(
+            &self,
+            _code_idx: usize,
+        ) -> Option<Rc<crate::codegen::已编函数>> {
+            None
+        }
+        pub(crate) fn 数值数(&self) -> usize {
+            0
+        }
     }
 
     pub fn 装载(_字节: &[u8], _期望: &装载期望) -> Result<已装载, String> {
@@ -73,6 +90,7 @@ mod stub {
         _模块键: &str,
         _模块摘要: &str,
         _字节码长: usize,
+        _档案: Option<&crate::feedback::档案>,
     ) -> Result<Vec<u8>, String> {
         Err("不支持本平台：AOT 产物仅支持 x86-64 / AArch64（Linux/macOS）".to_string())
     }
@@ -188,6 +206,9 @@ pub fn 尝试装载(
         Ok(已装) => {
             if 调试么() {
                 eprintln!("[jit] aot 已装载：{} 个函数", 已装.函数数());
+                if 已装.数值数() > 0 {
+                    eprintln!("[jit] aot 数值特化：{} 个函数", 已装.数值数());
+                }
             }
             vm.设aot(Some(Box::new(已装)));
         }
@@ -195,6 +216,41 @@ pub fn 尝试装载(
             eprintln!("AOT 产物不可用：{因}；已回退解释器");
         }
     }
+}
+
+/// M360：把嵌入在单文件应用里的 `.jaot` 字节校验后装进 VM。
+///
+/// 与 `--aot <文件>` 的差别：单文件运行时手里只有载荷里的**字节码 JSON**（没有
+/// 前端 `Module`，也算不出 JBC 摘要），所以单文件打包时把 AOT 产物的模块摘要
+/// 按「字节码 JSON 字节的 sha256 + 长度」绑定；运行时用同一口径核对，仍然做
+/// 引擎版本 / 架构 / ABI / 模块键 / 同构（IR 状态表、栈映射、数值守卫表）全套校验。
+/// 返回 `(基线函数数, 数值特化函数数)`；失败返回中文原因（调用方提示后回退解释器）。
+pub fn 装载嵌入(
+    vm: &mut crate::VM,
+    字节码: &[u8],
+    产物: &[u8],
+) -> Result<(usize, usize), String> {
+    let 摘要 = crate::crypto::sha256(字节码);
+    let 键 = crate::feedback::模块键(&vm.模块只读().filename);
+    let 已装 = {
+        let 期望 = 装载期望 {
+            模块键: &键,
+            模块摘要: &摘要,
+            字节码长: 字节码.len(),
+            模块: vm.模块只读(),
+        };
+        装载(产物, &期望)?
+    };
+    let n = 已装.函数数();
+    let m = 已装.数值数();
+    if 调试么() {
+        eprintln!("[jit] aot 已装载：{n} 个函数");
+        if m > 0 {
+            eprintln!("[jit] aot 数值特化：{m} 个函数");
+        }
+    }
+    vm.设aot(Some(Box::new(已装)));
+    Ok((n, m))
 }
 
 // ---------------------------------------------------------------------------
@@ -258,11 +314,6 @@ pub fn run_compile(args: &[String]) -> std::process::ExitCode {
         eprintln!("{}", 用法());
         return ExitCode::from(2);
     };
-    if let Some(_) = 档案.as_deref() {
-        // M360 才做 PGO 特化；M354 明确拒绝而不是静默忽略
-        eprintln!("「--档案」（PGO 特化）留 M360；本版只生成基线 AOT 产物");
-        return ExitCode::from(2);
-    }
     if 开关为真("JISHI_NO_AOT") {
         eprintln!("AOT 已禁用（JISHI_NO_AOT=1）：不生成产物");
         return ExitCode::from(1);
@@ -312,7 +363,31 @@ pub fn run_compile(args: &[String]) -> std::process::ExitCode {
     };
     let 键 = crate::feedback::模块键(&入口);
     let 摘要 = crate::crypto::sha256(&jbc);
-    let 字节 = match 编译产物(&运行模块, &键, &摘要, jbc.len()) {
+    // M360：档案缺失 / 损坏 / 绑定不匹配 ⇒ stderr 一行警告，**退回基线 AOT**
+    // （不生成错误特化，仍产出可用产物；契约见执行架构 §6.4）。
+    let 档 = match 档案.as_deref() {
+        None => None,
+        Some(路径) => {
+            let 结果: Result<crate::feedback::档案, String> = (|| {
+                let 文本 = std::fs::read_to_string(路径)
+                    .map_err(|e| format!("读不到档案「{路径}」（{e}）"))?;
+                let 期望 = crate::feedback::档案键 {
+                    字节码摘要: 摘要.clone(),
+                    模块键: 键.clone(),
+                    模块摘要: 摘要.clone(),
+                };
+                crate::feedback::读档案(&文本, &期望)
+            })();
+            match 结果 {
+                Ok(a) => Some(a),
+                Err(因) => {
+                    eprintln!("档案不可用：{因}；已退回基线 AOT");
+                    None
+                }
+            }
+        }
+    };
+    let 字节 = match 编译产物(&运行模块, &键, &摘要, jbc.len(), 档.as_ref()) {
         Ok(b) => b,
         Err(e) => {
             eprintln!("AOT 编译失败：{e}");

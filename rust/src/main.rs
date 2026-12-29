@@ -468,6 +468,7 @@ fn 跑内置程序(
     应用参数: &[String],
     停顿开关: &[String],
     基准目录: Option<&Path>,
+    aot: Option<&[u8]>,
 ) -> ExitCode {
     let 文本 = match std::str::from_utf8(字节码) {
         Ok(s) => s,
@@ -485,6 +486,12 @@ fn 跑内置程序(
     };
     #[cfg(feature = "jit")]
     vm.设jit(true);
+    // M360：单文件里内嵌的 AOT 产物（校验失败打一行中文，回退解释器/JIT 不改输出）
+    if let Some(bytes) = aot {
+        if let Err(e) = jishi_ffi::aot::装载嵌入(&mut vm, 字节码, bytes) {
+            eprintln!("AOT 产物不可用：{e}；已回退解释器");
+        }
+    }
     // M337：传给应用的参数（之前一个都不设 ⇒ 单文件应用里 `系统.参数()` 恒空）
     jishi_ffi::set_args(应用参数.to_vec());
     if let Some(基) = 基准目录 {
@@ -576,13 +583,20 @@ fn main() -> ExitCode {
     // `--查看`/`--解包` 与「当引擎用」（已知 CLI 子命令/旗标、现存 `.jsh`
     // 脚本、或显式 `--当引擎`）才走 CLI —— 旧行为留了明确入口。
     if !强制引擎 {
-        if let Some((字节码, 源码)) = jishi_ffi::singlefile::读自载荷() {
+        if let Some((字节码, 源码, aot)) = jishi_ffi::singlefile::读自载荷全() {
             if 单文件应跑应用(&args[1..]) {
                 let (应用参数, 停顿开关) = 分单文件参数(&args[1..]);
                 let 自己目录 = env::current_exe()
                     .ok()
                     .and_then(|p| p.parent().map(|x| x.to_path_buf()));
-                return 跑内置程序(&字节码, &源码, &应用参数, &停顿开关, 自己目录.as_deref());
+                return 跑内置程序(
+                    &字节码,
+                    &源码,
+                    &应用参数,
+                    &停顿开关,
+                    自己目录.as_deref(),
+                    aot.as_deref(),
+                );
             }
         }
     }
@@ -592,10 +606,17 @@ fn main() -> ExitCode {
     // 当 `.jsh` 源码读，报「不是 UTF-8」。这里按尾部魔数认出来，直接跑载荷并把
     // 后面的参数交给应用。
     if args.len() >= 2 && !args[1].starts_with('-') {
-        if let Some((字节码, 源码)) = jishi_ffi::singlefile::读文件载荷(&args[1]) {
+        if let Some((字节码, 源码, aot)) = jishi_ffi::singlefile::读文件载荷全(&args[1]) {
             let (应用参数, 停顿开关) = 分单文件参数(&args[2..]);
             let 基准 = Path::new(&args[1]).parent().map(|p| p.to_path_buf());
-            return 跑内置程序(&字节码, &源码, &应用参数, &停顿开关, 基准.as_deref());
+            return 跑内置程序(
+                &字节码,
+                &源码,
+                &应用参数,
+                &停顿开关,
+                基准.as_deref(),
+                aot.as_deref(),
+            );
         }
     }
     // `--查看`：只打元信息，不跑程序（M254）
@@ -923,6 +944,8 @@ fn main() -> ExitCode {
         let mut 输出: Option<String> = None;
         let mut 覆盖 = false;
         let mut 图标: Option<String> = None;
+        let mut 内嵌aot = false;
+        let mut 档案: Option<String> = None;
         let mut i = 2;
         while i < args.len() {
             let a = args[i].as_str();
@@ -936,6 +959,16 @@ fn main() -> ExitCode {
                     }
                 }
                 "--覆盖" | "--force" => 覆盖 = true,
+                "--aot" => 内嵌aot = true,
+                "--档案" => {
+                    i += 1;
+                    档案 = args.get(i).cloned();
+                    if 档案.is_none() {
+                        eprintln!("--档案 后面要跟一个 .jip 文件");
+                        return ExitCode::from(2);
+                    }
+                    内嵌aot = true;
+                }
                 "--图标" | "--icon" => {
                     i += 1;
                     图标 = args.get(i).cloned();
@@ -953,7 +986,7 @@ fn main() -> ExitCode {
             i += 1;
         }
         let Some(入) = 入口 else {
-            eprintln!("用法：jishi 单文件 <入口.jsh> [-o <输出.exe>] [--覆盖]");
+            eprintln!("用法：jishi 单文件 <入口.jsh> [-o <输出.exe>] [--覆盖] [--aot [--档案 <档案.jip>]]");
             return ExitCode::from(2);
         };
         // 没给 `-o` 就用「入口名 + 当前平台的后缀」
@@ -964,7 +997,14 @@ fn main() -> ExitCode {
                 .unwrap_or("程序");
             format!("{基}{}", if cfg!(windows) { ".exe" } else { "" })
         });
-        return match jishi_ffi::singlefile::生成(&入, &出, 覆盖, 图标.as_deref()) {
+        let aot_opt = if 内嵌aot {
+            Some(jishi_ffi::singlefile::AOT选项 {
+                档案: 档案.as_deref(),
+            })
+        } else {
+            None
+        };
+        return match jishi_ffi::singlefile::生成带AOT(&入, &出, 覆盖, 图标.as_deref(), aot_opt) {
             Ok(路径) => {
                 println!("已生成单文件应用：{路径}");
                 println!("  双击即可运行；`{路径} --解包` 能取回源码");

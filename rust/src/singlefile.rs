@@ -53,10 +53,47 @@ const 魔数: &[u8; 8] = b"JISHIAPP";
 /// 索引长度：四个 u64（32）+ 魔数（8）。
 const 尾部长: usize = 40;
 
-/// 从一段字节里读出 `(字节码, 源码)`。不是单文件应用就 `None`。
-///
-/// ⚠️ 判据只认**文件最后 8 字节**是魔数 —— 不做「在文件里搜」。
-pub fn 拆载荷(自身: &[u8]) -> Option<(&[u8], &[u8])> {
+/// M360：带 AOT 产物的尾部魔数（8 字节）。
+/// 索引：字节码起/长、源码起/长、AOT 起/长（六个 u64 = 48）+ 魔数 8 = 56。
+const 魔数2: &[u8; 8] = b"JISHIAP2";
+const 尾部长2: usize = 56;
+
+/// 解出来的单文件载荷（M360 起可选带 AOT 产物）。
+struct 全载荷<'a> {
+    字节码: &'a [u8],
+    源码: &'a [u8],
+    aot: Option<&'a [u8]>,
+}
+
+fn 拆全载荷(自身: &[u8]) -> Option<全载荷<'_>> {
+    if 自身.len() >= 尾部长2 && &自身[自身.len() - 8..] == 魔数2 {
+        let 尾 = &自身[自身.len() - 尾部长2..];
+        let 读u64 = |at: usize| -> u64 {
+            let mut b = [0u8; 8];
+            b.copy_from_slice(&尾[at..at + 8]);
+            u64::from_le_bytes(b)
+        };
+        let (码起, 码长) = (读u64(0) as usize, 读u64(8) as usize);
+        let (源起, 源长) = (读u64(16) as usize, 读u64(24) as usize);
+        let (a起, a长) = (读u64(32) as usize, 读u64(40) as usize);
+        let 总 = 自身.len() - 尾部长2;
+        if 码起.checked_add(码长)? > 总 || 源起.checked_add(源长)? > 总 {
+            return None;
+        }
+        let aot = if a长 == 0 {
+            None
+        } else {
+            if a起.checked_add(a长)? > 总 {
+                return None;
+            }
+            Some(&自身[a起..a起 + a长])
+        };
+        return Some(全载荷 {
+            字节码: &自身[码起..码起 + 码长],
+            源码: &自身[源起..源起 + 源长],
+            aot,
+        });
+    }
     if 自身.len() < 尾部长 {
         return None;
     }
@@ -71,19 +108,38 @@ pub fn 拆载荷(自身: &[u8]) -> Option<(&[u8], &[u8])> {
     };
     let (码起, 码长) = (读u64(0) as usize, 读u64(8) as usize);
     let (源起, 源长) = (读u64(16) as usize, 读u64(24) as usize);
-    // 越界就是坏了 —— 返回 None 比 panic 好（用户体验：报「不是有效程序」）
     let 总 = 自身.len() - 尾部长;
     if 码起.checked_add(码长)? > 总 || 源起.checked_add(源长)? > 总 {
         return None;
     }
-    Some((&自身[码起..码起 + 码长], &自身[源起..源起 + 源长]))
+    Some(全载荷 {
+        字节码: &自身[码起..码起 + 码长],
+        源码: &自身[源起..源起 + 源长],
+        aot: None,
+    })
+}
+
+/// 从一段字节里读出 `(字节码, 源码)`。不是单文件应用就 `None`。
+///
+/// ⚠️ 判据只认**文件最后 8 字节**是魔数 —— 不做「在文件里搜」。
+pub fn 拆载荷(自身: &[u8]) -> Option<(&[u8], &[u8])> {
+    拆全载荷(自身).map(|p| (p.字节码, p.源码))
+}
+
+/// 读**自己**尾部的载荷（M360 起附带可选 AOT 产物）。不是单文件应用就 `None`。
+pub fn 读自载荷全() -> Option<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)> {
+    let 自己 = fs::read(std::env::current_exe().ok()?).ok()?;
+    let p = 拆全载荷(&自己)?;
+    Some((
+        p.字节码.to_vec(),
+        p.源码.to_vec(),
+        p.aot.map(|x| x.to_vec()),
+    ))
 }
 
 /// 读**自己**尾部的载荷。不是单文件应用就 `None`。
 pub fn 读自载荷() -> Option<(Vec<u8>, Vec<u8>)> {
-    let 自己 = fs::read(std::env::current_exe().ok()?).ok()?;
-    let (码, 源) = 拆载荷(&自己)?;
-    Some((码.to_vec(), 源.to_vec()))
+    读自载荷全().map(|(a, b, _)| (a, b))
 }
 
 /// 读**另一个文件**尾部的载荷（M337：`bin\jishi.exe "app\应用.exe"` —— 引擎把
@@ -91,23 +147,32 @@ pub fn 读自载荷() -> Option<(Vec<u8>, Vec<u8>)> {
 ///
 /// 先只读末尾 40 字节看魔数，再整份读 —— 普通脚本（`.jsh`）只需一次很便宜的
 /// 尾部读，不会为了「看一眼是不是单文件应用」把大文件整份吞进内存。
-pub fn 读文件载荷(路径: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+pub fn 读文件载荷全(路径: &str) -> Option<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = fs::File::open(路径).ok()?;
     let 长 = f.metadata().ok()?.len() as usize;
     if 长 < 尾部长 {
         return None;
     }
-    let mut 尾 = [0u8; 尾部长];
-    f.seek(SeekFrom::End(-(尾部长 as i64))).ok()?;
+    let mut 尾 = [0u8; 8];
+    f.seek(SeekFrom::End(-8)).ok()?;
     f.read_exact(&mut 尾).ok()?;
-    if &尾[32..40] != 魔数 {
+    if &尾 != 魔数 && &尾 != 魔数2 {
         return None;
     }
     drop(f);
     let 全 = fs::read(路径).ok()?;
-    let (码, 源) = 拆载荷(&全)?;
-    Some((码.to_vec(), 源.to_vec()))
+    let p = 拆全载荷(&全)?;
+    Some((
+        p.字节码.to_vec(),
+        p.源码.to_vec(),
+        p.aot.map(|x| x.to_vec()),
+    ))
+}
+
+/// 读**另一个文件**尾部的载荷。不是单文件应用就 `None`。
+pub fn 读文件载荷(路径: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+    读文件载荷全(路径).map(|(a, b, _)| (a, b))
 }
 
 /// 把 `(字节码, 源码)` 打进 `exe 字节` 的副本，返回新文件的字节。
@@ -124,7 +189,19 @@ pub fn 装载荷(exe: &[u8], 字节码: &[u8], 源码: &[u8]) -> Vec<u8> {
 /// 那时 `exe` 参数是空的，但索引得按**文件真实长度**算 ——
 /// 传 `exe.len()` 当基址就会得到「偏移 0」，读的时候读到的是 PE 头。
 pub fn 装载荷在(基址: usize, exe: &[u8], 字节码: &[u8], 源码: &[u8]) -> Vec<u8> {
-    let mut 出 = Vec::with_capacity(exe.len() + 字节码.len() + 源码.len() + 尾部长);
+    装载荷全在(基址, exe, 字节码, 源码, None)
+}
+
+/// M360：带可选 AOT 产物的载荷。有 AOT 时用 `JISHIAP2` 六元组尾；否则保持旧格式。
+pub fn 装载荷全在(
+    基址: usize,
+    exe: &[u8],
+    字节码: &[u8],
+    源码: &[u8],
+    aot: Option<&[u8]>,
+) -> Vec<u8> {
+    let 加 = aot.map(|x| x.len()).unwrap_or(0);
+    let mut 出 = Vec::with_capacity(exe.len() + 字节码.len() + 源码.len() + 加 + 尾部长2);
     出.extend_from_slice(exe);
     let 码起 = (基址 + 出.len()) as u64;
     出.extend_from_slice(字节码);
@@ -132,24 +209,114 @@ pub fn 装载荷在(基址: usize, exe: &[u8], 字节码: &[u8], 源码: &[u8]) 
     let 源起 = (基址 + 出.len()) as u64;
     出.extend_from_slice(源码);
     let 源长 = 源码.len() as u64;
-    出.extend_from_slice(&码起.to_le_bytes());
-    出.extend_from_slice(&码长.to_le_bytes());
-    出.extend_from_slice(&源起.to_le_bytes());
-    出.extend_from_slice(&源长.to_le_bytes());
-    出.extend_from_slice(魔数);
+    if let Some(abytes) = aot {
+        let a起 = (基址 + 出.len()) as u64;
+        出.extend_from_slice(abytes);
+        let a长 = abytes.len() as u64;
+        出.extend_from_slice(&码起.to_le_bytes());
+        出.extend_from_slice(&码长.to_le_bytes());
+        出.extend_from_slice(&源起.to_le_bytes());
+        出.extend_from_slice(&源长.to_le_bytes());
+        出.extend_from_slice(&a起.to_le_bytes());
+        出.extend_from_slice(&a长.to_le_bytes());
+        出.extend_from_slice(魔数2);
+    } else {
+        出.extend_from_slice(&码起.to_le_bytes());
+        出.extend_from_slice(&码长.to_le_bytes());
+        出.extend_from_slice(&源起.to_le_bytes());
+        出.extend_from_slice(&源长.to_le_bytes());
+        出.extend_from_slice(魔数);
+    }
     出
+}
+
+/// M360：单文件打包时是否内嵌 AOT（可选 PGO 档案）。
+pub struct AOT选项<'a> {
+    pub 档案: Option<&'a str>,
 }
 
 /// 生成单文件应用：读 `入口.jsh` → 编译 → 打进 `jishi.exe` 的副本。
 ///
 /// 返回写出去的路径。
 pub fn 生成(入口: &str, 输出: &str, 越过: bool, 图标: Option<&str>) -> Result<String, String> {
+    生成带AOT(入口, 输出, 越过, 图标, None)
+}
+
+/// M360：`生成` 的可选 AOT 版本 —— 打包时把本地源码编出的 `.jaot` 一起塞进载荷
+/// （只从本地源码生成；运行时按「字节码 JSON 摘要」核对，不下载任何外部 native 码）。
+pub fn 生成带AOT(
+    入口: &str,
+    输出: &str,
+    越过: bool,
+    图标: Option<&str>,
+    aot: Option<AOT选项>,
+) -> Result<String, String> {
     let 源码 = fs::read(入口).map_err(|e| format!("读不了「{入口}」：{e}"))?;
     let 源码文本 = String::from_utf8(源码.clone())
         .map_err(|_| format!("「{入口}」不是 UTF-8 文本（基石源码只认 UTF-8）"))?;
 
     // 编译（复用嵌入层那条路 —— 与 `jishi --check` 同一套步骤）
     let 字节码 = crate::编译到字节码(&源码文本, 入口)?;
+
+    // M360：若要求内嵌 AOT —— 产物绑定到「字节码 JSON 字节的 sha256 + 长度」，
+    // 运行时只有载荷字节码也能核对；档案仍按 JBC 摘要校验（与 CLI 同口径）。
+    let 携带AOT: Option<Vec<u8>> = match &aot {
+        None => None,
+        Some(opt) => {
+            if !crate::aot::支持() {
+                return Err(
+                    "不支持本平台：AOT 产物仅支持 x86-64 / AArch64（Linux/macOS）".to_string(),
+                );
+            }
+            let 运行模块 =
+                crate::解析字节码(&字节码).map_err(|e| format!("字节码加载失败：{e}"))?;
+            let 键 = crate::feedback::模块键(入口);
+            // 档案缺失 / 损坏 / 绑定不匹配 ⇒ 一行警告 + 退回基线 AOT（仍内嵌可用码）
+            let 档 = match opt.档案 {
+                None => None,
+                Some(路径) => {
+                    let 结果: Result<crate::feedback::档案, String> = (|| {
+                        let 文本 = fs::read_to_string(路径)
+                            .map_err(|e| format!("读不到档案「{路径}」（{e}）"))?;
+                        let fm = crate::sandbox::compile_module(&源码文本, 入口).map_err(|e| {
+                            crate::render_error_with(&e, 入口, &|n| {
+                                源码文本
+                                    .split('\n')
+                                    .nth((n - 1).max(0) as usize)
+                                    .map(|s| s.to_string())
+                            })
+                        })?;
+                        let jbc = jishi_frontend::jbc::dump_jbc(&fm)
+                            .map_err(|e| format!("JBC 生成失败：{e}"))?;
+                        let 摘要 = crate::crypto::sha256(&jbc);
+                        let 期望 = crate::feedback::档案键 {
+                            字节码摘要: 摘要.clone(),
+                            模块键: 键.clone(),
+                            模块摘要: 摘要,
+                        };
+                        crate::feedback::读档案(&文本, &期望)
+                    })();
+                    match 结果 {
+                        Ok(a) => Some(a),
+                        Err(因) => {
+                            eprintln!("档案不可用：{因}；已退回基线 AOT");
+                            None
+                        }
+                    }
+                }
+            };
+            let 嵌入摘要 = crate::crypto::sha256(字节码.as_bytes());
+            let 字节 = crate::aot::编译产物(
+                &运行模块,
+                &键,
+                &嵌入摘要,
+                字节码.len(),
+                档.as_ref(),
+            )
+            .map_err(|e| format!("AOT 编译失败：{e}"))?;
+            Some(字节)
+        }
+    };
 
     // 自己的 exe 字节（复制一份，不是原地改自己）
     let 自身 = std::env::current_exe().map_err(|e| format!("找不到自己的路径：{e}"))?;
@@ -198,7 +365,7 @@ pub fn 生成(入口: &str, 输出: &str, 越过: bool, 图标: Option<&str>) ->
     let 基址 = fs::metadata(输出)
         .map(|m| m.len() as usize)
         .map_err(|e| format!("读不了「{输出}」的大小：{e}"))?;
-    let 尾 = 装载荷在(基址, &[], 字节码.as_bytes(), &源码);
+    let 尾 = 装载荷全在(基址, &[], 字节码.as_bytes(), &源码, 携带AOT.as_deref());
     {
         use std::io::Write as _;
         let mut f = fs::OpenOptions::new()
@@ -226,13 +393,17 @@ pub fn 生成(入口: &str, 输出: &str, 越过: bool, 图标: Option<&str>) ->
 /// 现在能给前三样。**时间戳**没存（要加就得改格式，而格式一变旧 exe 就认不出来；
 /// 这一版不做，写在这里免得下次以为忘了）。
 pub fn 查看() -> Result<String, String> {
-    let (字节码, 源码) = 读自载荷()
+    let (字节码, 源码, aot) = 读自载荷全()
         .ok_or_else(|| "这个可执行文件不是基石的单文件应用（尾部没有魔数）".to_string())?;
     let mut 出 = String::new();
     出.push_str("这是一个基石单文件应用\n");
     出.push_str(&format!("  引擎版本：{}\n", jishi_ffi_version()));
     出.push_str(&format!("  字节码：{} 字节\n", 字节码.len()));
     出.push_str(&format!("  源码：{} 字节（{}\u{884c}）\n", 源码.len(), 行数(&源码)));
+    match &aot {
+        Some(b) => 出.push_str(&format!("  AOT 产物：{} 字节（内嵌）\n", b.len())),
+        None => 出.push_str("  AOT 产物：无\n"),
+    }
     // 源码的第一个非空行 —— 往往是个注释，能认出来是谁的程序
     let 首行 = String::from_utf8_lossy(&源码)
         .lines()

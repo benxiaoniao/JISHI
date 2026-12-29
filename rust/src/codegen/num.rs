@@ -187,6 +187,28 @@ pub fn 建计划(
     param_local: &[i64],
     常量们: &[Val],
 ) -> Result<数值计划, String> {
+    建计划_选(ir, 参数形, param_local, 常量们, false)
+}
+
+/// M360：AOT-PGO 用的计划构建 —— 额外做 `必赋值` 数据流消掉冗余「读槽未赋值」守卫。
+/// 语义不变（只在所有前驱路径都写过该槽的读点去掉检查）；Tier 2 JIT 仍用原口径，
+/// 保持 M356 守卫种类全覆盖判据。
+pub fn 建计划_pgo(
+    ir: &irt::函数,
+    参数形: &[形],
+    param_local: &[i64],
+    常量们: &[Val],
+) -> Result<数值计划, String> {
+    建计划_选(ir, 参数形, param_local, 常量们, true)
+}
+
+fn 建计划_选(
+    ir: &irt::函数,
+    参数形: &[形],
+    param_local: &[i64],
+    常量们: &[Val],
+    消守卫: bool,
+) -> Result<数值计划, String> {
     if ir.块.is_empty() {
         return Err("没有基本块".to_string());
     }
@@ -605,12 +627,157 @@ pub fn 建计划(
         块们.push(数值块 { id: b.id, 源pc: b.源pc as u32, 指令: 指令们, 终结 });
     }
 
-    Ok(数值计划 {
+    let mut 计划 = 数值计划 {
         参数,
         常量们: 常量们计划,
         块: 块们,
         守卫们,
         n_vals,
         n_locals,
-    })
+    };
+    if 消守卫 {
+        消冗余读槽守卫(&mut 计划);
+    }
+    Ok(计划)
+}
+
+/// 必赋值分析：入口参数视为已赋值；块入口集合 = 所有可达前驱出口集合的交；
+/// 若某 `读槽` 带「读槽未赋值」守卫且所在槽在块入口/本块前面已必赋值，就去掉守卫。
+/// 只对从块 0 可达的块做（不可达块保守保留）。纯优化，不改语义。
+fn 消冗余读槽守卫(计划: &mut 数值计划) {
+    let nb = 计划.块.len();
+    let nl = 计划.n_locals;
+    if nb == 0 || nl == 0 {
+        return;
+    }
+    let mut 后继: Vec<Vec<usize>> = vec![Vec::new(); nb];
+    for b in &计划.块 {
+        let mut add = |t: usize, v: &mut Vec<usize>| {
+            if t < nb {
+                v.push(t);
+            }
+        };
+        match &b.终结 {
+            数值终结::跳(t) => add(*t, &mut 后继[b.id]),
+            数值终结::条件跳 { 真, 假, .. } | 数值终结::条件跳比较 { 真, 假, .. } => {
+                add(*真, &mut 后继[b.id]);
+                add(*假, &mut 后继[b.id]);
+            }
+            数值终结::返回 { .. } => {}
+        }
+    }
+    // 可达块
+    let mut 可达 = vec![false; nb];
+    let mut 栈 = vec![0usize];
+    可达[0] = true;
+    while let Some(b) = 栈.pop() {
+        for &t in &后继[b] {
+            if !可达[t] {
+                可达[t] = true;
+                栈.push(t);
+            }
+        }
+    }
+    let mut 前驱: Vec<Vec<usize>> = vec![Vec::new(); nb];
+    for b in 0..nb {
+        if !可达[b] {
+            continue;
+        }
+        for &t in &后继[b] {
+            if 可达[t] {
+                前驱[t].push(b);
+            }
+        }
+    }
+    // 初始：入口块 = 参数槽已赋值，其余可达块 = 全集（乐观，再往下取交）
+    let mut 入口: Vec<Vec<bool>> = vec![vec![true; nl]; nb];
+    入口[0] = vec![false; nl];
+    for &(slot, _, _) in &计划.参数 {
+        if slot >= 0 && (slot as usize) < nl {
+            入口[0][slot as usize] = true;
+        }
+    }
+    for b in 1..nb {
+        if !可达[b] {
+            入口[b] = vec![false; nl];
+        }
+    }
+    let 算出口 = |b: usize, 入: &[bool]| -> Vec<bool> {
+        let mut out = 入.to_vec();
+        for ins in &计划.块[b].指令 {
+            if let 数值指令::写槽 { slot, .. } = ins {
+                if *slot >= 0 && (*slot as usize) < nl {
+                    out[*slot as usize] = true;
+                }
+            }
+        }
+        out
+    };
+    // 不动点：from 可达前驱取交；入口块也要与回边取交（参数始终保留）
+    let mut 轮 = 0usize;
+    let 上限 = (nb + 2) * (nl + 2) + 16;
+    loop {
+        轮 += 1;
+        let mut 变 = false;
+        let mut 出口们: Vec<Vec<bool>> = Vec::with_capacity(nb);
+        for b in 0..nb {
+            出口们.push(if 可达[b] { 算出口(b, &入口[b]) } else { vec![false; nl] });
+        }
+        for b in 0..nb {
+            if !可达[b] {
+                continue;
+            }
+            let mut 新 = vec![true; nl];
+            let mut 有前 = false;
+            for &p in &前驱[b] {
+                有前 = true;
+                for i in 0..nl {
+                    新[i] = 新[i] && 出口们[p][i];
+                }
+            }
+            if b == 0 || !有前 {
+                // 入口块参数恒已赋值；无前驱块（只有 0）按入口处理
+                if b == 0 {
+                    for i in 0..nl {
+                        新[i] = 新[i] && 入口[0][i];
+                    }
+                } else {
+                    新 = 入口[b].clone();
+                }
+            }
+            if 新 != 入口[b] {
+                入口[b] = 新;
+                变 = true;
+            }
+        }
+        if !变 || 轮 >= 上限 {
+            break;
+        }
+    }
+    // 逐块去掉必赋值读点上的守卫
+    for b in 0..nb {
+        if !可达[b] {
+            continue;
+        }
+        let mut 已 = 入口[b].clone();
+        for ins in &mut 计划.块[b].指令 {
+            match ins {
+                数值指令::读槽 { slot, 守卫, .. } => {
+                    if let Some(s) = 守卫 {
+                        let si = *slot;
+                        if si >= 0 && (si as usize) < nl && 已[si as usize] && *s != u32::MAX {
+                            *守卫 = None;
+                        }
+                    }
+                }
+                数值指令::写槽 { slot, .. } => {
+                    let si = *slot;
+                    if si >= 0 && (si as usize) < nl {
+                        已[si as usize] = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }

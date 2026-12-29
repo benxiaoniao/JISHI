@@ -3177,6 +3177,13 @@ impl VM {
         if code.nlocals < code.params.len() {
             return None;
         }
+        // M360：PGO 数值特化码优先（带守卫；守卫失败返回 None 再走基线 AOT/解释器）
+        let 数值 = self.aot.as_ref().and_then(|a| a.取数值(f.code_idx));
+        if let Some(ncf) = 数值 {
+            if let Some(v) = self.tier1.试跑数值任意(&ncf, &模块, 实参, f.code_idx) {
+                return Some(v);
+            }
+        }
         let cf = self.aot.as_ref()?.取函数(f.code_idx)?;
         self.tier1.试跑任意(&cf, &模块, &self.globals, 实参, f.code_idx)
     }

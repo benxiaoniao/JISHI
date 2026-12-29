@@ -451,6 +451,20 @@ impl 状态 {
         执行(cf, &mut self.上下文, module, globals, args, code_idx)
     }
 
+    /// M360：跑 AOT 产物里的数值特化函数（不受 JIT 开关/热度影响；产物装载时已校验）。
+    pub(crate) fn 试跑数值任意(
+        &mut self,
+        cf: &已编函数,
+        module: &Module,
+        args: &[Val],
+        code_idx: usize,
+    ) -> Option<Val> {
+        if !平台支持() {
+            return None;
+        }
+        执行数值(cf, &mut self.上下文, module, args, code_idx)
+    }
+
     /// M356：跑一个 Tier 2 数值特化函数（由 VM 在调用点调用）。
     pub fn 试跑数值(
         &mut self,

@@ -12,6 +12,11 @@ const 段_函数: u8 = 3;
 const 段_代码: u8 = 4;
 const 段_状态: u8 = 5;
 const 段_栈映射: u8 = 6;
+const 段_数值: u8 = 7;
+
+/// M360：头部 flags 位 —— 带 PGO 数值特化段（第 7 段）；基线产物仍是 0。
+/// 用 0x0100 而不是 1，避免与「错 flags = 1」的损坏矩阵撞车。
+pub const 标志_PGO: u16 = 0x0100;
 
 const 状态项长: usize = 24;
 const 栈映射项长: usize = 16;
@@ -54,12 +59,39 @@ fn 装段(v: &mut Vec<u8>, tag: u8, data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// 守卫种类名 ↔ 段 7 里的 1 字节码（封闭词表；解码遇未知值视为损坏）。
+fn 种类码(名: &str) -> Result<u8, String> {
+    Ok(match 名 {
+        "入参类型" => 1,
+        "读槽未赋值" => 2,
+        "整数溢出" => 3,
+        "整数除零" => 4,
+        "整数除零/溢出" => 5,
+        "整数取负溢出" => 6,
+        "浮点除零" => 7,
+        _ => return Err(format!("未知守卫种类：{名}")),
+    })
+}
+fn 种类名(码: u8) -> Option<&'static str> {
+    Some(match 码 {
+        1 => "入参类型",
+        2 => "读槽未赋值",
+        3 => "整数溢出",
+        4 => "整数除零",
+        5 => "整数除零/溢出",
+        6 => "整数取负溢出",
+        7 => "浮点除零",
+        _ => return None,
+    })
+}
+
 /// 编译整个模块里能编的函数为 `.jaot` 字节。
 pub fn 编译产物(
     module: &crate::Module,
     模块键: &str,
     模块摘要: &str,
     字节码长: usize,
+    档案: Option<&crate::feedback::档案>,
 ) -> Result<Vec<u8>, String> {
     let 键字节 = 模块键.as_bytes();
     if 键字节.len() > u16::MAX as usize {
@@ -151,6 +183,84 @@ pub fn 编译产物(
         });
     }
 
+    // ---- M360：PGO 档案驱动的数值特化函数（段 7）----
+    struct 数项 {
+        code_idx: u32,
+        entry_off: u64,
+        code_len: u32,
+        n_vals: u32,
+        n_locals: u32,
+        param_count: u32,
+        guard_base: u32,
+        shapes: Vec<u8>,
+        guards: Vec<(u32, u8)>,
+    }
+    let mut 数项们: Vec<数项> = Vec::new();
+    if let Some(档) = 档案 {
+        let 观 = crate::aot::pgo::观测::建(档);
+        let mut 下一基: u32 = 0;
+        for (i, code) in module.codes.iter().enumerate() {
+            let irf = match crate::ir::lift::提升函数(module, i, code) {
+                Ok(f) => f,
+                Err(_) => continue,
+            };
+            if crate::ir::verify::验证函数(&irf).is_err() {
+                continue;
+            }
+            let Some(形们) = crate::aot::pgo::推导数值形状(module, i, &irf, &观) else {
+                continue;
+            };
+            let 常量们 = module.consts.get(code.consts_base..).unwrap_or(&[]);
+            let 计划 = match crate::codegen::num::建计划_pgo(&irf, &形们, &code.param_local, 常量们) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+            let 码 = match crate::codegen::编译数值字节(
+                &计划,
+                下一基,
+                crate::codegen::num::强制模式::无,
+            ) {
+                Ok(c) => c,
+                Err(_) => continue,
+            };
+            if 码.is_empty() {
+                continue;
+            }
+            let 码长 = u32::try_from(码.len()).map_err(|_| "数值函数机器码超过 u32".to_string())?;
+            let 入口偏 = 代码段.len() as u64;
+            let mut shapes = Vec::with_capacity(形们.len());
+            for f in &形们 {
+                shapes.push(match f {
+                    crate::codegen::num::形::整 => 1u8,
+                    crate::codegen::num::形::浮 => 2u8,
+                    crate::codegen::num::形::布尔 => 3u8,
+                });
+            }
+            let mut guards = Vec::with_capacity(计划.守卫们.len());
+            for g in &计划.守卫们 {
+                guards.push((g.状态, 种类码(g.种类)?));
+            }
+            let 项 = 数项 {
+                code_idx: u32::try_from(i).map_err(|_| "代码对象号超过 u32".to_string())?,
+                entry_off: 入口偏,
+                code_len: 码长,
+                n_vals: u32::try_from(计划.n_vals).map_err(|_| "数值槽数超过 u32".to_string())?,
+                n_locals: u32::try_from(计划.n_locals)
+                    .map_err(|_| "局部槽数超过 u32".to_string())?,
+                param_count: u32::try_from(计划.参数.len())
+                    .map_err(|_| "形参数超过 u32".to_string())?,
+                guard_base: 下一基,
+                shapes,
+                guards,
+            };
+            下一基 = 下一基
+                .checked_add(计划.守卫们.len() as u32)
+                .ok_or_else(|| "守卫编号溢出".to_string())?;
+            代码段.extend_from_slice(&码);
+            数项们.push(项);
+        }
+    }
+
     // tag1 引擎版本
     let mut p: Vec<u8> = Vec::new();
     装段(&mut p, 段_引擎, crate::langdata::LANG_VERSION.as_bytes())?;
@@ -183,12 +293,39 @@ pub fn 编译产物(
     装段(&mut p, 段_代码, &代码段)?;
     装段(&mut p, 段_状态, &状态段)?;
     装段(&mut p, 段_栈映射, &栈映射段)?;
+    if 档案.is_some() {
+        let mut nseg: Vec<u8> = Vec::new();
+        写u32(
+            &mut nseg,
+            u32::try_from(数项们.len()).map_err(|_| "数值函数过多".to_string())?,
+        );
+        for it in &数项们 {
+            写u32(&mut nseg, it.code_idx);
+            写u64(&mut nseg, it.entry_off);
+            写u32(&mut nseg, it.code_len);
+            写u32(&mut nseg, it.n_vals);
+            写u32(&mut nseg, it.n_locals);
+            写u32(&mut nseg, it.param_count);
+            写u32(&mut nseg, it.guard_base);
+            nseg.extend_from_slice(&it.shapes);
+            写u32(
+                &mut nseg,
+                u32::try_from(it.guards.len()).map_err(|_| "守卫过多".to_string())?,
+            );
+            for &(st, kind) in &it.guards {
+                写u32(&mut nseg, st);
+                nseg.push(kind);
+            }
+        }
+        装段(&mut p, 段_数值, &nseg)?;
+    }
 
     let payload_len = u32::try_from(p.len()).map_err(|_| "载荷超过 4GB".to_string())?;
     let mut out = Vec::with_capacity(16 + p.len() + 32);
     out.extend_from_slice(魔数);
     写u16(&mut out, 版本);
-    写u16(&mut out, 0); // flags：M354 基线无 PGO
+    let flags: u16 = if 档案.is_some() { 标志_PGO } else { 0 };
+    写u16(&mut out, flags);
     写u32(&mut out, payload_len);
     out.push(当前架构());
     out.push(当前系统());
@@ -309,8 +446,8 @@ fn 解析函数表(seg: &[u8]) -> Result<Vec<函数条目>, String> {
     Ok(out)
 }
 
-fn 解析段(payload: &[u8]) -> Result<[Option<&[u8]>; 7], String> {
-    let mut 段: [Option<&[u8]>; 7] = [None; 7];
+fn 解析段(payload: &[u8], 最大tag: u8) -> Result<[Option<&[u8]>; 8], String> {
+    let mut 段: [Option<&[u8]>; 8] = [None; 8];
     let mut pos = 0usize;
     let mut last: u8 = 0;
     while pos < payload.len() {
@@ -321,7 +458,7 @@ fn 解析段(payload: &[u8]) -> Result<[Option<&[u8]>; 7], String> {
         let tag = payload[pos];
         let res = payload[pos + 1];
         let len = 读u32(payload, pos + 2).ok_or_else(|| "长度不符".to_string())? as usize;
-        if tag == 0 || tag > 6 || tag <= last {
+        if tag == 0 || tag > 最大tag || tag <= last {
             return Err("版本不支持".to_string());
         }
         if res != 0 {
@@ -343,6 +480,7 @@ fn 解析段(payload: &[u8]) -> Result<[Option<&[u8]>; 7], String> {
 pub struct 已装载 {
     _码: Option<代码内存>,
     函数: HashMap<usize, Rc<crate::codegen::已编函数>>,
+    数值: HashMap<usize, Rc<crate::codegen::已编函数>>,
 }
 
 impl 已装载 {
@@ -351,6 +489,12 @@ impl 已装载 {
     }
     pub(crate) fn 函数数(&self) -> usize {
         self.函数.len()
+    }
+    pub(crate) fn 取数值(&self, code_idx: usize) -> Option<Rc<crate::codegen::已编函数>> {
+        self.数值.get(&code_idx).cloned()
+    }
+    pub(crate) fn 数值数(&self) -> usize {
+        self.数值.len()
     }
 }
 
@@ -384,9 +528,11 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
     if ver != 版本 {
         return Err("版本不支持".to_string());
     }
-    if flags != 0 {
-        return Err("标志不支持".to_string());
-    }
+    let 带数值 = match flags {
+        0 => false,
+        f if f == 标志_PGO => true,
+        _ => return Err("标志不支持".to_string()),
+    };
     let arch = 字节[12];
     let os = 字节[13];
     let abi = 读u16(字节, 14).ok_or_else(|| "长度不符".to_string())?;
@@ -398,13 +544,18 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
     }
 
     // 段结构（TLV）
-    let 段 = 解析段(payload)?;
+    let 段 = 解析段(payload, if 带数值 { 7 } else { 6 })?;
     let 引擎 = 段[段_引擎 as usize].ok_or_else(|| "引擎版本不匹配".to_string())?;
     let 模块 = 段[段_模块 as usize].ok_or_else(|| "模块表不匹配".to_string())?;
     let 函数 = 段[段_函数 as usize].ok_or_else(|| "模块表不匹配".to_string())?;
     let 代码 = 段[段_代码 as usize].ok_or_else(|| "模块表不匹配".to_string())?;
     let 状态 = 段[段_状态 as usize].ok_or_else(|| "状态表损坏".to_string())?;
     let 栈映 = 段[段_栈映射 as usize].ok_or_else(|| "栈映射损坏".to_string())?;
+    let 数值段 = if 带数值 {
+        Some(段[段_数值 as usize].ok_or_else(|| "数值表损坏".to_string())?)
+    } else {
+        None
+    };
 
     // 3. 引擎版本
     let 引擎文 = std::str::from_utf8(引擎).map_err(|_| "引擎版本不匹配".to_string())?;
@@ -570,6 +721,141 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
         });
     }
 
+    // 6b. M360：数值特化段（段 7）：结构校验 + 重推计划核对守卫表
+    struct 待装数值 {
+        code_idx: usize,
+        entry_off: u64,
+        code_len: usize,
+        元: crate::codegen::函数元数据,
+        守卫基: u32,
+        守卫们: Vec<crate::codegen::num::守卫描述>,
+    }
+    let mut 待装数值们: Vec<待装数值> = Vec::new();
+    if let Some(seg) = 数值段 {
+        let n = 读u32(seg, 0).ok_or_else(|| "数值表损坏".to_string())? as usize;
+        let mut pos = 4usize;
+        let mut 上一: Option<u32> = None;
+        let mut 期望基: u32 = 0;
+        for _ in 0..n {
+            let 需 = 4 + 8 + 4 * 5;
+            let code_idx = 读u32(seg, pos).ok_or_else(|| "数值表损坏".to_string())?;
+            let entry_off = 读u64(seg, pos + 4).ok_or_else(|| "数值表损坏".to_string())?;
+            let code_len = 读u32(seg, pos + 12).ok_or_else(|| "数值表损坏".to_string())?;
+            let n_vals = 读u32(seg, pos + 16).ok_or_else(|| "数值表损坏".to_string())?;
+            let n_locals = 读u32(seg, pos + 20).ok_or_else(|| "数值表损坏".to_string())?;
+            let param_count = 读u32(seg, pos + 24).ok_or_else(|| "数值表损坏".to_string())?;
+            let guard_base = 读u32(seg, pos + 28).ok_or_else(|| "数值表损坏".to_string())?;
+            pos = pos.checked_add(需).ok_or_else(|| "数值表损坏".to_string())?;
+            if param_count > 8 {
+                return Err("数值表损坏".to_string());
+            }
+            let shapes_end = pos
+                .checked_add(param_count as usize)
+                .ok_or_else(|| "数值表损坏".to_string())?;
+            let shapes_bytes = seg.get(pos..shapes_end).ok_or_else(|| "数值表损坏".to_string())?;
+            pos = shapes_end;
+            let mut 形们 = Vec::with_capacity(shapes_bytes.len());
+            for &b in shapes_bytes {
+                let f = match b {
+                    1 => crate::codegen::num::形::整,
+                    2 => crate::codegen::num::形::浮,
+                    3 => crate::codegen::num::形::布尔,
+                    _ => return Err("数值表损坏".to_string()),
+                };
+                形们.push(f);
+            }
+            let guard_count = 读u32(seg, pos).ok_or_else(|| "数值表损坏".to_string())? as usize;
+            pos = pos.checked_add(4).ok_or_else(|| "数值表损坏".to_string())?;
+            if guard_count > 65535 {
+                return Err("数值表损坏".to_string());
+            }
+            let guards_end = pos
+                .checked_add(guard_count.checked_mul(5).ok_or_else(|| "数值表损坏".to_string())?)
+                .ok_or_else(|| "数值表损坏".to_string())?;
+            if guards_end > seg.len() {
+                return Err("数值表损坏".to_string());
+            }
+            let mut guards = Vec::with_capacity(guard_count);
+            for j in 0..guard_count {
+                let st = 读u32(seg, pos + j * 5).ok_or_else(|| "数值表损坏".to_string())?;
+                let kd = *seg.get(pos + j * 5 + 4).ok_or_else(|| "数值表损坏".to_string())?;
+                if 种类名(kd).is_none() {
+                    return Err("数值表损坏".to_string());
+                }
+                guards.push((st, kd));
+            }
+            pos = guards_end;
+            if let Some(上) = 上一 {
+                if code_idx <= 上 {
+                    return Err("数值表损坏".to_string());
+                }
+            }
+            上一 = Some(code_idx);
+            let ci = code_idx as usize;
+            if ci >= 期望.模块.codes.len() {
+                return Err("数值表损坏".to_string());
+            }
+            if code_len == 0 {
+                return Err("数值表损坏".to_string());
+            }
+            let 尾 = entry_off
+                .checked_add(code_len as u64)
+                .ok_or_else(|| "数值表损坏".to_string())?;
+            if 尾 > 代码.len() as u64 {
+                return Err("数值表损坏".to_string());
+            }
+            if guard_base != 期望基 {
+                return Err("数值表损坏".to_string());
+            }
+            期望基 = 期望基
+                .checked_add(guard_count as u32)
+                .ok_or_else(|| "数值表损坏".to_string())?;
+            if n_vals == 0 || n_locals == 0 || param_count == 0 {
+                return Err("数值表损坏".to_string());
+            }
+            // 重推 IR + 数值计划：与产物里记录的形/槽数/守卫逐项核对
+            let code = &期望.模块.codes[ci];
+            let irf = crate::ir::lift::提升函数(期望.模块, ci, code)
+                .map_err(|_| "数值表损坏".to_string())?;
+            crate::ir::verify::验证函数(&irf).map_err(|_| "数值表损坏".to_string())?;
+            let 常量们 = 期望.模块.consts.get(code.consts_base..).unwrap_or(&[]);
+            let plan = crate::codegen::num::建计划_pgo(&irf, &形们, &code.param_local, 常量们)
+                .map_err(|_| "数值表损坏".to_string())?;
+            if plan.参数.len() != param_count as usize
+                || plan.n_vals != n_vals as usize
+                || plan.n_locals != n_locals as usize
+                || plan.守卫们.len() != guard_count
+            {
+                return Err("数值表损坏".to_string());
+            }
+            for (j, (st, kd)) in guards.iter().enumerate() {
+                let g = &plan.守卫们[j];
+                if g.状态 != *st || 种类码(g.种类)? != *kd {
+                    return Err("数值表损坏".to_string());
+                }
+            }
+            let 元 = crate::codegen::函数元数据 {
+                n_vals: plan.n_vals,
+                n_locals: plan.n_locals,
+                n_flags: 0,
+                param_count: plan.参数.len(),
+                param_local: plan.参数.iter().map(|x| x.0).collect(),
+                consts_init: Vec::new(),
+            };
+            待装数值们.push(待装数值 {
+                code_idx: ci,
+                entry_off,
+                code_len: code_len as usize,
+                元,
+                守卫基: guard_base,
+                守卫们: plan.守卫们,
+            });
+        }
+        if pos != seg.len() {
+            return Err("数值表损坏".to_string());
+        }
+    }
+
     // 7. W^X 内存映射 & 填表
     let 码内存 = if 代码.is_empty() {
         None
@@ -577,6 +863,7 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
         Some(代码内存::申请(代码).ok_or_else(|| "内存映射失败".to_string())?)
     };
     let mut 表: HashMap<usize, Rc<crate::codegen::已编函数>> = HashMap::new();
+    let mut 数值表: HashMap<usize, Rc<crate::codegen::已编函数>> = HashMap::new();
     if let Some(mem) = 码内存.as_ref() {
         for v in 待装们 {
             let 址 = unsafe { mem.地.add(v.entry_off as usize) };
@@ -585,10 +872,25 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
             let cf = crate::codegen::已编函数::外来(入口, v.元, v.code_len);
             表.insert(v.code_idx, Rc::new(cf));
         }
+        for v in 待装数值们 {
+            let 址 = unsafe { mem.地.add(v.entry_off as usize) };
+            let 入口: extern "C" fn(*mut crate::codegen::上下文) -> i64 =
+                unsafe { std::mem::transmute(址) };
+            let cf = crate::codegen::已编函数::新数值(
+                入口,
+                v.元,
+                v.code_len,
+                true,
+                v.守卫基,
+                v.守卫们,
+            );
+            数值表.insert(v.code_idx, Rc::new(cf));
+        }
     }
     Ok(已装载 {
         _码: 码内存,
         函数: 表,
+        数值: 数值表,
     })
 }
 
