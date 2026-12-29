@@ -899,6 +899,10 @@ enum 内联步 {
     参(usize),
     数(i64),
     算(运算),
+    /// M358：把栈顶存进局部槽（`令 y = ...` 的 `STORE_FAST`；槽号在临时槽表里
+    /// 与形参共用 0..N）。
+    存(usize),
+    丢,
 }
 
 /// 认一个函数能不能**原地内联**（M191 的第一道闸）。
@@ -941,11 +945,27 @@ pub fn 可内联(
         match x.op {
             op::LOAD_FAST => {
                 let i = usize::try_from(x.a).ok()?;
-                if i >= 参数数 {
-                    return None; // 引用了不存在的形参（不该发生，但别猜）
+                // M358：局部变量/形参都映射到临时槽（槽号必须装得进临时槽表）。
+                if i >= 16 {
+                    return None;
                 }
                 步们.push(内联步::参(i));
                 深度 += 1;
+            }
+            op::STORE_FAST => {
+                let i = usize::try_from(x.a).ok()?;
+                if i >= 16 || 深度 < 1 {
+                    return None;
+                }
+                步们.push(内联步::存(i));
+                深度 -= 1;
+            }
+            op::POP_TOP => {
+                if 深度 < 1 {
+                    return None;
+                }
+                步们.push(内联步::丢);
+                深度 -= 1;
             }
             op::LOAD_CONST => {
                 let v = 取整(常量们, x.a)?;
@@ -975,7 +995,7 @@ pub fn 可内联(
             op::BIN_FF => {
                 let i = usize::try_from(x.a).ok()?;
                 let j = usize::try_from(x.b).ok()?;
-                if i >= 参数数 || j >= 参数数 {
+                if i >= 16 || j >= 16 {
                     return None;
                 }
                 let 算 = 认运算(x.c)?;
@@ -989,7 +1009,7 @@ pub fn 可内联(
             }
             op::BIN_FC => {
                 let i = usize::try_from(x.a).ok()?;
-                if i >= 参数数 {
+                if i >= 16 {
                     return None;
                 }
                 let v = 取整(常量们, x.b)?;
@@ -1010,6 +1030,10 @@ pub fn 可内联(
     }
     if 深度 != 1 {
         return None; // 返回值之外还有半截表达式 / 根本没返回值
+    }
+    // M358：内联体也要有上限（短小函数才摊得薄，正好铺回函数级 JIT 的 800 指令大函数）。
+    if 步们.len() > 64 {
+        return None;
     }
     Some(内联体 { 函数id, 参数数, 步们 })
 }
@@ -1519,6 +1543,11 @@ fn 认循环(
                             前.出.push(指令::压槽(k));
                         }
                         内联步::数(v) => 前.出.push(指令::压数(v)),
+                        内联步::存(i) => {
+                            let k = 前.取槽(槽位::临时(i))?;
+                            前.出.push(指令::存槽(k));
+                        }
+                        内联步::丢 => 前.出.push(指令::丢弃),
                         内联步::算(op) => 前.出.push(指令::二元 {
                             运算: op,
                             类型: 类型::整数,
@@ -3435,13 +3464,44 @@ impl 状态 {
 /// 前者在这里、后者在 `x86_64::生成函数` / （将来的）`aarch64::生成函数`。
 #[derive(Clone)]
 pub struct 函数方案 {
-    /// 形参个数（1–3）。
+    /// 形参个数（1–8）。
     pub 参数数: usize,
     /// 用到的局部槽个数（含形参），帧大小按它算。
     pub 槽数: usize,
     /// 编译期看到的「调自己」用的全局槽号 —— **进机器码之前**宿主必须核对
     /// `globals[k]` 仍然指向这个函数（基石里函数是值，能被重新赋值）。
     pub 自递归全局: Vec<usize>,
+    /// M358：返回值类别（整数或布尔；布尔让递归/谓词函数也能进函数级 JIT）。
+    pub 返回型: 返回型,
+}
+
+/// M358：函数级 JIT 支持的标量类别（参数仍是整数；返回值可为布尔）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum 返回型 {
+    整数,
+    布尔,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum 值型 {
+    整数,
+    布尔,
+    函数值,
+}
+
+/// M358：函数级 JIT 的常量读取 —— 整数或布尔（布尔按 0/1）。
+pub(super) fn 取函数常量(常量们: &[Val], a: i64) -> Option<(i64, 返回型)> {
+    match 常量们.get(a as usize)? {
+        Val::Int(x) if x.get() >= i64::MIN as i128 && x.get() <= i64::MAX as i128 => {
+            Some((x.get() as i64, 返回型::整数))
+        }
+        Val::Bool(b) => Some((*b as i64, 返回型::布尔)),
+        _ => None,
+    }
+}
+
+pub(super) fn 取函数常数值(常量们: &[Val], a: i64) -> Option<i64> {
+    取函数常量(常量们, a).map(|x| x.0)
 }
 
 /// 去掉编译器**自动补的那条「返回 空」尾巴**：`LOAD_CONST <非整数>; RETURN`。
@@ -3458,7 +3518,7 @@ pub fn 有效指令<'a>(指令们: &'a [crate::Instr], 常量们: &[Val]) -> &'a
         let 倒一 = &指令们[长 - 1];
         let 是空常量 = 常量们
             .get(倒二.a as usize)
-            .map(|v| !matches!(v, Val::Int(_)))
+            .map(|v| !matches!(v, Val::Int(_) | Val::Bool(_)))
             .unwrap_or(false);
         if 倒二.op == crate::op::LOAD_CONST && 倒一.op == crate::op::RETURN && 是空常量 {
             长 -= 2;
@@ -3467,86 +3527,162 @@ pub fn 有效指令<'a>(指令们: &'a [crate::Instr], 常量们: &[Val]) -> &'a
     &指令们[..长]
 }
 
-/// 认一个函数能不能编（M190 第一道闸）。
+/// M358：函数级 JIT 的逐指令栈深（CFG 数据流，BFS 不动点）。
 ///
-/// 只认这样一种函数：**参数与返回全整数、无闭包、无默认参数**，函数体只用
-/// `+ - *` / 比较 / `如果` / `返回` / **对自己的一次调用**。
-/// 别的一律 `Err`（调用方据此把这个函数封存，以后不再试）。
+/// 旧版代码gen 用线性扫描维护 `深`：一旦遇到 `如果` 的三元值汇合（两条
+/// 分支压值后跳同一目标），线性栈深就和运行期对不上，之后所有栈槽偏移全错
+/// （症状：布尔表达的 `或` 永远为真）。这里在编译期算好每条指令入口的真实
+/// 栈深，分支汇合不一致直接拒编。
+pub(super) fn 函数栈深(指令们: &[crate::Instr]) -> Option<Vec<usize>> {
+    use crate::op;
+    let n = 指令们.len();
+    if n == 0 {
+        return Some(Vec::new());
+    }
+    let mut 深 = vec![usize::MAX; n];
+    let mut 栈: Vec<usize> = vec![0];
+    深[0] = 0;
+    let 设定 = |深: &mut Vec<usize>, 栈: &mut Vec<usize>, i: usize, d: usize| -> Option<()> {
+        if 深[i] == usize::MAX {
+            深[i] = d;
+            栈.push(i);
+            Some(())
+        } else if 深[i] == d {
+            Some(())
+        } else {
+            None
+        }
+    };
+    while let Some(i) = 栈.pop() {
+        let d = 深[i];
+        let ins = &指令们[i];
+        match ins.op {
+            op::RETURN => {}
+            op::JUMP => {
+                if ins.a < 0 || ins.a as usize >= n {
+                    return None;
+                }
+                设定(&mut 深, &mut 栈, ins.a as usize, d)?;
+            }
+            op::POP_JUMP_IF_FALSE | op::POP_JUMP_IF_TRUE => {
+                if d == 0 || ins.a < 0 || ins.a as usize >= n {
+                    return None;
+                }
+                let d2 = d - 1;
+                设定(&mut 深, &mut 栈, ins.a as usize, d2)?;
+                if i + 1 < n {
+                    设定(&mut 深, &mut 栈, i + 1, d2)?;
+                }
+            }
+            _ => {
+                let d2 = match ins.op {
+                    op::LOAD_CONST | op::LOAD_FAST | op::LOAD_GLOBAL => d + 1,
+                    op::STORE_FAST | op::POP_TOP => d.checked_sub(1)?,
+                    op::DUP_TOP => d + 1,
+                    op::BIN_OP | op::COMPARE => d.checked_sub(1)?,
+                    op::UNARY_OP => d,
+                    op::BIN_FF | op::BIN_FC => d + 1,
+                    op::CALL => {
+                        let a = usize::try_from(ins.a).ok()?;
+                        if a == 0 || d < a + 1 { return None; }
+                        d - a
+                    }
+                    _ => return None,
+                };
+                if i + 1 < n {
+                    设定(&mut 深, &mut 栈, i + 1, d2)?;
+                }
+            }
+        }
+    }
+    // 不可达指令（如 `如果` 分支后的死 `JUMP`）：不参与栈深语义，代码gen 不会
+    // 执行它们；给 0 让后续仍可发码（若不可达段里有依赖真实栈深的操作，
+    // 后端自己的深度检查会拒编并回退解释器）。
+    for x in 深.iter_mut() {
+        if *x == usize::MAX {
+            *x = 0;
+        }
+    }
+    Some(深)
+}
+
+/// 认一个函数能不能编（M190 第一道闸；M358 扩布尔返回/谓词/递归）。
+///
+/// 只认这样一种函数：**参数全整数、返回整数或布尔、无闭包、无默认参数**，
+/// 函数体只用 `+ - *` / 比较 / 布尔常量与 `非` / `如果` / `返回` /
+/// **对自己的一次调用**。别的一律 `Err`（调用方据此把这个函数封存，以后不再试）。
 /// **M248**：函数级 JIT 的指令数上限（M190 定的 200 太窄）。
 ///
 /// 📌 实测（`build/t_bench.jsh`，100 条 `s = s + i*2` 的直线函数，外层调 20 万次）：
 /// 200 时编不了、1675 ms；800 时编好了、97 ms —— **15.8 倍**。
 const 指令上限: usize = 800;
 
-pub fn 认函数(
+fn 认函数_一种(
     指令们: &[crate::Instr],
     常量们: &[Val],
     参数数: usize,
-) -> Result<函数方案, String> {
-    let 指令们 = 有效指令(指令们, 常量们);
-    // **M248**：3 → 8。原来卡在 3 是因为「第 4 个参数寄存器给了旗指针」，
-    // 现在参数走数组指针（`*const i64`），个数不再受寄存器限制。
-    if 参数数 == 0 || 参数数 > 8 {
-        return Err("函数级 JIT 只认 1~8 个形参".into());
-    }
-    if 指令们.is_empty() {
-        return Err("函数体是空的".into());
-    }
-    if 指令们.len() > 指令上限 {
-        // M248：200 → 800。**为什么不只是调个数**：指令数上限直接决定
-        // 「一个常规函数能不能进 JIT」—— 200 条只装得下很短的函数，
-        // 而真实业务函数常在 300~600 条。
-        //
-        // 📌 **实测**（`build/t_bench.jsh`：100 条 `s = s + i*2` 的直线函数，
-        // 外层循环调 20 万次）：门槛 200 时「编不了」、**1675 ms**；
-        // 门槛 800 时「编好了」、**97 ms —— 15.8 倍**。
-        //
-        // ⚠️ 这个数字**没有跟寄存器分配挂钩**（槽还是 4 个），所以放宽本身
-        // 不增加后端风险 —— 只是「多试一些函数」，试不过的还是退回解释器。
-        // ⚠️ 文案里的数字**用常量拼**，别再手抄（上一版抄成 800、判断改成 200，
-        //    报错说「>800 条」而实际卡在 200 —— 这种自相矛盾最难查）。
-        return Err(format!("函数太长（>{指令上限} 条指令）"));
-    }
+    返回: 返回型,
+) -> Result<(usize, Vec<usize>), String> {
     let 总 = 指令们.len();
     let mut 槽数 = 参数数;
-    let mut 自递归全局: Vec<usize> = Vec::new();
-    // 值栈：`Some(k)` = 这个值来自 `LOAD_GLOBAL k`（可以当被调者），`None` = 整数。
+    let mut 槽型: Vec<值型> = vec![值型::整数; 参数数.max(1)];
+    // 值栈：`Some(k)` = 这个值来自 `LOAD_GLOBAL k`（可以当被调者），`None` = 普通值。
     let mut 种: Vec<Option<usize>> = Vec::new();
+    let mut 型栈: Vec<值型> = Vec::new();
+    let mut 自递归全局: Vec<usize> = Vec::new();
+    let 期望返回 = match 返回 { 返回型::整数 => 值型::整数, 返回型::布尔 => 值型::布尔 };
 
     for ins in 指令们 {
         match ins.op {
             crate::op::LOAD_CONST => {
-                取整(常量们, ins.a).ok_or("常量不是整数（浮点/文本留给下一版）")?;
+                let (_, t) = 取函数常量(常量们, ins.a)
+                    .ok_or("常量不是整数或布尔（浮点/文本留给下一版）")?;
                 种.push(None);
+                型栈.push(if t == 返回型::整数 { 值型::整数 } else { 值型::布尔 });
             }
             crate::op::LOAD_FAST => {
-                // M248：8 个形参 + 局部 ⇒ 槽号到 15 都是常见的（原来只认 0–7）
                 if !(0..16).contains(&ins.a) {
                     return Err("局部槽号越界（只认 0–15）".into());
                 }
-                槽数 = 槽数.max(ins.a as usize + 1);
+                let k = ins.a as usize;
+                槽数 = 槽数.max(k + 1);
+                if 槽型.len() <= k {
+                    槽型.resize(k + 1, 值型::整数);
+                }
                 种.push(None);
+                型栈.push(槽型[k]);
             }
             crate::op::STORE_FAST => {
-                // M248：8 个形参 + 局部 ⇒ 槽号到 15 都是常见的（原来只认 0–7）
                 if !(0..16).contains(&ins.a) {
                     return Err("局部槽号越界（只认 0–15）".into());
                 }
-                槽数 = 槽数.max(ins.a as usize + 1);
-                if 种.pop().is_none() {
-                    return Err("存槽时值栈是空的".into());
+                let k = ins.a as usize;
+                槽数 = 槽数.max(k + 1);
+                let t = 型栈.pop().ok_or("存槽时值栈是空的")?;
+                种.pop().ok_or("存槽时值栈是空的")?;
+                if 槽型.len() <= k {
+                    槽型.resize(k + 1, 值型::整数);
                 }
+                槽型[k] = t;
             }
             crate::op::POP_TOP => {
                 if 种.pop().is_none() {
                     return Err("弹栈时值栈是空的".into());
                 }
+                型栈.pop().ok_or("弹栈时值栈是空的")?;
+            }
+            crate::op::DUP_TOP => {
+                let t = *型栈.last().ok_or("复制栈顶时值栈是空的")?;
+                let s = *种.last().ok_or("复制栈顶时值栈是空的")?;
+                型栈.push(t);
+                种.push(s);
             }
             crate::op::LOAD_GLOBAL => {
                 if ins.a < 0 {
                     return Err("全局槽号是负数".into());
                 }
                 种.push(Some(ins.a as usize));
+                型栈.push(值型::函数值);
             }
             crate::op::BIN_OP => {
                 match 认运算(ins.a) {
@@ -3555,16 +3691,19 @@ pub fn 认函数(
                         return Err("函数级 JIT 只认 + - *（整除/取余/真除留给下一版）".into())
                     }
                 }
-                if 种.len() < 2 {
+                if 型栈.len() < 2 {
                     return Err("二元运算前面值栈不够深".into());
+                }
+                let r = 型栈.pop().unwrap();
+                let l = 型栈.pop().unwrap();
+                if l != 值型::整数 || r != 值型::整数 {
+                    return Err("函数级 JIT 的算术只认整数".into());
                 }
                 种.pop();
                 种.pop();
                 种.push(None);
+                型栈.push(值型::整数);
             }
-            // **M247 超指令**：等价于「两个 LOAD_FAST/LOAD_CONST + BIN_OP」。
-            // 这里只管**类型/槽号/栈深**这三件识别要判断的事，
-            // 真正的机器码由后端按 `BIN_FF`/`BIN_FC` 自己发（那边也加了分支）。
             crate::op::BIN_FF | crate::op::BIN_FC => {
                 match 认运算(ins.c) {
                     Some(运算::加) | Some(运算::减) | Some(运算::乘) => {}
@@ -3572,41 +3711,67 @@ pub fn 认函数(
                         return Err("函数级 JIT 只认 + - *（整除/取余/真除留给下一版）".into())
                     }
                 }
-                // 第 1 个操作数是局部槽
                 if !(0..16).contains(&ins.a) {
                     return Err("局部槽号越界（只认 0–15）".into());
                 }
-                槽数 = 槽数.max(ins.a as usize + 1);
-                // 第 2 个：`BIN_FF` 是局部槽，`BIN_FC` 是常量（常量只要在范围内）
+                let k = ins.a as usize;
+                槽数 = 槽数.max(k + 1);
+                if 槽型.get(k).copied().unwrap_or(值型::整数) != 值型::整数 {
+                    return Err("函数级 JIT 的算术只认整数".into());
+                }
                 if ins.op == crate::op::BIN_FF {
                     if !(0..16).contains(&ins.b) {
                         return Err("局部槽号越界（只认 0–15）".into());
                     }
-                    槽数 = 槽数.max(ins.b as usize + 1);
+                    let j = ins.b as usize;
+                    槽数 = 槽数.max(j + 1);
+                    if 槽型.get(j).copied().unwrap_or(值型::整数) != 值型::整数 {
+                        return Err("函数级 JIT 的算术只认整数".into());
+                    }
                 } else {
-                    取整(常量们, ins.b).ok_or("常量不是整数")?;
+                    let (_, t) = 取函数常量(常量们, ins.b).ok_or("常量不是整数或布尔")?;
+                    if t != 返回型::整数 {
+                        return Err("函数级 JIT 的算术只认整数".into());
+                    }
                 }
                 种.push(None);
-                种.push(None);
-                种.pop();
-                种.pop();
-                种.push(None);
+                型栈.push(值型::整数);
             }
             crate::op::COMPARE => {
                 认比较(ins.a).ok_or("比较码不认识")?;
-                if 种.len() < 2 {
+                if 型栈.len() < 2 {
                     return Err("比较前面值栈不够深".into());
+                }
+                let r = 型栈.pop().unwrap();
+                let l = 型栈.pop().unwrap();
+                if l != 值型::整数 || r != 值型::整数 {
+                    return Err("函数级 JIT 的比较只认整数".into());
                 }
                 种.pop();
                 种.pop();
                 种.push(None);
+                型栈.push(值型::布尔);
+            }
+            crate::op::UNARY_OP => {
+                if ins.a != 1 {
+                    return Err("函数级 JIT 的一元运算只认 `非`（取负留给下一版）".into());
+                }
+                let v = 型栈.pop().ok_or("一元运算前面值栈是空的")?;
+                种.pop().ok_or("一元运算前面值栈是空的")?;
+                if v == 值型::函数值 {
+                    return Err("函数级 JIT 不能对函数值做一元运算".into());
+                }
+                种.push(None);
+                型栈.push(值型::布尔);
             }
             crate::op::POP_JUMP_IF_FALSE | crate::op::POP_JUMP_IF_TRUE => {
                 if !(0..=总 as i64).contains(&ins.a) {
                     return Err("跳转目标越界".into());
                 }
-                if 种.pop().is_none() {
-                    return Err("条件跳转前面没有值".into());
+                let t = 型栈.pop().ok_or("条件跳转前面没有值")?;
+                种.pop().ok_or("条件跳转前面没有值")?;
+                if t == 值型::函数值 {
+                    return Err("条件跳转不能拿函数值当真值".into());
                 }
             }
             crate::op::JUMP => {
@@ -3615,8 +3780,10 @@ pub fn 认函数(
                 }
             }
             crate::op::RETURN => {
-                if 种.pop().is_none() {
-                    return Err("返回时值栈是空的".into());
+                let t = 型栈.pop().ok_or("返回时值栈是空的")?;
+                种.pop().ok_or("返回时值栈是空的")?;
+                if t != 期望返回 {
+                    return Err("返回值的类型与推断不一致".into());
                 }
             }
             crate::op::CALL => {
@@ -3624,10 +3791,15 @@ pub fn 认函数(
                 if 实参 != 参数数 {
                     return Err("调用的实参个数与形参不一致".into());
                 }
-                if 种.len() < 实参 + 1 {
+                if 种.len() < 实参 + 1 || 型栈.len() < 实参 + 1 {
                     return Err("调用时值栈不够深".into());
                 }
                 let 起点 = 种.len() - 实参 - 1;
+                for k in 0..实参 {
+                    if 型栈[起点 + 1 + k] != 值型::整数 {
+                        return Err("函数级 JIT 的实参只认整数".into());
+                    }
+                }
                 match 种[起点] {
                     Some(k) => {
                         if !自递归全局.contains(&k) {
@@ -3638,8 +3810,10 @@ pub fn 认函数(
                 }
                 for _ in 0..实参 + 1 {
                     种.pop();
+                    型栈.pop();
                 }
-                种.push(None); // 调用结果当整数
+                种.push(None);
+                型栈.push(期望返回);
             }
             _ => {
                 return Err(
@@ -3648,14 +3822,42 @@ pub fn 认函数(
             }
         }
     }
+    Ok((槽数, 自递归全局))
+}
 
-    Ok(函数方案 { 参数数, 槽数, 自递归全局 })
+pub fn 认函数(
+    指令们: &[crate::Instr],
+    常量们: &[Val],
+    参数数: usize,
+) -> Result<函数方案, String> {
+    let 指令们 = 有效指令(指令们, 常量们);
+    if 参数数 == 0 || 参数数 > 8 {
+        return Err("函数级 JIT 只认 1~8 个形参".into());
+    }
+    if 指令们.is_empty() {
+        return Err("函数体是空的".into());
+    }
+    if 指令们.len() > 指令上限 {
+        return Err(format!("函数太长（>{指令上限} 条指令）"));
+    }
+    match 认函数_一种(指令们, 常量们, 参数数, 返回型::整数) {
+        Ok((槽数, 自递归全局)) => Ok(函数方案 {
+            参数数, 槽数, 自递归全局, 返回型: 返回型::整数,
+        }),
+        Err(e整数) => match 认函数_一种(指令们, 常量们, 参数数, 返回型::布尔) {
+            Ok((槽数, 自递归全局)) => Ok(函数方案 {
+                参数数, 槽数, 自递归全局, 返回型: 返回型::布尔,
+            }),
+            Err(_) => Err(e整数),
+        },
+    }
 }
 
 /// 编好的函数：一块可执行内存 + 调用它要的元信息。
 pub struct 已编函数 {
     参数数: usize,
     自递归全局: Vec<usize>,
+    返回型: 返回型,
     /// `extern "C" fn(a, b, c, 旗: *mut i64) -> i64`
     ///
     /// 🔴 **为什么不是返回 `(i64, i64)`**（第一版就是那么写的，Windows 上直接错）：
@@ -3687,6 +3889,11 @@ impl 已编函数 {
     /// 编译期看到的「调自己」用的全局槽号（调用前要核对）。
     pub fn 自递归全局(&self) -> &[usize] {
         &self.自递归全局
+    }
+
+    /// M358：返回值类别（整数 / 布尔）。
+    pub fn 返回型(&self) -> 返回型 {
+        self.返回型
     }
 
     /// 跑一次。返回 `(值, 标志)`：标志 0 = 正常，1 = 去优化（调用方走解释器）。
@@ -3760,7 +3967,7 @@ pub fn 编译函数(
     // 两个指针，前 2 个参数在两套 ABI 上都进寄存器。见 `已编函数::入口` 的说明。
     let 入口: extern "C" fn(*const i64, *mut i64) -> i64 =
         unsafe { std::mem::transmute(块.地) };
-    Some(已编函数 { 参数数: 形.参数数, 自递归全局: 形.自递归全局.clone(), 入口, _块: 块 })
+    Some(已编函数 { 参数数: 形.参数数, 自递归全局: 形.自递归全局.clone(), 返回型: 形.返回型, 入口, _块: 块 })
 }
 
 // ---------------------------------------------------------------------------

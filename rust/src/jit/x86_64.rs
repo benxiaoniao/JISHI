@@ -1439,14 +1439,15 @@ pub(super) fn 生成函数(
     f.码.extend_from_slice(&1000i32.to_le_bytes());
     f.跳(&[0x0F, 0x8D], 去标); // jge：超过上限 ⇒ 去优化（交给解释器报那句人话）
 
-    let mut 深: usize = 0;
+    let 深表 = super::函数栈深(指令们)?;
     let mut 种: Vec<Option<usize>> = Vec::new();
 
     for (i, ins) in 指令们.iter().enumerate() {
+        let mut 深: usize = 深表[i];
         f.打标((i + 1) as u16);
         match ins.op {
             op::LOAD_CONST => {
-                let v = super::取整(常量们, ins.a)?;
+                let v = super::取函数常数值(常量们, ins.a)?;
                 f.立即(RAX, v);
                 if 深 >= 栈层 {
                     编不了!();
@@ -1536,7 +1537,7 @@ pub(super) fn 生成函数(
                     }
                     f.取(RCX, RBP, 槽偏(ins.b as usize)); // 右 = 槽
                 } else {
-                    let v = super::取整(常量们, ins.b)?;
+                    let v = super::取函数常数值(常量们, ins.b)?;
                     f.立即(RCX, v);                        // 右 = 常量
                 }
                 match 算 {
@@ -1629,6 +1630,24 @@ pub(super) fn 生成函数(
                 深 += 1;
                 种.push(None);
             }
+            op::DUP_TOP => {
+                if 深 == 0 || 深 >= 栈层 {
+                    编不了!();
+                }
+                f.取(RAX, RBP, 栈偏(深 - 1));
+                f.存(RBP, 栈偏(深), RAX);
+                深 += 1;
+                种.push(None);
+            }
+            op::UNARY_OP => {
+                if ins.a != 1 || 深 == 0 {
+                    编不了!();
+                }
+                f.取(RAX, RBP, 栈偏(深 - 1));
+                f.测(RAX);
+                f.比成(super::比较::等);
+                f.存(RBP, 栈偏(深 - 1), RAX);
+            }
             _ => return None,
         }
     }
@@ -1643,14 +1662,14 @@ pub(super) fn 生成函数(
 
     f.打标(去标);
     if std::env::var("JISHI_JIT_DEBUG").is_ok() {
-        eprintln!("[jit-func码] 总={总} 帧={帧} 深={深}");
+        eprintln!("[jit-func码] 总={总} 帧={帧}");
     }
-    // `mov qword [rbp + 旗偏], 1`（`48 C7 45 disp8 imm32`）
-    f.b(0x48);
-    f.b(0xC7);
-    f.b(0x45);
-    f.b(旗偏 as u8);
-    f.码.extend_from_slice(&1i32.to_le_bytes());
+    // 🔴 **M358**：`[rbp+旗偏]` 里存的是**指针**（`参2`），旗在它指向处。
+    // 第一版写的是 `mov qword [rbp+旗偏], 1` —— 把指针**覆盖成 1**，紧接着
+    // `还一层` 又去 `[1+8]` 做 `dec` ⇒ 访问冲突（`0xC0000005`）。
+    // 正确：先取出指针到 `rcx`，再 `mov qword [rcx], 1`（AArch64 那边本来就是对的）。
+    f.取(RCX, RBP, 旗偏);
+    f.码.extend_from_slice(&[0x48, 0xC7, 0x01, 0x01, 0x00, 0x00, 0x00]); // mov qword [rcx], 1
     f.异或(RAX, RAX); // 值给 0（调用方会丢掉）
     还一层(&mut f, 旗偏);
     f.b(0xC9);

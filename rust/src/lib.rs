@@ -3517,11 +3517,15 @@ impl VM {
             }
         }
         // — 编（只在跨阈值那一次）—
-        if self.jit.函数取(f.id).is_none() {
-            if self.jit.函数封存了(f.id) {
+        // M358：**按 `code_idx` 缓存已编函数**（与循环 JIT 按代码号缓存同规矩）。
+        // 同一份源码被重复展开/重复定义时（基准里几百段重复块、动态定义）不再
+        // 每个 Func 重编一遍；自递归守卫仍按当前 `f.id` 核对 globals。
+        let 函数键 = f.code_idx;
+        if self.jit.函数取(函数键).is_none() {
+            if self.jit.函数封存了(函数键) {
                 return None;
             }
-            if !self.jit.函数记一次(f.id) {
+            if !self.jit.函数记一次(函数键) {
                 return None;
             }
             let module = Rc::clone(&self.module);
@@ -3542,10 +3546,10 @@ impl VM {
                     None => eprintln!("[jit-func] {名} 编不了（形态不认识 / 平台不支持）"),
                 }
             }
-            self.jit.函数存(f.id, 结果);
+            self.jit.函数存(函数键, 结果);
         }
         // — 闸 2 + 跑 —
-        let x = self.jit.函数取(f.id)?;
+        let x = self.jit.函数取(函数键)?;
         for &k in x.自递归全局() {
             let 还是自己 = matches!(
                 self.globals.get(k).and_then(|v| v.as_ref()),
@@ -3558,7 +3562,10 @@ impl VM {
         let (v, 标志) = x.调用(值, self.frames.len());
         // — 闸 3：溢出等去优化 ⇒ 丢掉结果，走解释器 —
         if 标志 == 0 {
-            Some(Val::Int(crate::jint::JInt::new(v as i128)))
+            Some(match x.返回型() {
+                crate::jit::返回型::整数 => Val::Int(crate::jint::JInt::new(v as i128)),
+                crate::jit::返回型::布尔 => Val::Bool(v != 0),
+            })
         } else {
             let n = 去优化次数.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             if std::env::var("JISHI_JIT_DEBUG").is_ok() && n <= 10 {
@@ -4698,6 +4705,160 @@ impl VM {
         Ok(f.locals[s].clone())
     }
 
+    /// M358：沙箱步数预算的一步（原 `budget_tick!` 宏定义在 `execute_frame` 里，
+    /// 那个函数内的局部宏对本函数不可见，所以独立成小助手；只有 `budget` 特征才编）。
+    #[cfg(feature = "budget")]
+    #[inline]
+    fn 预算一步(&mut self) -> Result<(), JishiError> {
+        self.steps = self.steps.wrapping_add(1);
+        if self.steps > self.step_limit {
+            return Err(err_coded(
+                "运行期错误", "E2000",
+                format!("执行步数超过上限（{} 步）", self.step_limit)));
+        }
+        Ok(())
+    }
+
+    /// M358：载入局部/常量后紧接「第二个载入 + COMPARE（+ 条件跳）」或
+    /// 「条件跳」的融合执行。只走标量比较（`标量比较` 返回 None 就原样交回
+    /// 普通处理器，保证复杂比较/负数索引等行为一字不变）。
+    #[inline]
+    fn 快载比较跳(&mut self, fi: usize, cbase: usize, pc: usize, instrs: &[Instr])
+        -> Result<Option<usize>, JishiError>
+    {
+        if self.feedback.is_some() || self.ir_单步 {
+            return Ok(None);
+        }
+        let cur = match instrs.get(pc) { Some(x) => x, None => return Ok(None) };
+        if cur.op != op::LOAD_FAST && cur.op != op::LOAD_CONST {
+            return Ok(None);
+        }
+        let next = match instrs.get(pc + 1) { Some(x) => x, None => return Ok(None) };
+        // 情况零：当前载入是第二个操作数（第一个已在栈顶，如 `类型(x) == "字典"`
+        // 的 CALL 结果），后接 COMPARE（+ 条件跳）。标量比较不成不改栈。
+        if next.op == op::COMPARE {
+            let curval = if cur.op == op::LOAD_FAST {
+                let slot = match usize::try_from(cur.a) { Ok(x) => x, Err(_) => return Ok(None) };
+                let f = &self.frames[fi];
+                if !f.locals_set.get(slot).copied().unwrap_or(false) {
+                    return Ok(None);
+                }
+                f.locals[slot].clone()
+            } else {
+                let i = cbase + cur.a as usize;
+                match self.module.consts.get(i) {
+                    Some(v) => v.clone(),
+                    None => return Ok(None),
+                }
+            };
+            let 左 = match self.stack.last() {
+                Some(v) => v,
+                None => return Ok(None),
+            };
+            let Some(b) = 标量比较(next.a, 左, &curval) else {
+                return Ok(None);
+            };
+            if let Some(j) = instrs.get(pc + 2) {
+                if j.op == op::POP_JUMP_IF_FALSE || j.op == op::POP_JUMP_IF_TRUE {
+                    self.stack.pop();
+                    let 跳 = if j.op == op::POP_JUMP_IF_FALSE { !b } else { b };
+                    if 跳 {
+                        let t = j.a as usize;
+                        #[cfg(feature = "budget")]
+                        if t < pc + 2 { self.预算一步()?;; }
+                        return Ok(Some(t));
+                    }
+                    return Ok(Some(pc + 3));
+                }
+            }
+            self.stack.pop();
+            self.stack.push(Val::Bool(b));
+            return Ok(Some(pc + 2));
+        }
+        let 读局部 = |vm: &VM, slot: usize| -> Result<Val, JishiError> {
+            let f = &vm.frames[fi];
+            if !f.locals_set.get(slot).copied().unwrap_or(false) {
+                let code = &vm.module.codes[f.code_idx];
+                let name = code.local_names.get(slot)
+                    .cloned().unwrap_or_else(|| format!("?局部{slot}"));
+                return Err(err_with_hint(T_NAME, unbound_msg(&name), unbound_hint(&name)));
+            }
+            Ok(f.locals[slot].clone())
+        };
+        let 读常量 = |vm: &VM, idx: i64| -> Result<Val, JishiError> {
+            let i = cbase + idx as usize;
+            match vm.module.consts.get(i) {
+                Some(v) => Ok(v.clone()),
+                None => Err(err("运行期错误",
+                    format!("字节码损坏：常量编号 {idx} 越界（一共 {} 个常量）",
+                            vm.module.consts.len()))),
+            }
+        };
+        // 情况一：单个载入 + 条件跳（真值判断，如 `如果 x:`）
+        if next.op == op::POP_JUMP_IF_FALSE || next.op == op::POP_JUMP_IF_TRUE {
+            let v = match cur.op {
+                op::LOAD_FAST => match usize::try_from(cur.a) {
+                    Ok(slot) => 读局部(self, slot)?,
+                    Err(_) => return Ok(None),
+                },
+                _ => 读常量(self, cur.a)?,
+            };
+            let 真 = truthy(v);
+            let 跳 = if next.op == op::POP_JUMP_IF_FALSE { !真 } else { 真 };
+            if 跳 {
+                let t = next.a as usize;
+                #[cfg(feature = "budget")]
+                if t < pc + 1 { self.预算一步()?;; }
+                return Ok(Some(t));
+            }
+            return Ok(Some(pc + 2));
+        }
+        // 情况二：两个载入 + COMPARE + 可选条件跳
+        if next.op != op::LOAD_FAST && next.op != op::LOAD_CONST {
+            return Ok(None);
+        }
+        let cmp_ins = match instrs.get(pc + 2) {
+            Some(x) if x.op == op::COMPARE => x,
+            _ => return Ok(None),
+        };
+        let 读 = |vm: &VM, ins: &Instr, 位: usize| -> Result<Val, JishiError> {
+            match ins.op {
+                op::LOAD_FAST => match usize::try_from(ins.a) {
+                    Ok(slot) => 读局部(vm, slot),
+                    Err(_) => Err(err("运行期错误", "字节码损坏：局部槽下标为负")),
+                },
+                op::LOAD_CONST => 读常量(vm, ins.a),
+                _ => Err(err("运行期错误", "内部：融合载入不是局部/常量")),
+            }
+        };
+        let l = 读(self, cur, pc)?;
+        let r = match 读(self, next, pc + 1) {
+            Ok(v) => v,
+            Err(e) => {
+                self.frames[fi].ip = pc + 1;
+                return Err(e);
+            }
+        };
+        let b = match 标量比较(cmp_ins.a, &l, &r) {
+            Some(b) => b,
+            None => return Ok(None),
+        };
+        if let Some(j) = instrs.get(pc + 3) {
+            if j.op == op::POP_JUMP_IF_FALSE || j.op == op::POP_JUMP_IF_TRUE {
+                let 跳 = if j.op == op::POP_JUMP_IF_FALSE { !b } else { b };
+                if 跳 {
+                    let t = j.a as usize;
+                    #[cfg(feature = "budget")]
+                    if t < pc + 3 { self.预算一步()?;; }
+                    return Ok(Some(t));
+                }
+                return Ok(Some(pc + 4));
+            }
+        }
+        self.stack.push(Val::Bool(b));
+        Ok(Some(pc + 3))
+    }
+
     fn execute_frame(&mut self, start_fi: usize) -> Result<Flow, JishiError> {
         // 🔴 M163：**函数调用不再返回这个函数**。
         //
@@ -4816,6 +4977,12 @@ impl VM {
 
             match ins.op {
                 op::LOAD_CONST => {
+                    if self.feedback.is_none() && !self.ir_单步 {
+                        if let Some(新ip) = self.快载比较跳(fi, cbase, pc, &instrs)? {
+                            ip = 新ip;
+                            continue;
+                        }
+                    }
                     // M161：**边界检查**（不再直接下标）。一份被改过的字节码可以让
                     // `a` 指到常量池外面 —— 以前这里直接 panic，现在给中文报错。
                     let c = match self.module.consts.get(cbase + ins.a as usize) {
@@ -4891,6 +5058,46 @@ impl VM {
                     }
                 }
                 op::LOAD_FAST => {
+                    if self.feedback.is_none() && !self.ir_单步 {
+                        if let Some(新ip) = self.快载比较跳(fi, cbase, pc, &instrs)? {
+                            ip = 新ip;
+                            continue;
+                        }
+                        // M358：`LOAD_FAST x; GET_ATTR f` 的实例字段命中直读
+                        // （属性缓存命中时省一次派发与压弹；未命中/非实例
+                        // 照常压值后让 GET_ATTR 走原路，报错与缓存逻辑不变）。
+                        if let Some(g) = instrs.get(pc + 1) {
+                            if g.op == op::GET_ATTR {
+                                let slot = ins.a as usize;
+                                if self.frames[fi].locals_set.get(slot).copied().unwrap_or(false) {
+                                    let 值们 = &self.frames[fi].locals[slot];
+                                    if let Val::Instance(inst_rc) = 值们 {
+                                        let 缓存槽 = (code_idx.wrapping_mul(0x9E37_79B1)
+                                            ^ ((pc + 2) as usize))
+                                            & (属性缓存槽数 - 1);
+                                        if let Some(项) = &self.attr_cache[缓存槽] {
+                                            let name = &self.module.names[nbase + g.a as usize];
+                                            let b = inst_rc.borrow();
+                                            if b.id == 项.实例 && b.class.id == 项.类
+                                                && b.版本 == 项.版本
+                                                && 项.名 == name.as_str()
+                                                && b.class.class_vars.borrow().is_empty()
+                                            {
+                                                let v = 项.值.clone();
+                                                self.stack.push(v);
+                                                ip = pc + 2;
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                    self.stack.push(值们.clone());
+                                    // 后续 GET_ATTR 在 ip（= pc+1）处由主循环照常执行
+                                    continue;
+                                }
+                                // 未赋过值：让下面的原 LOAD_FAST 报同一句错
+                            }
+                        }
+                    }
                     // 与 Python / Node 对齐：没赋过值就读 → 报「找不到名字」，
                     // **不许静默给 `空`**（M54）。`空` 是合法值，两者必须分得开。
                     // 🔴 局部槽**不加** `nbase` —— 槽位是**帧的**局部数组，与模块的名字表无关。
@@ -5031,18 +5238,25 @@ impl VM {
                     let l = self.stack.pop().unwrap_or(Val::None_);
                     // M357：标量比较内联快路径（文本相等 / 整数六种比较），
                     // 语义与 `compare` 逐条相同（不涉精确小数）。
-                    let 快 = match (ins.a, &l, &r) {
-                        (0, Val::Str(a), Val::Str(b)) => Some(a == b),
-                        (1, Val::Str(a), Val::Str(b)) => Some(a != b),
-                        (0, Val::Int(a), Val::Int(b)) => Some(a == b),
-                        (1, Val::Int(a), Val::Int(b)) => Some(a != b),
-                        (2, Val::Int(a), Val::Int(b)) => Some(a < b),
-                        (3, Val::Int(a), Val::Int(b)) => Some(a > b),
-                        (4, Val::Int(a), Val::Int(b)) => Some(a <= b),
-                        (5, Val::Int(a), Val::Int(b)) => Some(a >= b),
-                        _ => None,
-                    };
-                    if let Some(b) = 快 {
+                    // M358：紧接 `POP_JUMP_IF_FALSE/TRUE` 时直接判跳（省一次栈
+                    // 往返与派发；反馈/IR 单步模式不融合，保持观测口径）。
+                    if let Some(b) = 标量比较(ins.a, &l, &r) {
+                        if self.feedback.is_none() && !self.ir_单步 {
+                            if let Some(next) = instrs.get(ip) {
+                                if next.op == op::POP_JUMP_IF_FALSE || next.op == op::POP_JUMP_IF_TRUE {
+                                    let 跳 = if next.op == op::POP_JUMP_IF_FALSE { !b } else { b };
+                                    if 跳 {
+                                        let t = next.a as usize;
+                                        #[cfg(feature = "budget")]
+                                        if t < ip { budget_tick!(); }
+                                        ip = t;
+                                    } else {
+                                        ip += 1;
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
                         self.stack.push(Val::Bool(b));
                         continue;
                     }
@@ -5344,7 +5558,7 @@ impl VM {
                         // M322：简单方法走 `push_method_frame_fast`（跳过通用绑定）。
                         let fn_base = self.stack.len();
                         self.push_method_frame_fast(
-                            fi, ip, &func, inst, fn_base, (call_line, call_col))?;
+                            fi, ip, &func, inst, &[], fn_base, (call_line, call_col))?;
                         fi = self.frames.len() - 1;
                         code_idx = self.frames[fi].code_idx;
                         ip = self.frames[fi].ip;
@@ -5506,6 +5720,144 @@ impl VM {
                                 self.stack.push(v);
                                 continue;
                             }
+                        }
+                    }
+                    // M358：内建方法快路径（剖面最热的 `包含/获取/开头是/查找/…`）
+                    // 与通用内建快路径（0–4 个位置实参）—— 不走 arg_buf 复用缓冲与
+                    // 大 match 的通用路径；未命中一律落回原路径。
+                    if kwi < 0 && nargs <= 2 {
+                        let n = self.stack.len();
+                        if n >= nargs + 1 {
+                            let callee_idx = n - nargs - 1;
+                            let 快 = match self.stack.get(callee_idx) {
+                                Some(Val::BoundMethod(bm)) => match bm.as_ref() {
+                                    BoundMethod::Builtin { name, receiver, line, col } => {
+                                        match 快速内建方法(
+                                            receiver.as_ref(), name.as_str(),
+                                            &self.stack[callee_idx + 1..],
+                                        ) {
+                                            Some(r) => Some((r, *line, *col)),
+                                            None => None,
+                                        }
+                                    }
+                                },
+                                _ => None,
+                            };
+                            if let Some((res, l, c)) = 快 {
+                                self.stack.truncate(callee_idx);
+                                match res {
+                                    Ok(v) => {
+                                        self.stack.push(v);
+                                        continue;
+                                    }
+                                    Err(mut e) => {
+                                        if e.line.is_none() && l > 0 {
+                                            e.line = Some(l);
+                                            e.col = Some(c);
+                                        }
+                                        return Err(e);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if kwi < 0 && nargs <= 4 {
+                        let fn_idx = self.stack.len().saturating_sub(nargs + 1);
+                        // 通用内建方法（未被上面的热方法白名单覆盖）：仍省掉
+                        // arg_buf / call_bound / reject_kwargs 的通用三件套。
+                        let 快方法 = match self.stack.get(fn_idx) {
+                            Some(Val::BoundMethod(bm)) => match bm.as_ref() {
+                                BoundMethod::Builtin { name, receiver, line, col }
+                                    if !(name.as_str() == "改"
+                                        && matches!(receiver.as_ref(), Val::Record(_))) =>
+                                {
+                                    Some((std::rc::Rc::clone(bm), *line, *col))
+                                }
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        if let Some((bm, l, c)) = 快方法 {
+                            let mut arr = [Val::None_, Val::None_, Val::None_, Val::None_];
+                            for j in 0..nargs {
+                                arr[j] = self.stack[fn_idx + 1 + j].clone();
+                            }
+                            self.stack.truncate(fn_idx);
+                            let BoundMethod::Builtin { name, receiver, .. } = bm.as_ref();
+                            match call_builtin_method(self, name.as_str(),
+                                                      (**receiver).clone(), &arr[..nargs])
+                            {
+                                Ok(v) => {
+                                    self.stack.push(v);
+                                    continue;
+                                }
+                                Err(mut e) => {
+                                    if e.line.is_none() && l > 0 {
+                                        e.line = Some(l);
+                                        e.col = Some(c);
+                                    }
+                                    return Err(e);
+                                }
+                            }
+                        }
+                        if let Some(Val::Builtin(bd)) = self.stack.get(fn_idx) {
+                            let f = bd.f;
+                            let mut arr = [Val::None_, Val::None_, Val::None_, Val::None_];
+                            for j in 0..nargs {
+                                arr[j] = self.stack[fn_idx + 1 + j].clone();
+                            }
+                            self.stack.truncate(fn_idx);
+                            match f(&arr[..nargs], self) {
+                                Ok(v) => {
+                                    self.stack.push(v);
+                                    continue;
+                                }
+                                Err(e) => return Err(e),
+                            }
+                        }
+                        // M358：用户方法（带实参的 `x.方法(...)`）简单形状直绑帧，
+                        // 不再经 arg_buf + `insert(0, 实例)` + bind_args。
+                        let 快用户方法 = match self.stack.get(fn_idx) {
+                            Some(Val::UserMethod { func, instance }) => {
+                                let code = &self.module.codes[func.code_idx];
+                                let ok = func.defaults.is_none()
+                                    && func.cells.is_empty()
+                                    && code.params.len() == 1 + nargs
+                                    && code.param_kind.iter().all(|k| *k == 0)
+                                    && code.param_local.len() == code.params.len()
+                                    && code.param_local.iter().all(|&x| x >= 0)
+                                    && code.param_cell.iter().all(|&x| x < 0)
+                                    && code.cellvars.is_empty()
+                                    && code.freevars.is_empty();
+                                if ok {
+                                    Some((std::rc::Rc::clone(func),
+                                          std::rc::Rc::clone(instance)))
+                                } else {
+                                    None
+                                }
+                            }
+                            _ => None,
+                        };
+                        if let Some((func, inst)) = 快用户方法 {
+                            let mut arr = [Val::None_, Val::None_, Val::None_, Val::None_];
+                            for j in 0..nargs {
+                                arr[j] = self.stack[fn_idx + 1 + j].clone();
+                            }
+                            self.stack.truncate(fn_idx);
+                            self.push_method_frame_fast(
+                                fi, ip, &func, inst, &arr[..nargs], fn_idx,
+                                (ins.line, ins.col),
+                            )?;
+                            fi = self.frames.len() - 1;
+                            code_idx = self.frames[fi].code_idx;
+                            ip = self.frames[fi].ip;
+                            base = self.frames[fi].base;
+                            instrs = 取指令(&self.module.codes[code_idx]);
+                            cbase = self.module.codes[code_idx].consts_base;
+                            nbase = self.module.codes[code_idx].names_base;
+                            kbase = self.module.codes[code_idx].kw_base;
+                            gbase = self.module.codes[code_idx].codes_base;
+                            continue;
                         }
                     }
                     let knames: Vec<String> = if kwi >= 0 { self.module.kw_names[kbase + kwi as usize].clone() } else { Vec::new() };
@@ -6593,17 +6945,20 @@ impl VM {
     /// 形状不满足就原样退回 `push_func_frame`（语义一字不差）。
     #[inline]
     fn push_method_frame_fast(&mut self, caller_fi: usize, caller_ip: usize,
-                              func: &Func, inst: JInst, fn_base: usize,
+                              func: &Func, inst: JInst, 实参们: &[Val], fn_base: usize,
                               call_site: (i64, i64)) -> Result<(), JishiError> {
         let sub_idx = func.code_idx;
         let 简单参数 = {
             let code = &self.module.codes[sub_idx];
-            if func.defaults.is_none()
-                && func.cells.is_empty()
-                && code.params.len() == 1
-                && code.param_kind.first().copied() == Some(0)
-                && code.param_local.first().copied().unwrap_or(-1) >= 0
-                && code.param_cell.first().copied().unwrap_or(-1) < 0
+            let 默认们: &[Val] = func.defaults.as_deref().unwrap_or(&[]);
+            let 供给 = 1 + 实参们.len();
+            if func.cells.is_empty()
+                && 供给 <= code.params.len()
+                && 供给 + 默认们.len() >= code.params.len()
+                && code.param_kind.iter().all(|k| *k == 0)
+                && code.param_local.len() == code.params.len()
+                && code.param_local.iter().all(|&x| x >= 0)
+                && code.param_cell.iter().all(|&x| x < 0)
                 && code.cellvars.is_empty()
                 && code.freevars.is_empty()
             {
@@ -6613,9 +6968,16 @@ impl VM {
             }
         };
         let Some((slot, nlocals)) = 简单参数 else {
-            let 一参 = [Val::Instance(inst)];
+            if 实参们.is_empty() {
+                let 一参 = [Val::Instance(inst)];
+                return self.push_func_frame(Some((caller_fi, caller_ip)), func,
+                                            &一参, &[], &[], fn_base, call_site, false);
+            }
+            let mut 全 = Vec::with_capacity(1 + 实参们.len());
+            全.push(Val::Instance(inst));
+            全.extend_from_slice(实参们);
             return self.push_func_frame(Some((caller_fi, caller_ip)), func,
-                                        &一参, &[], &[], fn_base, call_site, false);
+                                        &全, &[], &[], fn_base, call_site, false);
         };
         if self.frames.len() >= MAX_FRAMES {
             return Err(err(
@@ -6641,6 +7003,30 @@ impl VM {
         if slot < nlocals {
             nf.locals[slot] = Val::Instance(inst);
             nf.locals_set[slot] = true;
+        }
+        // M358：带实参 / 全默认尾巴的方法（如 `看(自身, 偏=0)`、`自身.扫词(...)`）
+        // 也走这条快路，实参/默认值直接写槽，不经 bind_params/arg_buf。
+        {
+            let code = &self.module.codes[sub_idx];
+            for (i, v) in 实参们.iter().enumerate() {
+                let s = code.param_local[1 + i] as usize;
+                if s < nlocals {
+                    nf.locals[s] = v.clone();
+                    nf.locals_set[s] = true;
+                }
+            }
+            if let Some(defs) = func.defaults.as_deref() {
+                let 第一默认 = code.params.len().saturating_sub(defs.len());
+                for i in (1 + 实参们.len())..code.params.len() {
+                    if i >= 第一默认 {
+                        let s = code.param_local[i] as usize;
+                        if s < nlocals {
+                            nf.locals[s] = defs[i - 第一默认].clone();
+                            nf.locals_set[s] = true;
+                        }
+                    }
+                }
+            }
         }
         self.frames[caller_fi].ip = caller_ip;
         #[cfg(feature = "vmprofile")]
@@ -6722,9 +7108,35 @@ impl VM {
         nf.free = Rc::clone(&func.cells);
         {
             let sub = &self.module.codes[sub_idx];
-            bind_args(sub, args, knames, kwvals, func.defaults.as_deref(),
-                      &mut nf.cells, &mut nf.locals, &mut nf.locals_set,
-                      &mut nf.bind_buf)?;
+            // M358：最简单的位置参数（无默认/无单元/无关键字）直绑，跳过
+            // bind_params_into 的通用校验与 bind_buf 中转。
+            let 简单 = knames.is_empty()
+                && func.defaults.is_none()
+                && func.cells.is_empty()
+                && sub.params.len() == args.len()
+                && sub.param_kind.iter().all(|k| *k == 0)
+                && sub.param_local.len() == sub.params.len()
+                && sub.param_local.iter().all(|&x| x >= 0)
+                && sub.param_cell.iter().all(|&x| x < 0)
+                && sub.cellvars.is_empty()
+                && sub.freevars.is_empty();
+            if 简单 {
+                nf.locals.clear();
+                nf.locals.resize(sub.nlocals, Val::None_);
+                nf.locals_set.clear();
+                nf.locals_set.resize(sub.nlocals, false);
+                for i in 0..sub.params.len() {
+                    let slot = sub.param_local[i] as usize;
+                    if slot < nf.locals.len() {
+                        nf.locals[slot] = args[i].clone();
+                        nf.locals_set[slot] = true;
+                    }
+                }
+            } else {
+                bind_args(sub, args, knames, kwvals, func.defaults.as_deref(),
+                          &mut nf.cells, &mut nf.locals, &mut nf.locals_set,
+                          &mut nf.bind_buf)?;
+            }
         }
         if let Some((fi, ip)) = set_ip {
             self.frames[fi].ip = ip;
@@ -7988,6 +8400,76 @@ fn dec_call(name: &str, d: &Dec, args: &[Val]) -> Result<Val, JishiError> {
     }
 }
 
+
+/// M358：标量比较快速判定（与 `compare` 的 0..=5 语义逐条一致，只覆盖
+/// Str/Int/Bool 相等与 Int 六种；返回 `None` 表示走通用 `compare`）。
+#[inline]
+fn 标量比较(cmp: i64, l: &Val, r: &Val) -> Option<bool> {
+    match (cmp, l, r) {
+        (0, Val::Str(a), Val::Str(b)) => Some(a == b),
+        (1, Val::Str(a), Val::Str(b)) => Some(a != b),
+        (0, Val::Bool(a), Val::Bool(b)) => Some(a == b),
+        (1, Val::Bool(a), Val::Bool(b)) => Some(a != b),
+        (0, Val::Int(a), Val::Int(b)) => Some(a == b),
+        (1, Val::Int(a), Val::Int(b)) => Some(a != b),
+        (2, Val::Int(a), Val::Int(b)) => Some(a < b),
+        (3, Val::Int(a), Val::Int(b)) => Some(a > b),
+        (4, Val::Int(a), Val::Int(b)) => Some(a <= b),
+        (5, Val::Int(a), Val::Int(b)) => Some(a >= b),
+        _ => None,
+    }
+}
+
+/// M358：内建方法快速路径（只处理剖面最热的几个；未命中返回 `None` 走通用
+/// `call_bound`/`call_builtin_method`，语义/报错文案不一致时宁可不走）。
+fn 快速内建方法(receiver: &Val, name: &str, args: &[Val]) -> Option<Result<Val, JishiError>> {
+    match (receiver, name) {
+        (Val::List(l), "包含") if args.len() == 1 =>
+            Some(Ok(Val::Bool(l.borrow().contains(&args[0])))),
+        (Val::List(l), "追加") if args.len() == 1 => {
+            l.borrow_mut().push(args[0].clone());
+            Some(Ok(Val::None_))
+        }
+        (Val::Dict(d), "包含") if args.len() == 1 =>
+            Some(Ok(Val::Bool(dict_contains(&d.borrow(), &args[0])))),
+        (Val::Dict(d), "获取") if (1..=2).contains(&args.len()) => {
+            let dflt = if args.len() == 2 { args[1].clone() } else { Val::None_ };
+            Some(Ok(dict_get(&d.borrow(), &args[0]).unwrap_or(dflt)))
+        }
+        (Val::Str(s), "包含") if args.len() == 1 => Some(Ok(Val::Bool(match &args[0] {
+            Val::Str(n) => s.contains(n.as_str()),
+            other => s.contains(&display(other)),
+        }))),
+        (Val::Str(s), "开头是") if args.len() == 1 => Some(Ok(Val::Bool(match &args[0] {
+            Val::Str(n) => s.starts_with(n.as_str()),
+            other => s.starts_with(&display(other)),
+        }))),
+        (Val::Str(s), "结尾是") if args.len() == 1 => Some(Ok(Val::Bool(match &args[0] {
+            Val::Str(n) => s.ends_with(n.as_str()),
+            other => s.ends_with(&display(other)),
+        }))),
+        (Val::Str(s), "查找") if args.len() == 1 => {
+            if let Val::Str(n) = &args[0] {
+                let r = match s.find(n.as_str()) {
+                    Some(b) => s[..b].chars().count() as i128,
+                    None => -1,
+                };
+                Some(Ok(Val::Int(crate::jint::JInt::new(r))))
+            } else {
+                None
+            }
+        }
+        (Val::Set(st), "包含") if args.len() == 1 =>
+            Some(Ok(Val::Bool(st.borrow().contains(&args[0])))),
+        (Val::Set(st), "添加") if args.len() == 1 =>
+            Some(st.borrow_mut().push(args[0].clone()).map(|_| Val::None_)),
+        (Val::Set(st), "丢弃") if args.len() == 1 => {
+            st.borrow_mut().remove(&args[0]);
+            Some(Ok(Val::None_))
+        }
+        _ => None,
+    }
+}
 
 pub(crate) fn compare(op: i64, l: Val, r: Val) -> Result<Val, JishiError> {
     // 算术比较里只要有一边是精确小数就走十进制（`精确("0.3") == 0.3` 为真）。

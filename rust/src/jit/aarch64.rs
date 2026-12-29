@@ -1401,13 +1401,14 @@ pub(super) fn 生成函数(
     f.字.push(比数值(临B, 1000)); // cmp x10, #1000
     f.跳(条件跳(条_GE, 0), 去标, 类::条件); // b.ge 去标
 
-    let mut 深: usize = 0;
+    let 深表 = super::函数栈深(指令们)?;
 
     for (i, ins) in 指令们.iter().enumerate() {
+        let mut 深: usize = 深表[i];
         f.打标((i + 1) as u16);
         match ins.op {
             op::LOAD_CONST => {
-                let v = super::取整(常量们, ins.a)?;
+                let v = super::取函数常数值(常量们, ins.a)?;
                 if 深 >= 栈层 {
                     编不了!();
                 }
@@ -1489,7 +1490,7 @@ pub(super) fn 生成函数(
                     }
                     f.字.push(帧取(临B, 槽偏(ins.b as usize))); // 右 = 槽
                 } else {
-                    let v = super::取整(常量们, ins.b)?;
+                    let v = super::取函数常数值(常量们, ins.b)?;
                     装数(&mut f.字, 临B, v);                     // 右 = 常量
                 }
                 match 算 {
@@ -1579,6 +1580,23 @@ pub(super) fn 生成函数(
                 f.字.push(帧存(栈偏(深), 0));
                 深 += 1;
             }
+            op::DUP_TOP => {
+                if 深 == 0 || 深 >= 栈层 {
+                    编不了!();
+                }
+                f.字.push(帧取(临A, 栈偏(深 - 1)));
+                f.字.push(帧存(栈偏(深), 临A));
+                深 += 1;
+            }
+            op::UNARY_OP => {
+                if ins.a != 1 || 深 == 0 {
+                    编不了!();
+                }
+                f.字.push(帧取(临A, 栈偏(深 - 1)));
+                f.字.push(比零(临A));
+                f.字.push(定值(临A, 条_EQ));
+                f.字.push(帧存(栈偏(深 - 1), 临A));
+            }
             _ => 编不了!(),
         }
     }
@@ -1592,7 +1610,6 @@ pub(super) fn 生成函数(
     f.字.push(帧撤); // mov sp, x29 —— 一次性抹掉表达式栈的残留
     f.字.push(取_29_30); // ldp x29, x30, [sp], #16
     f.字.push(返回); // ret（返回值已在 x0）
-    let _ = 深;
 
     // ---- 去优化出口 ----
     f.打标(去标);
