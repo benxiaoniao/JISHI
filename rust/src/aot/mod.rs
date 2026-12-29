@@ -142,10 +142,7 @@ pub fn 当前系统() -> u8 {
 }
 
 fn 开关为真(name: &str) -> bool {
-    match std::env::var(name) {
-        Ok(v) => matches!(v.as_str(), "1" | "真" | "true" | "yes" | "on"),
-        Err(_) => false,
-    }
+    crate::环境开关为真(name)
 }
 
 /// 当前是否禁止 AOT：`JISHI_NO_AOT=1`（仅关 AOT）、`JISHI_NO_TIER1=1`（连 AOT 编译码也禁）、

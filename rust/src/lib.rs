@@ -596,6 +596,19 @@ pub(crate) fn builtin(name: &'static str,
     Val::Builtin(Rc::new(BuiltinDef { name, f }))
 }
 
+/// M359：环境开关的真值写法统一（原来各层各写一遍 `1/真/true`，容易漂）。
+pub(crate) fn 环境开关为真(名: &str) -> bool {
+    matches!(std::env::var(名).as_deref(), Ok("1" | "真" | "true" | "yes" | "on"))
+}
+
+/// M359：`JISHI_JIT=0` 或 `JISHI_NO_TIER1=1` ⇒ **全部运行时 JIT 层关闭**
+/// （旧 loop/函数 JIT + Tier 1 + Tier 2）；显式 `--aot` 产物不受影响
+/// （AOT 只认 `JISHI_NO_AOT` / `JISHI_NO_TIER1`）。
+/// `JISHI_NO_OLD_JIT=1` 是并轨对比用的窄开关：只关旧 loop/函数 JIT，留新引擎同场量。
+pub(crate) fn 运行时JIT被环境关() -> bool {
+    matches!(std::env::var("JISHI_JIT").as_deref(), Ok("0")) || 环境开关为真("JISHI_NO_TIER1")
+}
+
 #[derive(Clone)]
 pub(crate) enum Val {
     None_,
@@ -9025,7 +9038,22 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
             // 前面 need_builtin_args 已保证是 1~3 个，这里就是「3 个」
             _ => (as_int(&args[0])?, as_int(&args[1])?, as_int(&args[2])?),
         };
-        let mut out = Vec::new();
+        // M359：先按步长算出元素个数一次预留（`范围(20000)` 是 24 字节 Val × 2 万；
+        // 不预留会 0→4→8→…→32768 反复 realloc 拷贝几百 KB）。只影响分配，不改语义。
+        let cap = if step > 0 {
+            b.checked_sub(a)
+                .and_then(|d| d.checked_add(step - 1))
+                .and_then(|d| usize::try_from(d / step).ok())
+                .unwrap_or(0)
+        } else if step < 0 {
+            a.checked_sub(b)
+                .and_then(|d| d.checked_add(-step - 1))
+                .and_then(|d| usize::try_from(d / (-step)).ok())
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut out = Vec::with_capacity(cap);
         if step > 0 { let mut i = a; while i < b { out.push(Val::Int(crate::jint::JInt::new(i))); i += step; } }
         else if step < 0 { let mut i = a; while i > b { out.push(Val::Int(crate::jint::JInt::new(i))); i += step; } }
         Ok(list_new(out))
@@ -11973,6 +12001,77 @@ pub fn 编译到字节码(源: &str, 名: &str) -> Result<String, String> {
     Ok(jishi_frontend::serialize::dump_json(&module))
 }
 
+/// M359：**前端 `Module` 直接装进 VM**（不再 JSON 序列化→再解析一圈）。
+///
+/// 以前 CLI 正常跑一步是 `compile_program_embedded` → `dump_json`（几百 KB~几 MB
+/// 文本）→ `解析字节码`（自己写的 JSON 解析器重建整张表）→ VM；这一步在
+/// 「重复源码块」的基准里占总耗时 20~40%。这里按与 `解析字节码` 同一份结构
+/// 自检直接拷贝，字节码 JSON / JBC 的装载路径仍保留给 `--load-bytecode` / 工具。
+pub(crate) fn 模块从后端(m: &jishi_frontend::compiler::Module) -> Result<Module, String> {
+    use jishi_frontend::compiler::Const as C;
+    let mut consts = Vec::with_capacity(m.consts.len());
+    for c in &m.consts {
+        let v = match c {
+            C::None => Val::None_,
+            C::Bool(b) => Val::Bool(*b),
+            C::Int(i) => Val::Int(crate::jint::JInt::new(*i as i128)),
+            C::Big(raw) => Val::Int(crate::jint::JInt::new(
+                raw.parse::<i128>().map_err(|_| format!(
+                    "整数常量超出范围（Rust 宿主支持到 i128）：{raw}"))?)),
+            C::Float(f) => Val::Float(*f),
+            C::Str(s) => Val::Str(s.as_str().into()),
+        };
+        consts.push(v);
+    }
+    let mut codes: Vec<Code> = Vec::with_capacity(m.codes.len());
+    for cd in &m.codes {
+        let instrs: Vec<Instr> = cd.instrs.iter().map(|x| Instr {
+            op: x.op, a: x.a, b: x.b, c: x.c, line: x.line, col: x.col,
+        }).collect();
+        let mut c = Code {
+            name: cd.name.clone(),
+            params: cd.params.clone(),
+            param_local: cd.param_local.clone(),
+            param_kind: cd.param_kind.clone(),
+            param_cell: cd.param_cell.clone(),
+            instrs,
+            nlocals: cd.nlocals.max(0) as usize,
+            local_names: cd.local_names.clone(),
+            cellvars: cd.cellvars.clone(),
+            freevars: cd.freevars.clone(),
+            local_hints: cd.local_hints.clone(),
+            src_file: cd.src_file.clone(),
+            src_start: cd.src_start,
+            instrs_rc: None,
+            consts_base: 0,
+            names_base: 0,
+            kw_base: 0,
+            codes_base: 0,
+        };
+        let 一份: std::rc::Rc<[Instr]> = std::rc::Rc::from(c.instrs.as_slice());
+        c.instrs_rc = Some(一份);
+        codes.push(c);
+    }
+    if codes.is_empty() {
+        return Err("字节码里没有任何代码块（文件损坏或被改过）".to_string());
+    }
+    let main = m.main.max(0) as usize;
+    if main >= codes.len() {
+        return Err(format!(
+            "字节码的入口代码块编号 {main} 越界（一共 {} 个代码块）—— 文件损坏或被改过",
+            codes.len()));
+    }
+    let codes: Vec<std::rc::Rc<Code>> = codes.into_iter().map(std::rc::Rc::new).collect();
+    Ok(Module {
+        consts,
+        names: m.names.clone(),
+        kw_names: m.kw_names.clone(),
+        codes,
+        main,
+        filename: m.filename.clone(),
+    })
+}
+
 pub fn load_module(json_text: &str) -> Result<VM, String> {
     let mut vm = 解析字节码(json_text).map(VM::new)?;
     if crate::feedback::需摘要() {
@@ -11987,6 +12086,17 @@ pub fn load_module(json_text: &str) -> Result<VM, String> {
 ///
 /// JBC 先解成前端 `Module` 再送回 `解析字节码` —— 两种格式共用**一条运行期
 /// 装载路径**（结构自检、`instrs_rc`、表基址都在那一处），不会一份校验另一份漏。
+/// M359：CLI 正常路径用 —— 前端 `Module` 直接建 VM（免 JSON 往返）。
+pub fn load_module_from_frontend(m: &jishi_frontend::compiler::Module) -> Result<VM, String> {
+    let mut vm = 模块从后端(m).map(VM::new)?;
+    if crate::feedback::需摘要() {
+        if let Ok(jbc) = jishi_frontend::jbc::dump_jbc(m) {
+            vm.bytecode_sha256 = crate::crypto::sha256(&jbc);
+        }
+    }
+    Ok(vm)
+}
+
 pub fn load_module_bytes(data: &[u8]) -> Result<VM, String> {
     if data.starts_with(b"JBC") {
         let m = jishi_frontend::jbc::loads_jbc(data)?;

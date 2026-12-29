@@ -3336,7 +3336,11 @@ impl 状态 {
         // 在这条判据里能编、在那条里编不了，查了很久才发现是开关状态在作怪。
         // 探针必须**确定性**，不能依赖任何运行时开关。
         let 探针 = std::env::var("JISHI_JIT_DUMP_ARM").is_ok();
-        let 环境关 = 原 == "0" && !探针;
+        // M359：统一开关口径 —— `JISHI_JIT=0`（ARM 探针除外）与 `JISHI_NO_TIER1=1`
+        // 都关闭全部 JIT 层；`JISHI_NO_OLD_JIT=1` 只关旧 loop/函数 JIT（并轨对比用）。
+        let 环境关 = (原 == "0" && !探针)
+            || crate::环境开关为真("JISHI_NO_TIER1")
+            || crate::环境开关为真("JISHI_NO_OLD_JIT");
         let 开 = !环境关 && 支持();
         let 调试 = 探针 || 原 == "调试" || 原 == "debug" || std::env::var("JISHI_JIT_DEBUG").is_ok();
         状态 { 开, 环境关, 已关: false, 调试, 计数: [0; 4096], 结果: HashMap::new(),

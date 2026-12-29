@@ -245,17 +245,13 @@ impl Default for 状态 {
 
 impl 状态 {
     pub fn 新() -> Self {
-        let 环境关 = std::env::var("JISHI_NO_TIER1").map(|v| v == "1" || v == "真" || v == "true").unwrap_or(false)
-            || std::env::var("JISHI_JIT").map(|v| v == "0").unwrap_or(false)
-            || !平台支持();
+        let 环境关 = crate::运行时JIT被环境关() || !平台支持();
         let 阈值 = std::env::var("JISHI_TIER1_THRESHOLD")
             .ok()
             .and_then(|s| s.trim().parse::<u32>().ok())
             .filter(|n| *n >= 1)
             .unwrap_or(T1默认阈值);
-        let t2环境关 = std::env::var("JISHI_NO_TIER2")
-            .map(|v| matches!(v.as_str(), "1" | "真" | "true" | "yes" | "on"))
-            .unwrap_or(false);
+        let t2环境关 = crate::环境开关为真("JISHI_NO_TIER2");
         let t2阈值 = std::env::var("JISHI_TIER2_THRESHOLD")
             .ok()
             .and_then(|s| s.trim().parse::<u32>().ok())
