@@ -43,6 +43,7 @@ import platform
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -414,12 +415,83 @@ def 冻结种子(root: Path = ROOT) -> dict[str, Any]:
     return 校验固定点(root)
 
 
+# ---------------------------------------------------------------------------
+# M363：自举前端本机 AOT 缓存（`--原生`）
+# ---------------------------------------------------------------------------
+
+#: 三个旗舰脚本 → 默认本机缓存位置（与源/种子同目录；`.gitignore` 忽略，不随仓库分发）
+原生目标们 = [
+    ("selfhost/编译.jsh", "selfhost/固定种子/编译.jaot"),
+    ("selfhost/词法.jsh", "selfhost/词法.jaot"),
+    ("selfhost/语法.jsh", "selfhost/语法.jaot"),
+]
+
+
+def 生成原生(root: Path = ROOT, 输出目录: Path | None = None,
+           档案: Path | None = None) -> list[dict[str, Any]]:
+    """生成自举前端本机 AOT 缓存（M363）：编译/词法/语法三个 `.jaot`。
+
+    * 只做**执行加速**：`编译.jaot` 绑定固定种子（模块键 `编译.jsh` + 规范 JBC 摘要/长度
+      + 引擎版本 + 平台），生成前后都核对当前 Rust 前端重编 `selfhost/编译.jsh` 仍等于种子；
+    * `--档案 <file.jip>` 只给 `编译.jaot`（M360 PGO；缺失/不匹配由 `jishi 编译` 一行警告退基线）；
+    * 输出确定性：同源码 + 同档案 + 同引擎/平台 → 逐字节相同；返回每项的路径/字节/sha256/耗时ms。
+    """
+    exe = _宿主路径()
+    if not exe.is_file():
+        raise 固定点错误(
+            f"找不到 Rust 宿主「{exe}」：先构建（cd rust && cargo build --release）。")
+    manifest, _seed = 读种子清单(root)
+    种子摘要 = manifest["种子"]["sha256"]
+    # 绑定核对：当前 Rust 前端重编 selfhost/编译.jsh 必须仍等于固定种子
+    r = _运行([str(exe), "--dump-bytecode", "--二进制", "selfhost/编译.jsh"], cwd=root)
+    if r.returncode != 0:
+        raise 固定点错误(
+            "原生生成失败：Rust 前端编译 `selfhost/编译.jsh` 出错：\n"
+            + r.stderr.decode("utf-8", "replace")[-800:])
+    if _sha256_bytes(r.stdout) != 种子摘要:
+        raise 固定点错误(
+            "原生生成失败：当前 Rust 前端重编 `selfhost/编译.jsh` 与固定种子不一致"
+            "（先重验/重冻固定点，M363 AOT 缓存必须绑定固定种子）。")
+    if 档案 is not None and not 档案.is_file():
+        raise 固定点错误(f"原生生成失败：找不到档案「{档案}」")
+    结果们: list[dict[str, Any]] = []
+    for 源, 默认目标 in 原生目标们:
+        目标 = (输出目录 / Path(默认目标).name) if 输出目录 is not None else (root / 默认目标)
+        目标.parent.mkdir(parents=True, exist_ok=True)
+        参数 = [str(exe), "编译", 源, "--输出", str(目标)]
+        if 源 == "selfhost/编译.jsh" and 档案 is not None:
+            参数 += ["--档案", str(档案)]
+        t0 = time.perf_counter()
+        r = _运行(参数, cwd=root, timeout=300)
+        耗时ms = (time.perf_counter() - t0) * 1000.0
+        if r.returncode != 0:
+            raise 固定点错误(
+                f"原生生成失败（{源}）退出码 {r.returncode}：\n"
+                + r.stderr.decode("utf-8", "replace")[-800:])
+        if not 目标.is_file():
+            raise 固定点错误(f"原生生成失败：没有写出「{目标}」")
+        字节 = 目标.read_bytes()
+        if not 字节.startswith(b"JSA1"):
+            raise 固定点错误(f"原生生成失败：「{目标}」不是 .jaot（魔数不是 JSA1）")
+        结果们.append({
+            "源": 源, "产物": str(目标), "相对": (目标.relative_to(root).as_posix()
+                                                if 目标.is_relative_to(root) else str(目标)),
+            "字节": len(字节), "sha256": _sha256_bytes(字节), "耗时ms": round(耗时ms, 1),
+            "绑定种子": 种子摘要 if 源 == "selfhost/编译.jsh" else None,
+            "档案": str(档案) if (源 == "selfhost/编译.jsh" and 档案 is not None) else None,
+        })
+    return 结果们
+
+
 def _用法() -> str:
     return (
         "用法：python tools/自举固定点.py [选项]\n"
         "      python tools/自举固定点.py                  # 校验固定点链（S1==S2==S3）\n"
         "      python tools/自举固定点.py --全语料          # 追加：种子编译器跑 219 语料 vs 基线\n"
         "      python tools/自举固定点.py --冻结            # 重新冻结固定种子（仅取种时手动跑）\n"
+        "      python tools/自举固定点.py --原生            # M363：生成自举前端本机 AOT 缓存（编译/词法/语法 .jaot）\n"
+        "      python tools/自举固定点.py --原生 --档案 档.jip   # PGO 版编译缓存（词法/语法仍基线）\n"
+        "      python tools/自举固定点.py --原生 --输出目录 目录 # 写到指定目录（测试隔离用）\n"
         "      python tools/自举固定点.py --差异 A B       # 定位两份 JBC 的第一处指令级差异\n"
         "      --根 <目录>  指定仓库根（默认本仓库；测试用）\n"
     )
@@ -429,6 +501,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="自举固定点", add_help=False)
     ap.add_argument("--冻结", action="store_true")
     ap.add_argument("--全语料", action="store_true")
+    ap.add_argument("--原生", action="store_true",
+                    help="M363：生成自举前端本机 AOT 缓存（编译/词法/语法 .jaot）")
+    ap.add_argument("--档案", default="", help="配 --原生：编译缓存的 .jip PGO 档案")
+    ap.add_argument("--输出目录", default="", help="配 --原生：写到指定目录（默认源/种子同目录）")
     ap.add_argument("--差异", nargs=2, metavar=("A", "B"))
     ap.add_argument("--根", default=str(ROOT))
     ap.add_argument("--帮助", "-h", action="store_true")
@@ -444,6 +520,19 @@ def main(argv: list[str] | None = None) -> int:
             d = 定位差异(a, b)
             print(d)
             return 0 if a == b else 1
+        if args.原生 and args.冻结:
+            raise 固定点错误("--原生 与 --冻结 不能同时使用（原生只生成 AOT 缓存，不改固定种子）")
+        if args.原生:
+            档案 = Path(args.档案).resolve() if args.档案 else None
+            目录 = Path(args.输出目录).resolve() if args.输出目录 else None
+            rs = 生成原生(root, 输出目录=目录, 档案=档案)
+            print("✅ 自举前端本机 AOT 缓存已生成（M363）")
+            for 项 in rs:
+                print(f"   {项['相对']}：{项['字节']} 字节 · {项['耗时ms']:.1f} ms · sha256 {项['sha256']}")
+            print(f"   固定种子绑定：{rs[0]['绑定种子']}（编译.jaot 与种子同源）")
+            if 档案 is not None:
+                print(f"   档案（PGO，仅编译.jaot）：{档案}")
+            return 0
         if args.冻结:
             r = 冻结种子(root)
             print(f"✅ 固定种子已冻结 → {(root / 种子目录 / 种子文件名).as_posix()}"

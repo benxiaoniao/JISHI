@@ -958,6 +958,74 @@ fn 临时jbc路径() -> PathBuf {
     std::env::temp_dir().join(format!("jishi_selfhost_{}_{}_{}.jbc", std::process::id(), t, n))
 }
 
+/// M363：`自举 AOT` 本机缓存装载（固定种子同目录 `编译.jaot`；或 `JISHI_SELFHOST_AOT` 指定）。
+///
+/// 缓存只是**执行加速**：绑定仍是固定种子字节码（模块键/规范 JBC 摘要/字节长），
+/// 平台/版本/结构由 `.jaot` 装载器逐项校验。缺失静默走虚拟机（调试模式提示一行）；
+/// 存在但读不了/校验失败 → stderr 一行中文并回退虚拟机（慢但可用）。
+fn 自举装aot(vm: &mut crate::VM, seed: &Path, seed_bytes: &[u8]) {
+    if !crate::aot::支持() || crate::aot::被禁用() {
+        return;
+    }
+    let 调试 = matches!(std::env::var("JISHI_JIT").as_deref(), Ok("调试"))
+        || std::env::var("JISHI_JIT_DEBUG").is_ok();
+    let 显式 = std::env::var("JISHI_SELFHOST_AOT")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from);
+    let (路径, 是显式) = match 显式 {
+        Some(p) => (p, true),
+        None => {
+            let p = seed.with_file_name("编译.jaot");
+            if p.is_file() {
+                (p, false)
+            } else {
+                if 调试 {
+                    eprintln!("[jit] 自举 AOT 缓存：无（按虚拟机执行）");
+                }
+                return;
+            }
+        }
+    };
+    let 字节 = match std::fs::read(&路径) {
+        Ok(b) => b,
+        Err(e) => {
+            if 是显式 {
+                eprintln!(
+                    "自举 AOT 缓存不可用：读不到「{}」（{e}）；已回退虚拟机执行",
+                    路径.display()
+                );
+            } else if 调试 {
+                eprintln!("[jit] 自举 AOT 缓存：读不到「{}」（按虚拟机执行）", 路径.display());
+            }
+            return;
+        }
+    };
+    let 键 = crate::feedback::模块键("selfhost/编译.jsh");
+    let 摘要 = crate::crypto::sha256(seed_bytes);
+    let 期望 = crate::aot::装载期望 {
+        模块键: &键,
+        模块摘要: &摘要,
+        字节码长: seed_bytes.len(),
+        模块: vm.模块只读(),
+    };
+    match crate::aot::装载(&字节, &期望) {
+        Ok(已装) => {
+            if 调试 {
+                eprintln!(
+                    "[jit] 自举 AOT 已装载：{} 个函数（{} 字节）",
+                    已装.函数数(),
+                    字节.len()
+                );
+            }
+            vm.设aot(Some(Box::new(已装)));
+        }
+        Err(因) => {
+            eprintln!("自举 AOT 缓存不可用：{因}；已回退虚拟机执行");
+        }
+    }
+}
+
 /// 用固定种子跑一遍自举编译器（参数进 `系统.参数()`），返回它的 stdout 文本。
 fn 自举以参数运行(参: &[String]) -> Result<String, ExitCode> {
     let (seed, manifest) = match 自举种子文件() {
@@ -981,6 +1049,8 @@ fn 自举以参数运行(参: &[String]) -> Result<String, ExitCode> {
             return Err(ExitCode::from(1));
         }
     };
+    // M363：固定种子同目录的本机 AOT 缓存（缺失/过期/损坏明确回退虚拟机，不改语义）
+    自举装aot(&mut vm, &seed, &seed_bytes);
     crate::set_args(参.to_vec());
     crate::set_stream_output(&mut vm, false);
     if let Err(e) = vm.run() {

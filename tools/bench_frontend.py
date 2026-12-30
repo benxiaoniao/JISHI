@@ -267,6 +267,21 @@ def bench_bytecode(src, rounds) -> None:
 
 
 
+def _自举原生参(产物相对: str, 脚本相对: str) -> tuple[list[str], bool]:
+    """M363：本地有自举 AOT 缓存（且未被环境禁用）时，给自举脚本加 `--aot <产物>`。
+
+    用相对脚本路径 + cwd=仓库根，保证编译期的 JBC（含 filename）与生成缓存时一致，
+    装载器的模块摘要绑定才成立；无缓存时返回空参数（虚拟机回退，原口径不变）。
+    """
+    产物 = ROOT / 产物相对
+    if not 产物.is_file():
+        return [], False
+    for k in ("JISHI_NO_AOT", "JISHI_NO_TIER1", "JISHI_IR"):
+        if os.environ.get(k, "").strip().lower() in ("1", "true", "yes", "是", "开"):
+            return [], False
+    return ["--aot", str(产物)], True
+
+
 def bench_selfhost(src, rounds, n_tok):
     """四、自举词法（M327）—— 基石写的 `selfhost/词法.jsh` 跑在 Rust VM 上。
 
@@ -301,10 +316,14 @@ def bench_selfhost(src, rounds, n_tok):
         py_ms = _best(lambda: Tokenizer(src, "bench.jsh").tokenize(), rounds)
         json_ms = float("inf")
         count_ms = float("inf")
+        aot参, lex原生 = _自举原生参("selfhost/词法.jaot", "selfhost/词法.jsh")
+        lex前置 = [str(exe), *aot参, "selfhost/词法.jsh"] if lex原生 else [str(exe), str(script)]
+        lexcwd = str(ROOT) if lex原生 else None
         for _ in range(rounds):
             t0 = time.perf_counter()
             r = subprocess.run(
-                [str(exe), str(script), str(path)],
+                [*lex前置, str(path)],
+                cwd=lexcwd,
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 env=子进程环境())
             json_ms = min(json_ms, (time.perf_counter() - t0) * 1000.0)
@@ -314,8 +333,8 @@ def bench_selfhost(src, rounds, n_tok):
                 return 1, {}
             t0 = time.perf_counter()
             r = subprocess.run(
-                [str(exe), str(script), "--计数", str(path)],
-                capture_output=True, env=子进程环境())
+                [*lex前置, "--计数", str(path)],
+                cwd=lexcwd, capture_output=True, env=子进程环境())
             count_ms = min(count_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举词法 --计数 跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
@@ -330,6 +349,7 @@ def bench_selfhost(src, rounds, n_tok):
         shutil.rmtree(d, ignore_errors=True)
 
     print("\n【四、自举词法（基石写，Rust VM 跑；M327）】")
+    print(f"  执行：{'自举 AOT 缓存（M363，--aot）' if lex原生 else '虚拟机（无 AOT 缓存/JISHI_NO_AOT）'}")
     print(f"  {'实现':<26} {'耗时':>10}   相对基线")
     print("  " + "-" * 58)
     print(f"  {'Python（基线，进程内）':<26} {py_ms:8.2f} ms   1.00x")
@@ -340,6 +360,7 @@ def bench_selfhost(src, rounds, n_tok):
     print("  ⚠️ 自举版是解释执行的基石脚本，比原生 Rust 慢是预期；"
           "本节只登记实测，不设硬阈值。\n")
 
+    lex_aot = lex原生
     # ---- 五、自举语法（M328）--------------------------------------------
     script2 = ROOT / "selfhost" / "语法.jsh"
     if not script2.is_file():
@@ -368,10 +389,14 @@ def bench_selfhost(src, rounds, n_tok):
         n_nodes = 数节点(jsonable(parse_source(src, "bench.jsh")))
         ast_json_ms = float("inf")
         ast_count_ms = float("inf")
+        ast参, ast原生 = _自举原生参("selfhost/语法.jaot", "selfhost/语法.jsh")
+        ast前置 = [str(exe), *ast参, "selfhost/语法.jsh"] if ast原生 else [str(exe), str(script2)]
+        astcwd = str(ROOT) if ast原生 else None
         for _ in range(rounds):
             t0 = time.perf_counter()
             r = subprocess.run(
-                [str(exe), str(script2), str(path2)],
+                [*ast前置, str(path2)],
+                cwd=astcwd,
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 env=子进程环境())
             ast_json_ms = min(ast_json_ms, (time.perf_counter() - t0) * 1000.0)
@@ -381,8 +406,8 @@ def bench_selfhost(src, rounds, n_tok):
                 return 1, {}
             t0 = time.perf_counter()
             r = subprocess.run(
-                [str(exe), str(script2), "--计数", str(path2)],
-                capture_output=True, env=子进程环境())
+                [*ast前置, "--计数", str(path2)],
+                cwd=astcwd, capture_output=True, env=子进程环境())
             ast_count_ms = min(ast_count_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举语法 --计数 跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
@@ -397,6 +422,7 @@ def bench_selfhost(src, rounds, n_tok):
         shutil.rmtree(d2, ignore_errors=True)
 
     print("\n【五、自举语法（基石写，Rust VM 跑；M328）】")
+    print(f"  执行：{'自举 AOT 缓存（M363，--aot）' if ast原生 else '虚拟机（无 AOT 缓存/JISHI_NO_AOT）'}")
     print(f"  {'实现':<26} {'耗时':>10}   相对基线")
     print("  " + "-" * 58)
     print(f"  {'Python（基线，进程内）':<26} {py_ast_ms:8.2f} ms   1.00x")
@@ -426,11 +452,15 @@ def bench_selfhost(src, rounds, n_tok):
         path3.write_text(src, encoding="utf-8")
         py_bc_ms = _best(py_compile, rounds)
         bc_json_ms = float("inf")
+        bc参, bc原生 = _自举原生参("selfhost/固定种子/编译.jaot", "selfhost/编译.jsh")
+        bc命令 = ([str(exe), *bc参, "selfhost/编译.jsh", str(path3)] if bc原生
+                  else [str(exe), str(script3), "bench.jsh"])
+        bccwd = str(ROOT) if bc原生 else str(d3)
         for _ in range(rounds):
             t0 = time.perf_counter()
             r = subprocess.run(
-                [str(exe), str(script3), "bench.jsh"],
-                cwd=str(d3), capture_output=True, env=子进程环境())
+                bc命令,
+                cwd=bccwd, capture_output=True, env=子进程环境())
             bc_json_ms = min(bc_json_ms, (time.perf_counter() - t0) * 1000.0)
             if r.returncode != 0:
                 print(f"❌ 自举编译跑失败：{r.stderr.decode('utf-8', 'replace')[:300]}",
@@ -451,6 +481,7 @@ def bench_selfhost(src, rounds, n_tok):
         shutil.rmtree(d3, ignore_errors=True)
 
     print("\n【六、自举编译（基石写，Rust VM 跑；M330）】")
+    print(f"  执行：{'自举 AOT 缓存（M363，--aot）' if bc原生 else '虚拟机（无 AOT 缓存/JISHI_NO_AOT）'}")
     print(f"  {'实现':<26} {'耗时':>10}   相对基线")
     print("  " + "-" * 58)
     print(f"  {'Python（基线，进程内）':<26} {py_bc_ms:8.2f} ms   1.00x")
@@ -461,10 +492,11 @@ def bench_selfhost(src, rounds, n_tok):
           "本节只登记实测，不设硬阈值。\n")
     return 0, {
         "tokens": {"python_ms": round(py_ms, 3), "json_ms": round(json_ms, 3),
-                   "count_ms": round(count_ms, 3), "n": n_tok},
+                   "count_ms": round(count_ms, 3), "n": n_tok, "aot": lex原生},
         "ast": {"python_ms": round(py_ast_ms, 3), "json_ms": round(ast_json_ms, 3),
-                "count_ms": round(ast_count_ms, 3), "n": n_nodes},
-        "compile": {"python_ms": round(py_bc_ms, 3), "json_ms": round(bc_json_ms, 3)},
+                "count_ms": round(ast_count_ms, 3), "n": n_nodes, "aot": ast原生},
+        "compile": {"python_ms": round(py_bc_ms, 3), "json_ms": round(bc_json_ms, 3),
+                    "aot": bc原生},
     }
 
 
