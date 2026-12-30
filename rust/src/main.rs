@@ -345,7 +345,7 @@ fn usage() {
     eprintln!("      jishi-rs                  # 没给文件就进交互式 REPL（等同 -i）");
     eprintln!("      jishi-rs --stdin [选项] < 文件.jsh");
     eprintln!("      jishi-rs --load-bytecode <字节码.json|字节码.jbc>");
-    eprintln!("      jishi-rs --前端 rust|自举 [文件]  # M331：自举=开发树固定种子前端（默认 rust）");
+    eprintln!("      jishi-rs --前端 rust|自举 [文件]  # M331/M364：自举=开发树固定种子前端（支持 --ast/--stdin/--sandbox/--json-result）");
     eprintln!("      jishi-rs --ir-selftest   # M351：执行 IR 验证器/提升自检");
     eprintln!("      jishi-rs --feedback-selftest  # M352：反馈档案采集/往返/损坏矩阵自检");
     eprintln!("      jishi-rs --tier1-selftest     # M353：Tier 1 基线 JIT 自检（非法 IR 不崩）");

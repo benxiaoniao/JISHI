@@ -411,7 +411,7 @@ fn run_file(o: &Opts) -> ExitCode {
         .split('\n').map(|s| s.to_string()).collect();
 
     if 是自举(o) {
-        return run_selfhost_frontend(o, &filename, &lines);
+        return run_selfhost_frontend(o, &filename, &lines, &text);
     }
 
     if o.dump_bytecode {
@@ -958,6 +958,26 @@ fn 临时jbc路径() -> PathBuf {
     std::env::temp_dir().join(format!("jishi_selfhost_{}_{}_{}.jbc", std::process::id(), t, n))
 }
 
+/// M364：`--前端 自举 --stdin` 的临时源文件（带 pid/时间/序号；用完即删）。
+fn 临时源路径() -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static 序: AtomicU64 = AtomicU64::new(0);
+    let n = 序.fetch_add(1, Ordering::Relaxed);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir().join(format!("jishi_selfhost_{}_{}_{}.jsh", std::process::id(), t, n))
+}
+
+/// 临时源文件守卫：离开作用域即删除（编译失败/早退都不留垃圾）。
+struct 临时源文件(PathBuf);
+impl Drop for 临时源文件 {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// M363：`自举 AOT` 本机缓存装载（固定种子同目录 `编译.jaot`；或 `JISHI_SELFHOST_AOT` 指定）。
 ///
 /// 缓存只是**执行加速**：绑定仍是固定种子字节码（模块键/规范 JBC 摘要/字节长），
@@ -1096,10 +1116,10 @@ fn 由诊断JSON建错误(d: &crate::json::Json) -> JishiError {
     }
 }
 
-/// 用自举前端编译源文件：成功返回**字节码 JSON 体**（`{"format":...}`），
-/// 失败时已按 `--json-errors` / 渲染框报错并返回退出码。
-fn 自举编译(文件名: &str, o: &Opts, lines: &[String]) -> Result<String, ExitCode> {
-    let out = match 自举以参数运行(&[文件名.to_string()]) {
+/// 用自举前端编译源文件（原始结果）：`Ok(Ok(body))` 成功；`Ok(Err(e))` 自举诊断
+/// 映射出的 `JishiError`（调用方决定走 `report` 还是沙箱协议 JSON）；`Err(code)` 宿主层失败。
+fn 自举编译原始(源参: &[String]) -> Result<Result<String, JishiError>, ExitCode> {
+    let out = match 自举以参数运行(源参) {
         Ok(s) => s,
         Err(code) => return Err(code),
     };
@@ -1109,10 +1129,7 @@ fn 自举编译(文件名: &str, o: &Opts, lines: &[String]) -> Result<String, E
         if let Some(rest) = out.strip_prefix(前缀) {
             if let Some(diag_text) = rest.strip_suffix('}') {
                 match crate::json::parse(diag_text) {
-                    Ok(d) => {
-                        let e = 由诊断JSON建错误(&d);
-                        return Err(report(&e, 文件名, lines, o.json_errors));
-                    }
+                    Ok(d) => return Ok(Err(由诊断JSON建错误(&d))),
                     Err(e) => {
                         eprintln!("自举前端诊断 JSON 解析失败：{e}");
                         return Err(ExitCode::from(1));
@@ -1129,37 +1146,162 @@ fn 自举编译(文件名: &str, o: &Opts, lines: &[String]) -> Result<String, E
         eprintln!("自举前端输出格式异常：{}", &out[..out.len().min(200)]);
         return Err(ExitCode::from(1));
     }
-    Ok(out[前缀.len()..out.len() - 后缀.len()].to_string())
+    Ok(Ok(out[前缀.len()..out.len() - 后缀.len()].to_string()))
 }
 
-fn run_selfhost_frontend(o: &Opts, filename: &str, lines: &[String]) -> ExitCode {
-    if o.stdin {
-        eprintln!("「--前端 自举」暂不支持 --stdin（自举编译器按源文件路径读源码）；请写入文件，或用默认 --前端 rust。");
-        return ExitCode::from(2);
+/// 用自举前端编译源文件：成功返回**字节码 JSON 体**（`{"format":...}`），
+/// 失败时已按 `--json-errors` / 渲染框报错并返回退出码。
+fn 自举编译(源参: &[String], filename: &str, o: &Opts, lines: &[String]) -> Result<String, ExitCode> {
+    match 自举编译原始(源参)? {
+        Ok(body) => Ok(body),
+        Err(e) => Err(report(&e, filename, lines, o.json_errors)),
     }
-    if o.ast {
-        eprintln!("「--前端 自举」暂不支持 --ast（自举前端只提供编译与诊断）；看语法树请用默认 --前端 rust。");
-        return ExitCode::from(2);
+}
+
+/// 有序 AST JSON → Rust 语法节点（保留原字段顺序；语义与 `json_to_ast_node` 同）。
+fn 有序ast节点(v: &crate::json::有序Json) -> Option<jishi_frontend::parser::Node> {
+    use jishi_frontend::parser::{Node as FNode, J as FJ};
+    let crate::json::有序Json::Obj(pairs) = v else { return None };
+    let 类型 = match pairs.iter().find(|(k, _)| k == "类型") {
+        Some((_, crate::json::有序Json::Str(s))) => s.clone(),
+        _ => return None,
+    };
+    let mut n = FNode::new(Box::leak(类型.into_boxed_str()), 0, 0);
+    n.fields.clear();
+    let mut 是超名 = false;
+    for (k, val) in pairs {
+        if k == "类型" {
+            continue;
+        }
+        if k == "_super_ok" {
+            if let crate::json::有序Json::Bool(b) = val {
+                n.super_ok = *b;
+            }
+            continue;
+        }
+        // Rust 语法器对「裸 `抛出`」不建 `value` 字段（`Raise(value: None)` 只在
+        // 带参数时出现）；自举 AST JSON 带 `value: null` —— 这里对齐 dump 口径。
+        if n.kind == "Raise" && k == "value" && matches!(val, crate::json::有序Json::Null) {
+            continue;
+        }
+        if n.kind == "Name" && k == "id" {
+            if let crate::json::有序Json::Str(s) = val {
+                if s == "超" {
+                    是超名 = true;
+                }
+            }
+        }
+        n.fields.push((Box::leak(k.clone().into_boxed_str()), 有序ast值(val)));
     }
-    if o.sandbox || o.json_result {
-        eprintln!("「--前端 自举」暂不支持 --sandbox / --json-result；请用默认 --前端 rust。");
-        return ExitCode::from(2);
+    // 自举语法器用 `超合法们` 记录合法的 `超()` 位置（不写进 AST JSON）；
+    // Rust 语法器把它做成 `Name.super_ok` → `--ast` 末尾多一行 `_super_ok: True`。
+    if 是超名 {
+        n.super_ok = true;
     }
-    let body = match 自举编译(filename, o, lines) {
-        Ok(b) => b,
+    Some(n)
+}
+
+fn 有序ast值(v: &crate::json::有序Json) -> jishi_frontend::parser::J {
+    use jishi_frontend::parser::J as FJ;
+    use crate::json::有序Json as OJ;
+    match v {
+        OJ::Null => FJ::Null,
+        OJ::Bool(b) => FJ::Bool(*b),
+        OJ::Int(i) => match i64::try_from(*i) {
+            Ok(x) => FJ::Int(x),
+            Err(_) => FJ::Big(i.to_string()),
+        },
+        OJ::Float(f) => FJ::Float(*f),
+        OJ::Str(s) => FJ::Str(s.clone()),
+        OJ::Arr(items) => FJ::List(items.iter().map(有序ast值).collect()),
+        OJ::Obj(_) => match 有序ast节点(v) {
+            Some(n) => FJ::Node(Box::new(n)),
+            None => FJ::Null,
+        },
+    }
+}
+
+/// M364：`--前端 自举 --ast` —— 自举语法器只做词法+语法出 AST JSON，宿主用同一
+/// `dump_ast` 打印（解析失败走同一 `report`；不编译/不做静态检查，与 Rust 前端同序）。
+fn 自举解析ast(源参: &[String], filename: &str, lines: &[String], o: &Opts) -> ExitCode {
+    let mut 参们: Vec<String> = Vec::with_capacity(源参.len() + 1);
+    参们.push("--ast".to_string());
+    参们.extend_from_slice(源参);
+    let out = match 自举以参数运行(&参们) {
+        Ok(s) => s,
         Err(code) => return code,
     };
-    if o.check {
-        return ExitCode::SUCCESS;
+    let out = out.trim();
+    if out.starts_with("{\"ast\":null") {
+        let 前缀 = "{\"ast\":null,\"diagnostics\":";
+        if let Some(rest) = out.strip_prefix(前缀) {
+            if let Some(diag_text) = rest.strip_suffix('}') {
+                match crate::json::parse(diag_text) {
+                    Ok(d) => {
+                        let e = 由诊断JSON建错误(&d);
+                        return report(&e, filename, lines, o.json_errors);
+                    }
+                    Err(e) => {
+                        eprintln!("自举前端诊断 JSON 解析失败：{e}");
+                        return ExitCode::from(1);
+                    }
+                }
+            }
+        }
+        eprintln!("自举前端输出格式异常（诊断缺包装）：{}", &out[..out.len().min(200)]);
+        return ExitCode::from(1);
+    }
+    let 前缀 = "{\"ast\":";
+    let 后缀 = ",\"diagnostics\":null}";
+    if !out.starts_with(前缀) || !out.ends_with(后缀) {
+        eprintln!("自举前端输出格式异常：{}", &out[..out.len().min(200)]);
+        return ExitCode::from(1);
+    }
+    let ast_text = &out[前缀.len()..out.len() - 后缀.len()];
+    // M364：用**保序**解析 —— 自举 AST 的字段顺序是建字典的插入顺序（与 Rust
+    // 语法器一致）；普通 `json::parse` 的 BTreeMap 会按字典序重排，dump_ast 就对不上。
+    let ast_json = match crate::json::parse_有序(ast_text) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("自举前端 AST JSON 解析失败：{e}");
+            return ExitCode::from(1);
+        }
+    };
+    let node = match 有序ast节点(&ast_json) {
+        Some(n) => n,
+        None => {
+            eprintln!("自举前端 AST 不是合法节点（缺「类型」字段）");
+            return ExitCode::from(1);
+        }
+    };
+    let j = jishi_frontend::parser::J::Node(Box::new(node));
+    println!("{}", dump_ast(&j, 0));
+    ExitCode::SUCCESS
+}
+
+fn run_selfhost_frontend(o: &Opts, filename: &str, lines: &[String], text: &str) -> ExitCode {
+    // M364：`--stdin` 支持 —— 把源写到临时文件，用 `--显示名 <显示名>` 让自举编译器
+    // 的诊断/字节码 filename 保持 `<stdin>`（与 Rust 前端逐字节同）；离开作用域删临时文件。
+    let mut 源参: Vec<String> = vec![filename.to_string()];
+    let mut _临时守卫: Option<临时源文件> = None;
+    if o.stdin {
+        let tmp = 临时源路径();
+        if let Err(e) = std::fs::write(&tmp, text.as_bytes()) {
+            eprintln!("写临时源文件失败：{e}");
+            return ExitCode::from(1);
+        }
+        源参 = vec!["--显示名".to_string(), filename.to_string(), tmp.display().to_string()];
+        _临时守卫 = Some(临时源文件(tmp));
     }
     if o.dump_bytecode {
+        let body = match 自举编译(&源参, filename, o, lines) {
+            Ok(b) => b,
+            Err(code) => return code,
+        };
         if o.二进制 {
             let tmp = 临时jbc路径();
-            let 参 = vec![
-                "--jbc文件".to_string(),
-                tmp.display().to_string(),
-                filename.to_string(),
-            ];
+            let mut 参 = vec!["--jbc文件".to_string(), tmp.display().to_string()];
+            参.extend_from_slice(&源参);
             match 自举以参数运行(&参) {
                 Ok(_) => {}
                 Err(code) => {
@@ -1202,6 +1344,35 @@ fn run_selfhost_frontend(o: &Opts, filename: &str, lines: &[String]) -> ExitCode
         println!("{body}");
         return ExitCode::SUCCESS;
     }
+    // M364：`--sandbox` / `--json-result` —— 自举前端编译，沙箱只装载并执行字节码
+    // （导入守卫/超时/stdout 上限/协议 JSON 与 Rust 前端同一实现）。
+    if o.sandbox || o.json_result {
+        let 起点 = crate::sandbox::协议开始();
+        let body = match 自举编译原始(&源参) {
+            Ok(Ok(b)) => b,
+            Ok(Err(e)) => {
+                let dur = crate::sandbox::协议耗时ms(起点);
+                println!("{}", crate::sandbox::failure_json(&e, dur));
+                return ExitCode::from(1);
+            }
+            Err(code) => return code,
+        };
+        let opts = crate::sandbox::SandboxOpts { timeout: o.timeout, ..Default::default() };
+        let result = crate::sandbox::run_sandboxed_precompiled(&body, &opts, 起点);
+        let ok = result.starts_with("{\"ok\": true");
+        println!("{result}");
+        return if ok { ExitCode::SUCCESS } else { ExitCode::from(1) };
+    }
+    if o.ast {
+        return 自举解析ast(&源参, filename, lines, o);
+    }
+    let body = match 自举编译(&源参, filename, o, lines) {
+        Ok(b) => b,
+        Err(code) => return code,
+    };
+    if o.check {
+        return ExitCode::SUCCESS;
+    }
     crate::set_args(o.rest.clone());
     let mut 自举机 = match crate::load_module(&body) {
         Ok(v) => v,
@@ -1218,4 +1389,3 @@ fn run_selfhost_frontend(o: &Opts, filename: &str, lines: &[String]) -> ExitCode
         Err(e) => report(&e, filename, lines, o.json_errors),
     }
 }
-

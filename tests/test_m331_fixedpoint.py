@@ -17,7 +17,7 @@
 
 ## 判据
 
-1. 固定种子 sha256 = `18442aca...` 且与清单、自举源、Rust 前端快照一致；
+1. 固定种子 sha256 = `4b86cfba...`（M364 重冻；旧 `18442aca...`）且与清单、自举源、Rust 前端快照一致；
 2. S1 == S2 == S3（sha256 写进 CHANGELOG/路径图）；
 3. 种子编译器（S1/S2）对 219 conformance 语料输出 == 冻结基线；
 4. `--前端 自举` 的字节码/诊断/运行与默认 Rust 前端逐字节一致；默认仍 rust；
@@ -51,8 +51,8 @@ RUST = rust_exe_path()
 清单文件 = 种子目录 / "种子.json"
 工具 = ROOT / "tools" / "自举固定点.py"
 #: M330 收工时 Rust 前端 + 宿主编出的自举前端 JBC（固定点哈希；记进 CHANGELOG / 路径图）
-固定种子SHA256 = "18442aca69a25513c8a99affbab2cff202688f7eef41d778604e695dd2e1ff44"
-固定种子字节 = 1405894
+固定种子SHA256 = "4b86cfba3e3f7ddd1ccd62bd43fb1b06e68bcbe419c7c4cd3a186df389a8f638"  # M364 重冻（自举源码加 --ast/--显示名）
+固定种子字节 = 1415909
 
 need_rust = pytest.mark.skipif(
     not RUST.is_file(), reason="M331 固定点链要 rust/target/release/jishi-rs")
@@ -240,8 +240,10 @@ def test_默认前端仍rust与选项报错():
     r = _跑([str(RUST), "--前端", "python", rel])
     assert r["rc"] == 2 and "只认 rust 或 自举" in r["err"]
 
+    # M364：`--ast` 等模式已补齐（原先暂不支持）；此处只复核基本一致
     r = _跑([str(RUST), "--前端", "自举", "--ast", rel])
-    assert r["rc"] == 2 and "--ast" in r["err"]
+    a = _跑([str(RUST), "--ast", rel])
+    assert r["rc"] == 0 and r["raw"] == a["raw"], r["err"][-200:]
 
     r = _跑([str(RUST), "--前端", "自举", rel, "--check"])
     assert r["rc"] == 0 and r["out"] == ""

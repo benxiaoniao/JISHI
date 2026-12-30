@@ -1,5 +1,37 @@
 ## [未发布]
 
+### 自举 · M364 自举前端 CLI 面补齐（`--ast`/`--stdin`/`--sandbox`/`--json-result`；种子重冻）（D221，2026-12-30，进 0.4.2）
+
+- **自举源码更新与种子重冻（`selfhost/编译.jsh`）**：加 `--ast`（只跑词法+语法出 AST JSON）与
+  `--显示名 <名>`（stdin 临时文件方案用，诊断/字节码 filename 保持 `<stdin>`）；`--帮助` 补两条。
+  `python tools/自举固定点.py --冻结` → 固定种子 **1,415,909 字节** sha256
+  **`4b86cfba3e3f7ddd1ccd62bd43fb1b06e68bcbe419c7c4cd3a186df389a8f638`**（旧 `18442aca…`/1,405,894
+  字节为 M331–M363 快照；`tests/test_m331_fixedpoint.py` 常量同步）；`--全语料` 复验 **S1 == S2 == S3**
+  + 219/219 语料同基线；`--原生` 重生成 AOT 缓存（`编译.jaot` 2905B/4 函数/新绑定 `7ea59e42…`；
+  词法/语法 145B 不变）。
+- **`--前端 自举 --ast`**：`rust/src/run.rs::自举解析ast` 调自举 `--ast` + `dump_ast`；
+  `rust/src/json.rs` 新增保序 `parse_有序` + `run.rs::有序ast节点` 保留字段顺序（对齐 Rust 语法器：
+  裸 `抛出` 不印 `value: None`、`Name("超")` 标 `super_ok` 补 `_super_ok: True`）；正确与解析错误
+  （普通 / `--json-errors`）与 Rust 前端逐字节一致（219 条 conformance 全扫 0 不一致）。
+- **`--前端 自举 --stdin`**：源写临时文件（`临时源路径` + Drop 守卫清理）+ 自举 `--显示名 <stdin>`；
+  run / `--check` / `--dump-bytecode`（JSON 与 JBC）/ `--ast` / 错误与 `--json-errors` / CRLF /
+  空输入均与 Rust 前端逐字节一致。
+- **`--前端 自举 --sandbox` / `--json-result`**：`自举编译原始` 返回 `JishiError` → 编译失败直接产
+  `sandbox::failure_json`（计时从 `sandbox::协议开始()` 起）；成功走新
+  `sandbox::run_sandboxed_precompiled`（线程超时 + 导入守卫 + stdout 上限，与 `run_sandboxed` 同实现），
+  协议 JSON（成功/运行错/编译错/语法错/禁导入/超时/文件路径；`duration_ms` 归一）与退出码同 Rust 前端。
+- **派发与帮助**：顺序同 Rust 前端（`--dump-bytecode` → `--sandbox/--json-result` → `--ast` → 编译/
+  `--check`/运行）；删除旧「暂不支持」拒绝文案；`--help` 行写明支持模式。
+- **性能复测（M363 不退）**：同语料交错 A/B 词法 1.456s（M363 1.452s）、语法 3.919s（3.870s）、
+  整编 VM 11.751s / AOT 11.980s（11.624 / 11.840s）—— ~1% 噪声内；AOT 子集差距结论不变
+  （≤2.5s 仍未达，M365 数据闸门按此不切默认）。
+- **判据**：新增 `tests/test_m364_selfhost_cli.py` **6 项**（全并行）：`--ast` 代表样例+错误；
+  `--stdin` 3 源×6 模式+CRLF+空输入；沙箱/`--json-result` 协议一致；既有模式回归；种子重冻与缓存绑定；
+  文档与帮助同步。
+- **文档**：D221；路径图 v53/§28.2 ✅/总表 M364/下一站 M365（含新种子哈希）；执行架构 M364 落地块；
+  README / AGENTS；`test_m346` 73/99 不变；`test_m348` 跳过 83。
+- 全量三节 **5982 项：5899 通过 / 83 跳过 / 0 失败**（单轮全量 1047.2 秒：并行 653.6s / 5883 项 + 串行·墙钟 284.4s / 73 项 + 重活 109.2s / 26 项；按约定不重跑热缓存；≤660s 墙钟闸门本轮未达，如实记录；基线墙钟沿用 625.3 秒口径）。
+
 ### 架构 · M363 自举前端上 AOT（旗舰验收：本机缓存/校验/回退 + 如实差距）（D220，2026-12-30，进 0.4.2）
 
 - **本机 AOT 缓存（`tools/自举固定点.py --原生 [--档案 <jip>] [--输出目录 <dir>]`）**：为旗舰负载生成

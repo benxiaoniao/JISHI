@@ -82,6 +82,33 @@ pub fn parse(text: &str) -> Result<Json, String> {
     Ok(v)
 }
 
+/// M364：**保序** JSON 版本（对象键按原文出现顺序保存）。
+///
+/// 只给 `--前端 自举 --ast` 用：自举语法器的 AST 节点字段顺序就是建字典时的
+/// 插入顺序（与 Rust/Python 语法器一致），而 `Json::Obj` 是 `BTreeMap` 会按
+/// 字典序重排 —— 重排后 `dump_ast` 的字段顺序就和 Rust 前端对不上。
+/// 其余地方仍用 [`parse`]（键序无关，`BTreeMap` 更快/可查）。
+#[derive(Debug, Clone)]
+pub enum 有序Json {
+    Null,
+    Bool(bool),
+    Int(i128),
+    Float(f64),
+    Str(String),
+    Arr(Vec<有序Json>),
+    Obj(Vec<(String, 有序Json)>),
+}
+
+pub fn parse_有序(text: &str) -> Result<有序Json, String> {
+    let mut p = Parser { bytes: text.as_bytes(), text, pos: 0 };
+    let v = p.parse_value_有序()?;
+    p.skip_ws();
+    if p.pos != p.bytes.len() {
+        return Err(format!("第 {} 字节处有多余内容", p.pos));
+    }
+    Ok(v)
+}
+
 struct Parser<'a> {
     bytes: &'a [u8],
     /// 原文（与 `bytes` 同源）。用途：**无转义的字符串可以零拷贝切片**。
@@ -116,6 +143,72 @@ impl<'a> Parser<'a> {
             Some(c) if c == b'-' || c.is_ascii_digit() => self.parse_number(),
             Some(c) => Err(format!("第 {} 字节处有非法字符 {}", self.pos, c as char)),
             None => Err("意外到达输入末尾".to_string()),
+        }
+    }
+
+    fn parse_value_有序(&mut self) -> Result<有序Json, String> {
+        self.skip_ws();
+        match self.peek() {
+            Some(b'{') => self.parse_object_有序(),
+            Some(b'[') => self.parse_array_有序(),
+            Some(b'"') => self.parse_string().map(有序Json::Str),
+            Some(b't') => { self.parse_literal("true", Json::Bool(true))?; Ok(有序Json::Bool(true)) }
+            Some(b'f') => { self.parse_literal("false", Json::Bool(false))?; Ok(有序Json::Bool(false)) }
+            Some(b'n') => { self.parse_literal("null", Json::Null)?; Ok(有序Json::Null) }
+            Some(c) if c == b'-' || c.is_ascii_digit() => match self.parse_number()? {
+                Json::Int(i) => Ok(有序Json::Int(i)),
+                Json::Float(f) => Ok(有序Json::Float(f)),
+                _ => Err(format!("第 {} 字节处数字解析失败", self.pos)),
+            },
+            Some(c) => Err(format!("第 {} 字节处有非法字符 {}", self.pos, c as char)),
+            None => Err("意外到达输入末尾".to_string()),
+        }
+    }
+
+    fn parse_object_有序(&mut self) -> Result<有序Json, String> {
+        self.pos += 1; // {
+        let mut pairs: Vec<(String, 有序Json)> = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            return Ok(有序Json::Obj(pairs));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if self.peek() != Some(b':') {
+                return Err(format!("第 {} 字节处缺冒号", self.pos));
+            }
+            self.pos += 1;
+            let val = self.parse_value_有序()?;
+            pairs.push((key, val));
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => { self.pos += 1; }
+                Some(b'}') => { self.pos += 1; return Ok(有序Json::Obj(pairs)); }
+                _ => return Err(format!("第 {} 字节处对象未闭合", self.pos)),
+            }
+        }
+    }
+
+    fn parse_array_有序(&mut self) -> Result<有序Json, String> {
+        self.pos += 1; // [
+        let mut arr = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(b']') {
+            self.pos += 1;
+            return Ok(有序Json::Arr(arr));
+        }
+        loop {
+            let val = self.parse_value_有序()?;
+            arr.push(val);
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => { self.pos += 1; }
+                Some(b']') => { self.pos += 1; return Ok(有序Json::Arr(arr)); }
+                _ => return Err(format!("第 {} 字节处数组未闭合", self.pos)),
+            }
         }
     }
 

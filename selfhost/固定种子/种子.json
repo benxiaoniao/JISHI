@@ -21,21 +21,21 @@
   "格式": "jishi-selfhost-seed",
   "版本": 1,
   "生成宿主": {
-    "sha256": "02531a1f93e2d3fb39f1a35d2d1900d8e978094f071824f7b845065fea48aacc",
+    "sha256": "db5cd5c09575eeab687bcc189db7b62d6b247494231028a656664a7e88b1408d",
     "名": "jishi-rs",
     "平台": "win32-AMD64",
     "版本": "基石 jishi 0.4.1",
     "说明": "仅记录生成时本机宿主摘要（跨平台重建不逐字节相同，不作为 CI 闸门）。"
   },
   "种子": {
-    "sha256": "18442aca69a25513c8a99affbab2cff202688f7eef41d778604e695dd2e1ff44",
-    "字节": 1405894,
+    "sha256": "4b86cfba3e3f7ddd1ccd62bd43fb1b06e68bcbe419c7c4cd3a186df389a8f638",
+    "字节": 1415909,
     "文件": "编译.jbc"
   },
   "自举源": {
     "selfhost/编译.jsh": {
-      "sha256": "0b88d259fdff4ae0754bd27bb83dce1e3f402b8de8c0f05406f9c5036fe4b524",
-      "字节": 251016
+      "sha256": "90b35b9bbb9b23030cce84f450a7adff02d0e5201cf04f1a2eb859328b9eef28",
+      "字节": 252959
     },
     "selfhost/词法.jsh": {
       "sha256": "bba972f83f99d696e216db3aeaf5f7bdf4a87a029dae0784789815a28dee32a5",

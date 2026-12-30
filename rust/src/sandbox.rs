@@ -555,6 +555,56 @@ pub fn run_sandboxed(source: &str, opts: &SandboxOpts, filename: &str) -> String
     }
 }
 
+/// M364：协议计时起点（自举前端先编译再进沙箱时，把编译时间也算进 `duration_ms`）。
+pub(crate) fn 协议开始() -> Clock {
+    clock_start()
+}
+
+/// M364：从协议起点到现在的毫秒数（与 `run_sandboxed` 同一口径）。
+pub(crate) fn 协议耗时ms(起点: Clock) -> f64 {
+    ms(起点)
+}
+
+/// M364：用**已编好的字节码 JSON**在沙箱里跑（`--前端 自举 --sandbox/--json-result`）。
+///
+/// 与 [`run_sandboxed`] 同构：另起线程 + `recv_timeout` 超时 + 导入守卫 + stdout 上限；
+/// 区别只是编译由调用方（自举前端）先做完，这里只装载并执行字节码。
+pub(crate) fn run_sandboxed_precompiled(
+    bytecode: &str,
+    opts: &SandboxOpts,
+    起点: Clock,
+) -> String {
+    let (tx, rx) = mpsc::channel::<Result<String, JishiError>>();
+    let bc = bytecode.to_string();
+    let o = opts.clone();
+    std::thread::spawn(move || {
+        crate::set_import_guard(Some(make_guard(&o)));
+        let r = run_precompiled(&bc, o.max_stdout, o.max_steps);
+        crate::set_import_guard(None);
+        let _ = tx.send(r);
+    });
+    match rx.recv_timeout(secs(opts.timeout)) {
+        Ok(Ok(out)) => success_json(&out, Jv::Null, ms(起点)),
+        Ok(Err(e)) => failure_json(&e, ms(起点)),
+        Err(_) => failure_json(&timeout_error(opts.timeout), ms(起点)),
+    }
+}
+
+fn run_precompiled(
+    bytecode: &str,
+    max_stdout: usize,
+    max_steps: Option<u64>,
+) -> Result<String, JishiError> {
+    let mut vm = crate::load_module(bytecode)
+        .map_err(|e| run_error(format!("字节码加载失败：{e}"), None))?;
+    crate::set_output_limit(&mut vm, Some(max_stdout));
+    crate::set_step_limit(&mut vm, max_steps);
+    match vm.run() {
+        Ok(()) => Ok(crate::get_output(&vm).to_string()),
+        Err(e) => Err(e),
+    }
+}
+
 /// 在沙箱里求值一个表达式 —— 返回 `Ok(protocol JSON)`，
 /// 或者 `Err(类型名)`（值不是 JSON 能表达的，Python 侧在这里冒 `TypeError`）。
 pub fn eval_sandboxed(expr: &str, opts: &SandboxOpts, filename: &str)
