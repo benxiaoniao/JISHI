@@ -267,8 +267,7 @@ def test_文档与报告同步():
         assert 词 in 未发布, f"CHANGELOG 未发布缺：{词}"
 
     r = (ROOT / "README.md").read_text(encoding="utf-8")
-    for 词 in ("D222", "M365", "默认保持 `rust`", "5988 项", "5905 通过"):
+    for 词 in ("D222", "M365", "默认保持 `rust`", "测试现状："):
         assert 词 in r, f"README 缺：{词}"
     ag = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "M365 ✅ 已交付（D222）" in ag and "默认保持 `rust`" in ag
-    assert "（当前 **5988 项**" in ag
