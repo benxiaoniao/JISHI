@@ -410,6 +410,7 @@ pub struct Parser {
     pos: usize,
     with_seq: u32,
     match_seq: u32,
+    record_seq: u32,
 }
 
 type R<T> = Result<T, ParseErr>;
@@ -417,7 +418,7 @@ type R<T> = Result<T, ParseErr>;
 impl Parser {
     pub fn new(toks: Vec<Tok>, filename: &str) -> Parser {
         Parser { toks, filename: filename.to_string(), pos: 0,
-                 with_seq: 0, match_seq: 0 }
+                 with_seq: 0, match_seq: 0, record_seq: 0 }
     }
 
     // -- 基础工具 ----------------------------------------------------------
@@ -813,7 +814,18 @@ impl Parser {
                 return Ok(Stmt::One(self.parse_expr_stmt()?));
             }
             match kw {
-                "令" => return Ok(Stmt::One(self.parse_assign(true)?)),
+                "令" => {
+                    let is_rec = {
+                        let t1 = self.peek(1);
+                        let t2 = self.peek(2);
+                        t1.kind == "NAME" && t2.kind == "OP" && tok_is_str(t2, "(")
+                    };
+                    if is_rec {
+                        let start = self.advance();
+                        return Ok(Stmt::Many(self.parse_record_binding_assign(&start)?));
+                    }
+                    return Ok(Stmt::One(self.parse_assign(true)?));
+                }
                 "全局" => return Ok(Stmt::One(self.parse_global()?)),
                 "如果" => return Ok(Stmt::One(self.parse_if()?)),
                 "遍历" => return Ok(Stmt::One(self.parse_for()?)),
@@ -949,6 +961,197 @@ impl Parser {
         }
         i < n && self.toks[i].kind == "OP"
             && matches!(&self.toks[i].value, Value::Str(x) if is_assign_op(x))
+    }
+
+    // ------------------------------------------------------------------
+    // M367：记录解构（令）与记录模式（情形 拆）—— 解析期脱糖
+    // ------------------------------------------------------------------
+    fn parse_record_pattern(&mut self, mode: &str,
+                            seen_bindings: &mut Vec<String>) -> R<RecPattern> {
+        let type_tok = self.expect_name("记录类型名")?;
+        let type_name = match &type_tok.value {
+            Value::Str(x) => x.clone(), _ => String::new(),
+        };
+        self.expect_op("(")?;
+        let mut fields: Vec<RecField> = Vec::new();
+        let mut seen_fields: Vec<String> = Vec::new();
+        if !self.at_op(")") {
+            loop {
+                let field_tok = self.expect_name("字段名")?;
+                let fname = match &field_tok.value {
+                    Value::Str(x) => x.clone(), _ => String::new(),
+                };
+                if seen_fields.contains(&fname) {
+                    return Err(self.err_tok(
+                        E_UNEXPECTED,
+                        format!("字段「{}」在记录模式里写了两次", fname),
+                        Some("同一记录模式里每个字段只写一次".to_string()),
+                        &field_tok, None));
+                }
+                seen_fields.push(fname.clone());
+                if !self.at_op("=") {
+                    let (msg, hint) = if mode == "bind" {
+                        (format!("「令」的记录解构要按字段名写：「{} = 变量」", fname),
+                         "例如：令 点(横=甲, 纵=乙) = 某点（不按位置绑定）")
+                    } else {
+                        (format!("记录模式要按字段名写：「{} = 值」", fname),
+                         "例如：情形 拆 点(横=0, 纵=乙)：（不按位置匹配）")
+                    };
+                    return Err(self.err_tok(E_UNEXPECTED, msg,
+                                            Some(hint.to_string()), &field_tok, None));
+                }
+                self.advance();                    // =
+                let t = self.cur().clone();
+                if t.kind == "NAME" {
+                    let nxt = self.peek(1).clone();
+                    if nxt.kind == "OP" && tok_is_str(&nxt, "(") {
+                        let sub = self.parse_record_pattern(mode, seen_bindings)?;
+                        fields.push(RecField { name: fname, val: PatVal::Record(sub) });
+                    } else {
+                        self.advance();
+                        let tv = match &t.value {
+                            Value::Str(x) => x.clone(), _ => String::new(),
+                        };
+                        if (mode == "match" && (tv == "_" || tv == "其他")) || tv == "_" {
+                            fields.push(RecField { name: fname, val: PatVal::Wildcard });
+                        } else {
+                            if seen_bindings.contains(&tv) {
+                                return Err(self.err_tok(
+                                    E_UNEXPECTED,
+                                    format!("变量「{}」在记录模式里绑定了两次", tv),
+                                    Some("同一个变量名在一条模式里只能绑定一次；不要的字段写 _"
+                                         .to_string()),
+                                    &t, None));
+                            }
+                            seen_bindings.push(tv.clone());
+                            fields.push(RecField { name: fname, val: PatVal::Bind(tv) });
+                        }
+                    }
+                } else if mode == "match" && self.at_pattern_literal() {
+                    let lit = self.parse_pattern_literal()?;
+                    fields.push(RecField { name: fname, val: PatVal::Literal(lit) });
+                } else {
+                    let (msg, hint) = if mode == "bind" {
+                        ("「令」解构里只能绑定变量、写 _ 丢弃，或嵌套记录模式",
+                         "要比较字段值请用 匹配 的「情形 拆 …」；例如：令 点(横=甲, 纵=_) = 某点")
+                    } else {
+                        ("记录模式里「字段 = 值」只能写变量名（绑定）、_ / 其他（忽略）、字面量（数字/文本/真/假/空）或嵌套记录模式",
+                         "例如：情形 拆 点(横=0, 纵=乙)：")
+                    };
+                    return Err(self.err_tok(E_UNEXPECTED, msg,
+                                            Some(hint.to_string()), &t, None));
+                }
+                if self.at_op(",") {
+                    self.advance();
+                    if self.at_op(")") {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect_op(")")?;
+        Ok(RecPattern { type_name, fields })
+    }
+
+    fn at_pattern_literal(&self) -> bool {
+        let t = self.cur();
+        if matches!(t.kind, "NUMBER" | "STRING") {
+            return true;
+        }
+        if t.kind == "KEYWORD" {
+            let v = match &t.value { Value::Str(x) => x.as_str(), _ => "" };
+            if matches!(v, "真" | "假" | "空") {
+                return true;
+            }
+        }
+        if t.kind == "OP" && tok_is_str(t, "-") {
+            return self.peek(1).kind == "NUMBER";
+        }
+        false
+    }
+
+    fn parse_pattern_literal(&mut self) -> R<J> {
+        let t = self.cur().clone();
+        if t.kind == "NUMBER" {
+            self.advance();
+            return Ok(nj("Num", t.line as i64, t.col as i64,
+                         vec![("value", tok_val_j(&t))]));
+        }
+        if t.kind == "STRING" {
+            self.advance();
+            return Ok(nj("Str", t.line as i64, t.col as i64,
+                         vec![("value", tok_val_j(&t))]));
+        }
+        if t.kind == "KEYWORD" {
+            let v = match &t.value { Value::Str(x) => x.as_str(), _ => "" };
+            match v {
+                "真" => {
+                    self.advance();
+                    return Ok(nj("Num", t.line as i64, t.col as i64,
+                                 vec![("value", J::Bool(true))]));
+                }
+                "假" => {
+                    self.advance();
+                    return Ok(nj("Num", t.line as i64, t.col as i64,
+                                 vec![("value", J::Bool(false))]));
+                }
+                "空" => {
+                    self.advance();
+                    return Ok(nj("Name", t.line as i64, t.col as i64,
+                                 vec![("id", s("空"))]));
+                }
+                _ => {}
+            }
+        }
+        if t.kind == "OP" && tok_is_str(&t, "-") {
+            let minus = self.advance();
+            let nt = self.cur().clone();
+            self.advance();
+            let inner = nj("Num", nt.line as i64, nt.col as i64,
+                           vec![("value", tok_val_j(&nt))]);
+            return Ok(nj("UnaryOp", minus.line as i64, minus.col as i64,
+                         vec![("op", s("-")), ("operand", inner)]));
+        }
+        Err(self.err_tok(E_UNEXPECTED, "这里需要一个字面量", None, &t, None))
+    }
+
+    fn parse_record_binding_assign(&mut self, start: &Tok) -> R<Vec<J>> {
+        let mut seen_bindings: Vec<String> = Vec::new();
+        let pat = self.parse_record_pattern("bind", &mut seen_bindings)?;
+        let op_tok = self.cur().clone();
+        if op_tok.kind == "OP" {
+            if let Value::Str(x) = &op_tok.value {
+                if is_assign_op(x) && x != "=" {
+                    return Err(self.err_tok(
+                        E_UNEXPECTED, "记录解构只能用「=」，不能用复合赋值",
+                        None, &op_tok, None));
+                }
+            }
+        }
+        if !self.at_op("=") {
+            return Err(self.err_tok(
+                E_UNEXPECTED,
+                format!("这里需要一个赋值符号（=、+= 等），但看到了「{}」",
+                        tok_text(&op_tok)),
+                None, &op_tok, None));
+        }
+        self.advance();                        // =
+        let rhs = self.parse_expr(0, true)?;
+        self.record_seq += 1;
+        let line = start.line as i64;
+        let col = start.col as i64;
+        let tmp = format!("__记录_{}__", self.record_seq);
+        let mut out: Vec<J> = vec![nj("Assign", line, col, vec![
+            ("target", nj("Name", line, col, vec![("id", s(&tmp))])),
+            ("op", s("=")),
+            ("value", rhs),
+            ("decl", J::Bool(true)),
+        ])];
+        let tmp_node = nj("Name", line, col, vec![("id", s(&tmp))]);
+        emit_record_binding(&tmp_node, &pat, line, col, &mut out);
+        Ok(out)
     }
 
     fn parse_assign(&mut self, decl: bool) -> R<Node> {
@@ -1882,17 +2085,34 @@ impl Parser {
         }
         // 裸兜底（`情形 其他：` 不带守卫）把剩下的情况全接住，所以必须最后
         let n = cases.len();
-        for (i, c) in cases.iter().enumerate() {
-            if c.wildcard && c.guard.is_none() && i != n - 1 {
-                return Err(self.err_here(
-                    E_UNEXPECTED,
-                    "「情形 其他」要放在最后一条（它把剩下的情况全接住）",
-                    Some(MATCH_HINT.to_string())));
+        let has_record = cases.iter().any(|c| c.record_pattern.is_some());
+        if !has_record {
+            for (i, c) in cases.iter().enumerate() {
+                if c.wildcard && c.guard.is_none() && i != n - 1 {
+                    return Err(self.err_here(
+                        E_UNEXPECTED,
+                        "「情形 其他」要放在最后一条（它把剩下的情况全接住）",
+                        Some(MATCH_HINT.to_string())));
+                }
+            }
+        } else {
+            // M367：含 `拆` 的匹配按 Python/自举同口径指到「情形」这个 token 上
+            for (i, c) in cases.iter().enumerate() {
+                if c.wildcard && c.guard.is_none() && i != n - 1 {
+                    let mut e = ParseErr::new(
+                        E_UNEXPECTED,
+                        "「情形 其他」要放在最后一条（它把剩下的情况全接住）",
+                        c.line as usize, c.col as usize);
+                    e.hint = Some(MATCH_HINT.to_string());
+                    e.underline = Some((c.col as usize, c.end_col));
+                    return Err(e);
+                }
             }
         }
         self.match_seq += 1;
         let tmp = format!("__匹配_{}__", self.match_seq);
-        Ok(desugar_match(&subject, cases, &start, &tmp))
+        let flag = format!("__匹配已_{}__", self.match_seq);
+        Ok(desugar_match(&subject, cases, &start, &tmp, &flag))
     }
 
     /// 解析「匹配」的代码块：里面只能是一串「情形」子块
@@ -1934,6 +2154,25 @@ impl Parser {
     fn parse_case(&mut self) -> R<Case> {
         let start = self.advance();          // 情形
         let t = self.cur().clone();
+        // M367：显式模式前缀「拆」——只在 `拆 <记录机>`（NAME 后跟 NAME）时启用
+        if t.kind == "NAME" && tok_is_str(&t, "拆") && self.peek(1).kind == "NAME" {
+            self.advance();                  // 拆
+            let mut seen_bindings: Vec<String> = Vec::new();
+            let pat = self.parse_record_pattern("match", &mut seen_bindings)?;
+            let guard = if self.at_kw("如果") {
+                self.advance();
+                Some(self.parse_expr(0, true)?)
+            } else {
+                None
+            };
+            self.expect_colon("情形")?;
+            let body = self.parse_block()?;
+            return Ok(Case {
+                wildcard: false, patterns: Vec::new(), guard, body,
+                line: start.line as i64, col: start.col as i64,
+                end_col: start.end_col, record_pattern: Some(pat),
+            });
+        }
         let mut wildcard = false;
         if self.at_kw("如果") {
             wildcard = true;
@@ -1966,7 +2205,8 @@ impl Parser {
         self.expect_colon("情形")?;
         let body = self.parse_block()?;
         Ok(Case { wildcard, patterns, guard, body,
-                  line: start.line as i64, col: start.col as i64 })
+                  line: start.line as i64, col: start.col as i64,
+                  end_col: start.end_col, record_pattern: None })
     }
 
     /// `枚举 <名字>：` —— **解析期脱糖**成「类 + 成员实例」
@@ -2773,8 +3013,236 @@ impl Parser {
     }
 }
 
+fn collect_record_pattern(expr: &J, pat: &RecPattern, line: i64, col: i64,
+                          conds: &mut Vec<J>, binds: &mut Vec<(String, J)>) {
+    conds.push(nj("Call", line, col, vec![
+        ("func", nj("Name", line, col, vec![("id", s("是实例"))])),
+        ("args", J::List(vec![
+            expr.clone(),
+            nj("Name", line, col, vec![("id", s(&pat.type_name))]),
+        ])),
+        ("keywords", J::List(vec![])),
+    ]));
+    for f in &pat.fields {
+        let fattr = nj("Attr", line, col, vec![
+            ("obj", expr.clone()),
+            ("attr", s(&f.name)),
+            ("attr_line", J::Null),
+            ("attr_col", J::Null),
+        ]);
+        match &f.val {
+            PatVal::Wildcard => {}
+            PatVal::Literal(lit) => conds.push(nj("Compare", line, col, vec![
+                ("left", fattr),
+                ("ops", J::List(vec![s("==")])),
+                ("comparators", J::List(vec![lit.clone()])),
+            ])),
+            PatVal::Bind(name) => binds.push((name.clone(), fattr)),
+            PatVal::Record(sub) => {
+                collect_record_pattern(&fattr, sub, line, col, conds, binds)
+            }
+        }
+    }
+}
+
+fn emit_record_binding(expr: &J, pat: &RecPattern, line: i64, col: i64,
+                       out: &mut Vec<J>) {
+    let check = nj("UnaryOp", line, col, vec![
+        ("op", s("非")),
+        ("operand", nj("Call", line, col, vec![
+            ("func", nj("Name", line, col, vec![("id", s("是实例"))])),
+            ("args", J::List(vec![
+                expr.clone(),
+                nj("Name", line, col, vec![("id", s(&pat.type_name))]),
+            ])),
+            ("keywords", J::List(vec![])),
+        ])),
+    ]);
+    let prefix = format!("记录解构「{}」需要类型为「{}」的记录，但拿到「",
+                         pat.type_name, pat.type_name);
+    let got = nj("Call", line, col, vec![
+        ("func", nj("Name", line, col, vec![("id", s("类型"))])),
+        ("args", J::List(vec![expr.clone()])),
+        ("keywords", J::List(vec![])),
+    ]);
+    let inner = nj("BinOp", line, col, vec![
+        ("left", nj("Str", line, col, vec![("value", s(&prefix))])),
+        ("op", s("+")),
+        ("right", got),
+    ]);
+    let msg = nj("BinOp", line, col, vec![
+        ("left", inner),
+        ("op", s("+")),
+        ("right", nj("Str", line, col, vec![("value", s("」"))])),
+    ]);
+    let raise = nj("Raise", line, col, vec![
+        ("value", nj("Call", line, col, vec![
+            ("func", nj("Name", line, col, vec![("id", s("类型错误"))])),
+            ("args", J::List(vec![msg])),
+            ("keywords", J::List(vec![])),
+        ])),
+    ]);
+    out.push(nj("If", line, col, vec![
+        ("branches", J::List(vec![J::List(vec![check, J::List(vec![raise])])])),
+        ("orelse", J::Null),
+    ]));
+    for f in &pat.fields {
+        let fattr = nj("Attr", line, col, vec![
+            ("obj", expr.clone()),
+            ("attr", s(&f.name)),
+            ("attr_line", J::Null),
+            ("attr_col", J::Null),
+        ]);
+        match &f.val {
+            PatVal::Wildcard => {}
+            PatVal::Bind(name) => out.push(nj("Assign", line, col, vec![
+                ("target", nj("Name", line, col, vec![("id", s(name))])),
+                ("op", s("=")),
+                ("value", fattr),
+                ("decl", J::Bool(true)),
+            ])),
+            PatVal::Record(sub) => emit_record_binding(&fattr, sub, line, col, out),
+            PatVal::Literal(_) => {}
+        }
+    }
+}
+
+/// M367：含 `情形 拆 …` 的匹配脱糖（顺序判断 + `__匹配已_N__` 标志）
+fn desugar_match_patterns(subject: &J, cases: Vec<Case>, start: &Tok,
+                          tmp: &str, flag: &str) -> Vec<J> {
+    let line = start.line as i64;
+    let col = start.col as i64;
+    let mut out: Vec<J> = vec![
+        nj("Assign", line, col, vec![
+            ("target", nj("Name", line, col, vec![("id", s(tmp))])),
+            ("op", s("=")),
+            ("value", subject.clone()),
+            ("decl", J::Bool(true)),
+        ]),
+        nj("Assign", line, col, vec![
+            ("target", nj("Name", line, col, vec![("id", s(flag))])),
+            ("op", s("=")),
+            ("value", nj("Num", line, col, vec![("value", J::Bool(false))])),
+            ("decl", J::Bool(true)),
+        ]),
+    ];
+    let mut fallback: Option<Vec<J>> = None;
+    let n = cases.len();
+    for (i, c) in cases.into_iter().enumerate() {
+        let Case { wildcard, patterns, guard, body, line: cline, col: ccol,
+                   end_col: _, record_pattern } = c;
+        if wildcard && guard.is_none() {
+            if i != n - 1 {
+                // Rust 侧在 parse_match 已预检；这里理论上到不了
+                fallback = Some(body);
+                continue;
+            }
+            fallback = Some(body);
+            continue;
+        }
+        let set_flag = nj("Assign", cline, ccol, vec![
+            ("target", nj("Name", cline, ccol, vec![("id", s(flag))])),
+            ("op", s("=")),
+            ("value", nj("Num", cline, ccol, vec![("value", J::Bool(true))])),
+            ("decl", J::Bool(true)),
+        ]);
+        let not_flag = nj("UnaryOp", cline, ccol, vec![
+            ("op", s("非")),
+            ("operand", nj("Name", cline, ccol, vec![("id", s(flag))])),
+        ]);
+        if let Some(pat) = record_pattern {
+            let mut conds: Vec<J> = Vec::new();
+            let mut binds: Vec<(String, J)> = Vec::new();
+            let subj = nj("Name", cline, ccol, vec![("id", s(tmp))]);
+            collect_record_pattern(&subj, &pat, cline, ccol, &mut conds, &mut binds);
+            let mut vals = vec![not_flag];
+            vals.extend(conds);
+            let cond = nj("BoolOp", cline, ccol, vec![
+                ("op", s("与")),
+                ("values", J::List(vals)),
+            ]);
+            let mut stmts: Vec<J> = Vec::new();
+            for (vname, expr) in binds {
+                stmts.push(nj("Assign", cline, ccol, vec![
+                    ("target", nj("Name", cline, ccol, vec![("id", s(&vname))])),
+                    ("op", s("=")),
+                    ("value", expr),
+                    ("decl", J::Bool(true)),
+                ]));
+            }
+            if let Some(g) = guard {
+                let mut inner = body;
+                inner.push(set_flag);
+                stmts.push(nj("If", cline, ccol, vec![
+                    ("branches", J::List(vec![J::List(vec![g, J::List(inner)])])),
+                    ("orelse", J::Null),
+                ]));
+            } else {
+                stmts.extend(body);
+                stmts.push(set_flag);
+            }
+            out.push(nj("If", line, col, vec![
+                ("branches", J::List(vec![J::List(vec![cond, J::List(stmts)])])),
+                ("orelse", J::Null),
+            ]));
+            continue;
+        }
+        // 旧写法混在同一条匹配里：条件照旧（值比较/或/守卫），外面套「非 已 与」
+        let test = if wildcard {
+            guard.unwrap()
+        } else {
+            let mut tests: Vec<J> = Vec::new();
+            for p in patterns {
+                tests.push(nj("Compare", cline, ccol, vec![
+                    ("left", nj("Name", cline, ccol, vec![("id", s(tmp))])),
+                    ("ops", J::List(vec![s("==")])),
+                    ("comparators", J::List(vec![p])),
+                ]));
+            }
+            let mut test = if tests.len() == 1 {
+                tests.remove(0)
+            } else {
+                nj("BoolOp", cline, ccol, vec![
+                    ("op", s("或")), ("values", J::List(tests))])
+            };
+            if let Some(g) = guard {
+                test = nj("BoolOp", cline, ccol, vec![
+                    ("op", s("与")), ("values", J::List(vec![test, g]))]);
+            }
+            test
+        };
+        let cond = nj("BoolOp", cline, ccol, vec![
+            ("op", s("与")),
+            ("values", J::List(vec![not_flag, test])),
+        ]);
+        let mut stmts = body;
+        stmts.push(set_flag);
+        out.push(nj("If", line, col, vec![
+            ("branches", J::List(vec![J::List(vec![cond, J::List(stmts)])])),
+            ("orelse", J::Null),
+        ]));
+    }
+    if let Some(fb) = fallback {
+        out.push(nj("If", line, col, vec![
+            ("branches", J::List(vec![J::List(vec![
+                nj("UnaryOp", line, col, vec![
+                    ("op", s("非")),
+                    ("operand", nj("Name", line, col, vec![("id", s(flag))])),
+                ]),
+                J::List(fb),
+            ])])),
+            ("orelse", J::Null),
+        ]));
+    }
+    out
+}
+
 /// `匹配` 的脱糖：`__匹配_N__ = <待匹配值>` + if/elif 链
-fn desugar_match(subject: &J, cases: Vec<Case>, start: &Tok, tmp: &str) -> Vec<J> {
+fn desugar_match(subject: &J, cases: Vec<Case>, start: &Tok, tmp: &str,
+                 flag: &str) -> Vec<J> {
+    if cases.iter().any(|c| c.record_pattern.is_some()) {
+        return desugar_match_patterns(subject, cases, start, tmp, flag);
+    }
     let line = start.line as i64;
     let col = start.col as i64;
     let bind = nj("Assign", line, col, vec![
@@ -2831,6 +3299,26 @@ fn desugar_match(subject: &J, cases: Vec<Case>, start: &Tok, tmp: &str) -> Vec<J
     out
 }
 
+#[derive(Clone)]
+struct RecPattern {
+    type_name: String,
+    fields: Vec<RecField>,
+}
+
+#[derive(Clone)]
+struct RecField {
+    name: String,
+    val: PatVal,
+}
+
+#[derive(Clone)]
+enum PatVal {
+    Wildcard,
+    Bind(String),
+    Literal(J),
+    Record(RecPattern),
+}
+
 struct Case {
     wildcard: bool,
     patterns: Vec<J>,
@@ -2838,6 +3326,8 @@ struct Case {
     body: Vec<J>,
     line: i64,
     col: i64,
+    end_col: usize,
+    record_pattern: Option<RecPattern>,
 }
 
 /// `J::Node` → `Node`（解析器内部产物恒为节点，取不到就是实现有 bug）

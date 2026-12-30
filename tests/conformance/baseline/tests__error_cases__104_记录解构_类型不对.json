@@ -1,0 +1,667 @@
+{
+  "ast": {
+    "body": [
+      {
+        "col": 1,
+        "fields": [
+          [
+            "横",
+            {
+              "col": 9,
+              "line": 3,
+              "value": 0,
+              "类型": "Num"
+            }
+          ],
+          [
+            "纵",
+            {
+              "col": 9,
+              "line": 4,
+              "value": 0,
+              "类型": "Num"
+            }
+          ]
+        ],
+        "line": 2,
+        "name": "点",
+        "类型": "RecordDef"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 5,
+        "op": "=",
+        "target": {
+          "col": 1,
+          "id": "__记录_1__",
+          "line": 5,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 14,
+          "line": 5,
+          "value": 123,
+          "类型": "Num"
+        },
+        "类型": "Assign"
+      },
+      {
+        "branches": [
+          [
+            {
+              "col": 1,
+              "line": 5,
+              "op": "非",
+              "operand": {
+                "args": [
+                  {
+                    "col": 1,
+                    "id": "__记录_1__",
+                    "line": 5,
+                    "类型": "Name"
+                  },
+                  {
+                    "col": 1,
+                    "id": "点",
+                    "line": 5,
+                    "类型": "Name"
+                  }
+                ],
+                "col": 1,
+                "func": {
+                  "col": 1,
+                  "id": "是实例",
+                  "line": 5,
+                  "类型": "Name"
+                },
+                "keywords": [],
+                "line": 5,
+                "类型": "Call"
+              },
+              "类型": "UnaryOp"
+            },
+            [
+              {
+                "col": 1,
+                "line": 5,
+                "value": {
+                  "args": [
+                    {
+                      "col": 1,
+                      "left": {
+                        "col": 1,
+                        "left": {
+                          "col": 1,
+                          "line": 5,
+                          "value": "记录解构「点」需要类型为「点」的记录，但拿到「",
+                          "类型": "Str"
+                        },
+                        "line": 5,
+                        "op": "+",
+                        "right": {
+                          "args": [
+                            {
+                              "col": 1,
+                              "id": "__记录_1__",
+                              "line": 5,
+                              "类型": "Name"
+                            }
+                          ],
+                          "col": 1,
+                          "func": {
+                            "col": 1,
+                            "id": "类型",
+                            "line": 5,
+                            "类型": "Name"
+                          },
+                          "keywords": [],
+                          "line": 5,
+                          "类型": "Call"
+                        },
+                        "类型": "BinOp"
+                      },
+                      "line": 5,
+                      "op": "+",
+                      "right": {
+                        "col": 1,
+                        "line": 5,
+                        "value": "」",
+                        "类型": "Str"
+                      },
+                      "类型": "BinOp"
+                    }
+                  ],
+                  "col": 1,
+                  "func": {
+                    "col": 1,
+                    "id": "类型错误",
+                    "line": 5,
+                    "类型": "Name"
+                  },
+                  "keywords": [],
+                  "line": 5,
+                  "类型": "Call"
+                },
+                "类型": "Raise"
+              }
+            ]
+          ]
+        ],
+        "col": 1,
+        "line": 5,
+        "orelse": null,
+        "类型": "If"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 5,
+        "op": "=",
+        "target": {
+          "col": 1,
+          "id": "甲",
+          "line": 5,
+          "类型": "Name"
+        },
+        "value": {
+          "attr": "横",
+          "attr_col": null,
+          "attr_line": null,
+          "col": 1,
+          "line": 5,
+          "obj": {
+            "col": 1,
+            "id": "__记录_1__",
+            "line": 5,
+            "类型": "Name"
+          },
+          "类型": "Attr"
+        },
+        "类型": "Assign"
+      }
+    ],
+    "col": 1,
+    "line": 1,
+    "类型": "Program"
+  },
+  "bytecode": {
+    "checksum": "c73ff51e220e1c41ca065bafdc20c60c4288c868111b0415f1a81e1e6dc4e72e",
+    "format": "jishi-bytecode",
+    "payload": {
+      "codes": [
+        {
+          "cellvars": [],
+          "firstlineno": 1,
+          "freevars": [],
+          "instrs": [
+            1,
+            0,
+            0,
+            0,
+            2,
+            1,
+            1,
+            1,
+            0,
+            0,
+            2,
+            1,
+            1,
+            2,
+            0,
+            0,
+            2,
+            1,
+            1,
+            3,
+            0,
+            0,
+            3,
+            9,
+            1,
+            3,
+            0,
+            0,
+            4,
+            9,
+            57,
+            2,
+            0,
+            0,
+            2,
+            1,
+            3,
+            0,
+            0,
+            0,
+            2,
+            1,
+            1,
+            4,
+            0,
+            0,
+            5,
+            14,
+            3,
+            1,
+            0,
+            0,
+            5,
+            1,
+            2,
+            2,
+            0,
+            0,
+            5,
+            1,
+            2,
+            1,
+            0,
+            0,
+            5,
+            1,
+            2,
+            0,
+            0,
+            0,
+            5,
+            1,
+            20,
+            2,
+            -1,
+            0,
+            5,
+            1,
+            14,
+            1,
+            0,
+            0,
+            5,
+            1,
+            17,
+            26,
+            0,
+            0,
+            5,
+            1,
+            2,
+            3,
+            0,
+            0,
+            5,
+            1,
+            1,
+            5,
+            0,
+            0,
+            5,
+            1,
+            2,
+            4,
+            0,
+            0,
+            5,
+            1,
+            2,
+            1,
+            0,
+            0,
+            5,
+            1,
+            20,
+            1,
+            -1,
+            0,
+            5,
+            1,
+            13,
+            0,
+            0,
+            0,
+            5,
+            1,
+            1,
+            6,
+            0,
+            0,
+            5,
+            1,
+            13,
+            0,
+            0,
+            0,
+            5,
+            1,
+            20,
+            1,
+            -1,
+            0,
+            5,
+            1,
+            41,
+            0,
+            0,
+            0,
+            5,
+            1,
+            16,
+            26,
+            0,
+            0,
+            5,
+            1,
+            2,
+            1,
+            0,
+            0,
+            5,
+            1,
+            25,
+            5,
+            0,
+            0,
+            5,
+            1,
+            3,
+            6,
+            0,
+            0,
+            5,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "<模块>",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        }
+      ],
+      "consts": [
+        {
+          "t": "str",
+          "v": "点"
+        },
+        {
+          "t": "str",
+          "v": "横"
+        },
+        {
+          "t": "str",
+          "v": "纵"
+        },
+        {
+          "t": "int",
+          "v": 0
+        },
+        {
+          "t": "int",
+          "v": 123
+        },
+        {
+          "t": "str",
+          "v": "记录解构「点」需要类型为「点」的记录，但拿到「"
+        },
+        {
+          "t": "str",
+          "v": "」"
+        }
+      ],
+      "filename": "tests/error_cases/104_记录解构_类型不对.jsh",
+      "kw_names": [],
+      "main": 0,
+      "names": [
+        "点",
+        "__记录_1__",
+        "是实例",
+        "类型错误",
+        "类型",
+        "横",
+        "甲"
+      ]
+    },
+    "version": 4
+  },
+  "diagnostics": null,
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NAME",
+      "value": "记录",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 4,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NAME",
+      "value": "点",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "记录 点：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "NAME",
+      "value": "横",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "NUMBER",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    横 = 0",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 4,
+      "source_line": "    纵 = 0",
+      "type": "NAME",
+      "value": "纵",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 4,
+      "source_line": "    纵 = 0",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 4,
+      "source_line": "    纵 = 0",
+      "type": "NUMBER",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "    纵 = 0",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "KEYWORD",
+      "value": "令",
+      "类型": "Token"
+    },
+    {
+      "col": 3,
+      "end_col": 3,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "NAME",
+      "value": "点",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 5,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "NAME",
+      "value": "横",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 9,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "NAME",
+      "value": "甲",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "OP",
+      "value": "=",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 16,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "NUMBER",
+      "value": 123,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "令 点(横 = 甲) = 123",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:d04cafc4ecb6ce22",
+  "语料": "tests/error_cases/104_记录解构_类型不对.jsh"
+}

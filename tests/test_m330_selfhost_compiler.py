@@ -128,7 +128,7 @@ def 语料产物(tmp_path_factory):
 
 def test_conformance字节码与诊断两阶段全量一致(语料产物):
     rels, out = 语料产物
-    assert len(rels) == 219
+    assert len(rels) == 222
     失败 = []
     好 = 0
     阶段计数 = {"词法": 0, "语法": 0, "编译": 0}
@@ -152,8 +152,8 @@ def test_conformance字节码与诊断两阶段全量一致(语料产物):
             阶段计数[dg["阶段"]] = 阶段计数.get(dg["阶段"], 0) + 1
             码们.add(dg["码"])
     assert not 失败, f"{len(失败)} 个语料不一致：\n" + "\n".join(失败[:6])
-    assert 好 == 184, 好
-    assert 阶段计数 == {"词法": 10, "语法": 24, "编译": 1}, 阶段计数
+    assert 好 == 186, 好
+    assert 阶段计数 == {"词法": 10, "语法": 25, "编译": 1}, 阶段计数
     assert "E0301" in 码们
 
 

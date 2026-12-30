@@ -305,6 +305,8 @@ class Parser:
         self._with_seq = 0
         #: 「匹配」脱糖时给保存待匹配值的临时变量编号（M34.1）
         self._match_seq = 0
+        #: M367：`令` 记录解构的临时变量编号
+        self._record_seq = 0
 
     # -- 基础工具 ----------------------------------------------------------
 
@@ -743,6 +745,200 @@ class Parser:
         return (i < n and self.tokens[i].type == "OP"
                 and self.tokens[i].value in _ASSIGN_OPS)
 
+    # ------------------------------------------------------------------
+    # M367：记录解构（令）与记录模式（情形 拆）—— 解析期脱糖
+    # ------------------------------------------------------------------
+    def _parse_record_pattern(self, mode: str, seen_bindings: Optional[set] = None):
+        """解析一条记录模式：`点(横=甲, 纵=乙)`（只收命名字段，不做位置绑定）。
+
+        mode = "bind"（`令` 解构：字段值只能是绑定名 / `_` / 嵌套记录模式）
+             = "match"（`情形 拆`：字段值可以是绑定名 / `_`/`其他` / 字面量 / 嵌套记录模式）
+
+        返回 {"type": 记录类型名, "fields": [(字段名, 种类, 值), …]}，
+        种类 ∈ {"bind", "wildcard", "literal", "record"}。
+        """
+        if seen_bindings is None:
+            seen_bindings = set()
+        type_tok = self._expect_name("记录类型名")
+        self._expect_op("(")
+        fields = []
+        seen_fields: set = set()
+        if not self._at_op(")"):
+            while True:
+                field_tok = self._expect_name("字段名")
+                fname = field_tok.value
+                if fname in seen_fields:
+                    self._err(ParseUnexpectedError,
+                              f"字段「{fname}」在记录模式里写了两次",
+                              hint="同一记录模式里每个字段只写一次",
+                              tok=field_tok)
+                seen_fields.add(fname)
+                if not self._at_op("="):
+                    if mode == "bind":
+                        msg = f"「令」的记录解构要按字段名写：「{fname} = 变量」"
+                        hint = ("例如：令 点(横=甲, 纵=乙) = 某点"
+                                "（不按位置绑定）")
+                    else:
+                        msg = f"记录模式要按字段名写：「{fname} = 值」"
+                        hint = ("例如：情形 拆 点(横=0, 纵=乙)："
+                                "（不按位置匹配）")
+                    self._err(ParseUnexpectedError, msg, hint=hint,
+                              tok=field_tok)
+                self._next()                       # =
+                t = self._peek()
+                if t.type == "NAME":
+                    if (self._peek(1).type == "OP"
+                            and self._peek(1).value == "("):
+                        sub = self._parse_record_pattern(mode, seen_bindings)
+                        fields.append((fname, "record", sub))
+                    else:
+                        self._next()
+                        if mode == "match" and t.value in ("_", "其他"):
+                            fields.append((fname, "wildcard", None))
+                        elif t.value == "_":
+                            fields.append((fname, "wildcard", None))
+                        else:
+                            if t.value in seen_bindings:
+                                self._err(
+                                    ParseUnexpectedError,
+                                    f"变量「{t.value}」在记录模式里绑定了两次",
+                                    hint="同一个变量名在一条模式里只能绑定一次；"
+                                         "不要的字段写 _",
+                                    tok=t)
+                            seen_bindings.add(t.value)
+                            fields.append((fname, "bind", t.value))
+                elif mode == "match" and self._at_pattern_literal():
+                    lit = self._parse_pattern_literal()
+                    fields.append((fname, "literal", lit))
+                else:
+                    if mode == "bind":
+                        msg = ("「令」解构里只能绑定变量、写 _ 丢弃，"
+                               "或嵌套记录模式")
+                        hint = ("要比较字段值请用 匹配 的「情形 拆 …」；"
+                                "例如：令 点(横=甲, 纵=_) = 某点")
+                    else:
+                        msg = ("记录模式里「字段 = 值」只能写变量名（绑定）、"
+                               "_ / 其他（忽略）、字面量（数字/文本/真/假/空）"
+                               "或嵌套记录模式")
+                        hint = "例如：情形 拆 点(横=0, 纵=乙)："
+                    self._err(ParseUnexpectedError, msg, hint=hint, tok=t)
+                if self._at_op(","):
+                    self._next()
+                    if self._at_op(")"):
+                        break
+                    continue
+                break
+        self._expect_op(")")
+        return {"type": type_tok.value, "fields": fields}
+
+    def _at_pattern_literal(self) -> bool:
+        t = self._peek()
+        if t.type in ("NUMBER", "STRING"):
+            return True
+        if t.type == "KEYWORD" and t.value in ("真", "假", "空"):
+            return True
+        if t.type == "OP" and t.value == "-":
+            n = self._peek(1)
+            return n.type == "NUMBER"
+        return False
+
+    def _parse_pattern_literal(self) -> A.Node:
+        t = self._peek()
+        if t.type == "NUMBER":
+            self._next()
+            return A.Num(value=t.value, line=t.line, col=t.col)
+        if t.type == "STRING":
+            self._next()
+            return A.Str(value=t.value, line=t.line, col=t.col)
+        if t.type == "KEYWORD" and t.value == "真":
+            self._next()
+            return A.Num(value=True, line=t.line, col=t.col)
+        if t.type == "KEYWORD" and t.value == "假":
+            self._next()
+            return A.Num(value=False, line=t.line, col=t.col)
+        if t.type == "KEYWORD" and t.value == "空":
+            self._next()
+            return A.Name(id="空", line=t.line, col=t.col)
+        if t.type == "OP" and t.value == "-":
+            minus = self._next()
+            nt = self._peek()
+            self._next()
+            inner = A.Num(value=nt.value, line=nt.line, col=nt.col)
+            return A.UnaryOp(op="-", operand=inner, line=minus.line, col=minus.col)
+        self._err(ParseUnexpectedError, "这里需要一个字面量", tok=t)
+
+    def _record_pattern_conditions(self, expr, pat, pos, conds, binds):
+        """收集记录模式的类型/字面量条件与绑定（深度优先、按书写顺序）。"""
+        conds.append(A.Call(
+            func=A.Name(id="是实例", **pos),
+            args=[expr, A.Name(id=pat["type"], **pos)],
+            keywords=[], **pos))
+        for fname, kind, val in pat["fields"]:
+            fattr = A.Attr(obj=expr, attr=fname, attr_line=None, attr_col=None,
+                           **pos)
+            if kind == "wildcard":
+                continue
+            if kind == "literal":
+                conds.append(A.Compare(left=fattr, ops=["=="],
+                                       comparators=[val], **pos))
+            elif kind == "bind":
+                binds.append((val, fattr))
+            elif kind == "record":
+                self._record_pattern_conditions(fattr, val, pos, conds, binds)
+
+    def _record_bind_error_msg(self, type_name: str, expr, pos):
+        prefix = (f"记录解构「{type_name}」需要类型为「{type_name}」的记录，"
+                  f"但拿到「")
+        left = A.Str(value=prefix, **pos)
+        got = A.Call(func=A.Name(id="类型", **pos), args=[expr],
+                     keywords=[], **pos)
+        inner = A.BinOp(left=left, op="+", right=got, **pos)
+        return A.BinOp(left=inner, op="+", right=A.Str(value="」", **pos), **pos)
+
+    def _desugar_record_binding(self, pat, rhs, start) -> list:
+        """`令 点(横=甲, 纵=乙) = 某点` 脱糖：
+
+            __记录_N__ = <右值>
+            如果 非 是实例(__记录_N__, 点):
+                抛出 类型错误("记录解构「点」…")
+            令 甲 = __记录_N__.横
+            令 乙 = __记录_N__.纵
+        """
+        pos = {"line": start.line, "col": start.col}
+        self._record_seq += 1
+        tmp = f"__记录_{self._record_seq}__"
+        out: list = [A.Assign(target=A.Name(id=tmp, **pos), op="=",
+                              value=rhs, decl=True, **pos)]
+
+        def emit(expr, p):
+            check = A.UnaryOp(
+                op="非",
+                operand=A.Call(
+                    func=A.Name(id="是实例", **pos),
+                    args=[expr, A.Name(id=p["type"], **pos)],
+                    keywords=[], **pos),
+                **pos)
+            raise_stmt = A.Raise(
+                value=A.Call(
+                    func=A.Name(id="类型错误", **pos),
+                    args=[self._record_bind_error_msg(p["type"], expr, pos)],
+                    keywords=[], **pos),
+                **pos)
+            out.append(A.If(branches=[(check, [raise_stmt])], orelse=None, **pos))
+            for fname, kind, val in p["fields"]:
+                fattr = A.Attr(obj=expr, attr=fname, attr_line=None,
+                               attr_col=None, **pos)
+                if kind == "wildcard":
+                    continue
+                if kind == "bind":
+                    out.append(A.Assign(target=A.Name(id=val, **pos), op="=",
+                                        value=fattr, decl=True, **pos))
+                elif kind == "record":
+                    emit(fattr, val)
+
+        emit(A.Name(id=tmp, **pos), pat)
+        return out
+
     # 赋值
     def _parse_assign(self, decl: bool) -> A.Node:
         if decl:
@@ -757,6 +953,22 @@ class Parser:
                     tok=star_tok,
                     hint="写成 令 甲, *余 = 列表（星号放中间或末尾），"
                          "或只收集全部：令 余 = 列表")
+            # M367：`令 点(横=甲, 纵=乙) = 某点` —— 记录解构（解析期脱糖）
+            if (self._peek().type == "NAME"
+                    and self._peek(1).type == "OP"
+                    and self._peek(1).value == "("):
+                pat = self._parse_record_pattern("bind")
+                op_tok = self._peek()
+                if op_tok.type == "OP" and op_tok.value in _ASSIGN_OPS and op_tok.value != "=":
+                    self._err(ParseUnexpectedError,
+                              "记录解构只能用「=」，不能用复合赋值", tok=op_tok)
+                if not self._at_op("="):
+                    self._err(ParseUnexpectedError,
+                              f"这里需要一个赋值符号（=、+= 等），但看到了"
+                              f"「{_tok_text(op_tok)}」", tok=op_tok)
+                self._next()                   # =
+                rhs = self._parse_expr()
+                return self._desugar_record_binding(pat, rhs, start)
             target_tok = self._expect_name("变量名")
             target: A.Node = A.Name(id=target_tok.value, line=target_tok.line,
                                     col=target_tok.col)
@@ -1547,9 +1759,25 @@ class Parser:
         return cases
 
     def _parse_case(self) -> tuple:
-        """一条「情形」：模式（可多个，逗号分隔）+ 可选守卫「如果 条件」。"""
+        """一条「情形」：模式（可多个，逗号分隔）+ 可选守卫「如果 条件」。
+
+        M367：`情形 拆 点(横=甲, 纵=乙) [如果 …]：` 走记录模式（第 6 项带回模式）；
+        其它写法（含 `拆` 作普通变量名）完全按旧规则。
+        """
         start = self._next()                       # 情形
         t = self._peek()
+        # M367：显式模式前缀「拆」——只在 `拆 <记录机>`（NAME 后跟 NAME）时启用
+        if (t.type == "NAME" and t.value == "拆"
+                and self._peek(1).type == "NAME"):
+            self._next()                           # 拆
+            pat = self._parse_record_pattern("match")
+            guard = None
+            if self._at_kw("如果"):
+                self._next()
+                guard = self._parse_expr()
+            self._expect_colon("情形")
+            body = self._parse_block()
+            return (False, [], guard, body, start, pat)
         wildcard = False
         # 两种「不带值」的写法：
         #   `情形 其他：`        通配，兜底（不带守卫时必须放最后）
@@ -1584,18 +1812,20 @@ class Parser:
             guard = self._parse_expr()
         self._expect_colon("情形")
         body = self._parse_block()
-        return (wildcard, patterns, guard, body, start)
+        return (wildcard, patterns, guard, body, start, None)
 
     def _desugar_match(self, subject, cases, start) -> list:
         pos = {"line": start.line, "col": start.col}
         self._match_seq += 1
         tmp = f"__匹配_{self._match_seq}__"
+        if any(c[5] is not None for c in cases):
+            return self._desugar_match_patterns(subject, cases, start, tmp, pos)
         bind = A.Assign(target=A.Name(id=tmp, **pos), op="=",
                         value=subject, **pos)
 
         branches: list = []
         orelse: Optional[list] = None
-        for i, (wildcard, patterns, guard, body, ctok) in enumerate(cases):
+        for i, (wildcard, patterns, guard, body, ctok, _pat) in enumerate(cases):
             cpos = {"line": ctok.line, "col": ctok.col}
             if wildcard:
                 if guard is None:
@@ -1629,6 +1859,81 @@ class Parser:
             out.extend(orelse or [])
             return out
         out.append(A.If(branches=branches, orelse=orelse, **pos))
+        return out
+
+    def _desugar_match_patterns(self, subject, cases, start, tmp, pos) -> list:
+        """M367：含 `情形 拆 …` 的匹配脱糖（顺序判断 + `__匹配已_N__` 标志）。
+
+        旧写法（不带 `拆`）仍走上面那条原样脱糖（AST 逐字节不变）；只有出现 `拆` 时
+        才用本路径：每条情形变成独立的 `如果 非 已 与 <条件>：`，命中且守卫通过后
+        把 `已` 置真；`其他` 兜底放在最后 `如果 非 已：`。`拆` 的绑定用 `令` 写在
+        该分支块里（块级作用域：守卫/分支体可见，块外不可见）。
+        """
+        flag = f"__匹配已_{self._match_seq}__"
+        out: list[A.Node] = [A.Assign(target=A.Name(id=tmp, **pos), op="=",
+                                      value=subject, **pos, decl=True),
+                             A.Assign(target=A.Name(id=flag, **pos), op="=",
+                                      value=A.Num(value=False, **pos), decl=True,
+                                      **pos)]
+        fallback: Optional[list] = None
+        n = len(cases)
+        for i, (wildcard, patterns, guard, body, ctok, pat) in enumerate(cases):
+            cpos = {"line": ctok.line, "col": ctok.col}
+            if wildcard and guard is None:
+                if i != n - 1:
+                    self._err(ParseUnexpectedError,
+                              "「情形 其他」要放在最后一条"
+                              "（它把剩下的情况全接住）",
+                              hint=_MATCH_HINT, tok=ctok)
+                fallback = body
+                continue
+            set_flag = A.Assign(target=A.Name(id=flag, **cpos), op="=",
+                                value=A.Num(value=True, **cpos), decl=True,
+                                **cpos)
+            not_flag = A.UnaryOp(op="非", operand=A.Name(id=flag, **cpos),
+                                 **cpos)
+            if pat is not None:
+                conds: list = []
+                binds: list = []
+                self._record_pattern_conditions(A.Name(id=tmp, **cpos), pat,
+                                                cpos, conds, binds)
+                cond = A.BoolOp(op="与", values=[not_flag] + conds, **cpos)
+                stmts: list = []
+                for vname, expr in binds:
+                    stmts.append(A.Assign(target=A.Name(id=vname, **cpos),
+                                          op="=", value=expr, decl=True,
+                                          **cpos))
+                if guard is not None:
+                    inner = list(body) + [set_flag]
+                    stmts.append(A.If(branches=[(guard, inner)],
+                                      orelse=None, **cpos))
+                else:
+                    stmts.extend(body)
+                    stmts.append(set_flag)
+                out.append(A.If(branches=[(cond, stmts)], orelse=None,
+                                **pos))
+                continue
+            # 旧写法混在同一条匹配里：条件照旧（值比较/或/守卫），外面套「非 已 与」
+            if wildcard:
+                test = guard
+            else:
+                tests = [
+                    A.Compare(left=A.Name(id=tmp, **cpos), ops=["=="],
+                              comparators=[p], **cpos)
+                    for p in patterns
+                ]
+                test = tests[0] if len(tests) == 1 else A.BoolOp(
+                    op="或", values=tests, **cpos)
+                if guard is not None:
+                    test = A.BoolOp(op="与", values=[test, guard], **cpos)
+            cond = A.BoolOp(op="与", values=[not_flag, test], **cpos)
+            stmts = list(body) + [set_flag]
+            out.append(A.If(branches=[(cond, stmts)], orelse=None, **pos))
+        if fallback is not None:
+            out.append(A.If(
+                branches=[(A.UnaryOp(op="非", operand=A.Name(id=flag, **pos),
+                                     **pos), fallback)],
+                orelse=None, **pos))
         return out
 
     # 枚举（M34.2）

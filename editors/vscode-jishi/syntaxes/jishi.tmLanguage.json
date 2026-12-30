@@ -19,6 +19,9 @@
 			"include": "#recorddef"
 		},
 		{
+			"include": "#recordpattern"
+		},
+		{
 			"include": "#classdef"
 		},
 		{
@@ -132,6 +135,11 @@
 					"match": "(?<=记录\\s)[\\u4e00-\\u9fffA-Za-z0-9_]+(?=\\s*[：:])"
 				}
 			]
+		},
+		"recordpattern": {
+			"comment": "记录模式前缀「拆」（M367 软关键字——只在「情形 拆 记录(…)」里算模式，不碰普通变量名 拆）",
+			"name": "keyword.control.pattern.jishi",
+			"match": "(?<=情形\\s)拆(?=\\s+[\\u4e00-\\u9fffA-Za-z_])"
 		},
 		"classdef": {
 			"comment": "类 名字[ 继承 基类]: 定义行（begin 到行尾）",

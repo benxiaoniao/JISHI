@@ -35,8 +35,8 @@ EXE = rust_exe_path()
 SEED = ROOT / "selfhost" / "固定种子" / "编译.jbc"
 MANIFEST = ROOT / "selfhost" / "固定种子" / "种子.json"
 TOOL = ROOT / "tools" / "自举固定点.py"
-新种子SHA256 = "4b86cfba3e3f7ddd1ccd62bd43fb1b06e68bcbe419c7c4cd3a186df389a8f638"
-新种子字节 = 1415909
+新种子SHA256 = "32df539a9d950dca2f3e86e0bb2386ccbeac41a632f91bc59646740277120f3d"  # M367 重冻
+新种子字节 = 1493363
 
 清环境 = (
     "JISHI_NO_AOT", "JISHI_NO_TIER1", "JISHI_TIER1_THRESHOLD", "JISHI_NO_TIER2",

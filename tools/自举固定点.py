@@ -19,13 +19,13 @@ Rust 前端源码摘要」一起冻结在 `selfhost/固定种子/`：
 2. **S2** = 用 Rust VM 运行 S1，编译 `selfhost/编译.jsh` → JBC；
 3. **S3** = 用 Rust VM 运行 S2，编译 `selfhost/编译.jsh` → JBC；
 4. 断言 **S1 == S2 == S3 逐字节相同**（固定点），且当前 Rust 前端重编
-   `selfhost/编译.jsh` 仍等于 S1；`--全语料` 再用种子编译器跑 219 条 conformance
+   `selfhost/编译.jsh` 仍等于 S1；`--全语料` 再用种子编译器跑全部 conformance
    语料，与冻结基线（Rust 前端输出）逐字段比对。
 
 ## 用法
 
     python tools/自举固定点.py                 # 校验固定点链
-    python tools/自举固定点.py --全语料         # 追加：种子编译器跑 219 语料对比基线
+    python tools/自举固定点.py --全语料         # 追加：种子编译器跑全部语料对比基线
     python tools/自举固定点.py --冻结           # 重新冻结固定种子（仅取种时手动跑）
     python tools/自举固定点.py --差异 A.jbc B.jbc   # 定位第一处指令级差异
     python tools/自举固定点.py --帮助
@@ -336,7 +336,7 @@ def _语料列表(root: Path) -> list[str]:
 
 
 def _校验全语料(exe: Path, 编译器1: Path, 编译器2: Path, root: Path) -> None:
-    """种子编译器（S1/S2）对 219 条 conformance 语料的输出 == 冻结基线。"""
+    """种子编译器（S1/S2）对全部 conformance 语料的输出 == 冻结基线。"""
     sys.path.insert(0, str(root / "tools"))
     import conformance as C                                      # noqa: PLC0415
     rels = _语料列表(root)
@@ -487,7 +487,7 @@ def _用法() -> str:
     return (
         "用法：python tools/自举固定点.py [选项]\n"
         "      python tools/自举固定点.py                  # 校验固定点链（S1==S2==S3）\n"
-        "      python tools/自举固定点.py --全语料          # 追加：种子编译器跑 219 语料 vs 基线\n"
+        "      python tools/自举固定点.py --全语料          # 追加：种子编译器跑全部语料 vs 基线\n"
         "      python tools/自举固定点.py --冻结            # 重新冻结固定种子（仅取种时手动跑）\n"
         "      python tools/自举固定点.py --原生            # M363：生成自举前端本机 AOT 缓存（编译/词法/语法 .jaot）\n"
         "      python tools/自举固定点.py --原生 --档案 档.jip   # PGO 版编译缓存（词法/语法仍基线）\n"
@@ -546,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"   S3 = {r['S3']}")
         print(f"   固定种子：{种子目录.as_posix()}/{种子文件名}（{r['字节']} 字节）")
         if args.全语料:
-            print("   全语料：种子 S1/S2 对 219 条 conformance 语料输出与基线逐字段一致")
+            print("   全语料：种子 S1/S2 对全部 conformance 语料输出与基线逐字段一致")
         return 0
     except 固定点错误 as e:
         print(f"❌ {e}", file=sys.stderr)

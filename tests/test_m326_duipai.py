@@ -17,7 +17,7 @@
 ## 判据
 
 1. **同结论**：全量跑 `check_engines.py` 与 `对拍.jsh`，归一换行后 stdout 逐字相同、
-   退出码 0；语料 221 / 对拍 217 / 豁免 4 / 不一致 0 / 命中登记 3 条；
+   退出码 0；语料 224 / 对拍 220 / 豁免 4 / 不一致 0 / 命中登记 3 条；
 2. **墙钟不慢于 Python 版**（同机、同并发条件、3 轮取最小；`计时` 串行节，只在
    Rust 发行宿主上判 —— 与 `test_m293` 同规矩）；
 3. **两宿主同结论**（Rust 发行宿主 + Python 树遍历宿主，含已知缺口与豁免样本）；
@@ -134,7 +134,7 @@ def test_列出语料与基准收集顺序逐字一致():
     exp = [str(Path(p).resolve().relative_to(CE.ROOT)).replace("\\", "/")
            for p in CE._corpora()]
     assert got == exp
-    assert len(got) == 221
+    assert len(got) == 224
 
 
 def test_全量对拍结论与check_engines逐字一致(tmp_path):
@@ -169,7 +169,7 @@ def test_全量对拍结论与check_engines逐字一致(tmp_path):
         f"\n--- 对拍.jsh ---\n{_归一(js['out'])[-1200:]}")
     assert py["err"] == "" and js["err"] == ""
     文 = _归一(js["out"])
-    assert "语料 221 个 · 对拍 217 个 · 豁免 4 个 · **不一致 0 个**" in 文
+    assert "语料 224 个 · 对拍 220 个 · 豁免 4 个 · **不一致 0 个**" in 文
     assert "Rust VM 不一致（stdout 或报错渲染）：**0** 个" in 文
     assert "命中「宿主已知缺口」登记：**3** 个（共登记 3 条）" in 文
     assert "登记过期" not in 文

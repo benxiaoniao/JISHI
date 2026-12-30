@@ -84,9 +84,9 @@ def test_全语料Tier1与解释器逐字节相同():
     import conformance as C
 
     conf = {p for _, p in C.collect_corpus()}
-    assert len(conf) == 219, f"conformance 语料数变了：{len(conf)}"
+    assert len(conf) == 222, f"conformance 语料数变了：{len(conf)}"
     corpora = [os.path.relpath(p, ROOT).replace("\\", "/") for p in E._corpora()]
-    assert len(corpora) == 221, f"check_engines 语料数变了：{len(corpora)}"
+    assert len(corpora) == 224, f"check_engines 语料数变了：{len(corpora)}"
     assert conf <= set(corpora), "conformance 语料应是 check_engines 语料的子集"
     skip = set(E.EXEMPT.keys()) | {"examples/projects/排序跑分/排序.jsh"}
     todo = [rel for rel in corpora if rel not in skip]

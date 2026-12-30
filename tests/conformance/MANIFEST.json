@@ -63,13 +63,13 @@
   ],
   "格式版本": 4,
   "生成环境": {
-    "jishi": "0.4.0",
+    "jishi": "0.4.1",
     "python": "3.13.14"
   },
   "类别计数": {
     "examples": 45,
     "frontend": 1,
-    "lang": 166,
+    "lang": 169,
     "stdlib": 7
   },
   "语料": [
@@ -893,6 +893,13 @@
       "路径": "tests/cases/65_方法调用融合_M322.jsh"
     },
     {
+      "id": "tests__cases__66_记录解构与模式",
+      "产物哈希": "sha256:c294cce0c2c6d7b2",
+      "内容哈希": "sha256:a7efdde67c896ba8",
+      "类别": "lang",
+      "路径": "tests/cases/66_记录解构与模式.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -975,6 +982,20 @@
       "内容哈希": "sha256:5bdb855b199741a9",
       "类别": "lang",
       "路径": "tests/error_cases/102_解包_复杂目标数目不对.jsh"
+    },
+    {
+      "id": "tests__error_cases__103_记录模式_字段写重",
+      "产物哈希": "sha256:a328c270175ca137",
+      "内容哈希": "sha256:d381d861d0159b44",
+      "类别": "lang",
+      "路径": "tests/error_cases/103_记录模式_字段写重.jsh"
+    },
+    {
+      "id": "tests__error_cases__104_记录解构_类型不对",
+      "产物哈希": "sha256:42d627b7667fd055",
+      "内容哈希": "sha256:d04cafc4ecb6ce22",
+      "类别": "lang",
+      "路径": "tests/error_cases/104_记录解构_类型不对.jsh"
     },
     {
       "id": "tests__error_cases__10_函数参数个数",
@@ -1607,5 +1628,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 219
+  "语料数": 222
 }

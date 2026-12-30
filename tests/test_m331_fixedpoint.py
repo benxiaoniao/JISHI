@@ -17,7 +17,7 @@
 
 ## 判据
 
-1. 固定种子 sha256 = `4b86cfba...`（M364 重冻；旧 `18442aca...`）且与清单、自举源、Rust 前端快照一致；
+1. 固定种子 sha256 = `32df539a...`（M367 重冻；旧 `4b86cfba...`/`18442aca...`）且与清单、自举源、Rust 前端快照一致；
 2. S1 == S2 == S3（sha256 写进 CHANGELOG/路径图）；
 3. 种子编译器（S1/S2）对 219 conformance 语料输出 == 冻结基线；
 4. `--前端 自举` 的字节码/诊断/运行与默认 Rust 前端逐字节一致；默认仍 rust；
@@ -51,8 +51,8 @@ RUST = rust_exe_path()
 清单文件 = 种子目录 / "种子.json"
 工具 = ROOT / "tools" / "自举固定点.py"
 #: M330 收工时 Rust 前端 + 宿主编出的自举前端 JBC（固定点哈希；记进 CHANGELOG / 路径图）
-固定种子SHA256 = "4b86cfba3e3f7ddd1ccd62bd43fb1b06e68bcbe419c7c4cd3a186df389a8f638"  # M364 重冻（自举源码加 --ast/--显示名）
-固定种子字节 = 1415909
+固定种子SHA256 = "32df539a9d950dca2f3e86e0bb2386ccbeac41a632f91bc59646740277120f3d"  # M367 重冻（记录解构与模式）
+固定种子字节 = 1493363
 
 need_rust = pytest.mark.skipif(
     not RUST.is_file(), reason="M331 固定点链要 rust/target/release/jishi-rs")
@@ -151,7 +151,7 @@ def test_固定点S1等于S2等于S3():
 @need_rust
 def test_种子编译器全语料输出等于基线(tmp_path):
     rels = [rel for _cat, rel in C.collect_corpus()]
-    assert len(rels) == 219
+    assert len(rels) == 222
     # M345：种子编译器产物做只读缓存（钥匙 = 种子字节 + 宿主二进制 + 语料内容；改了任何
     # 一个就重跑；CI 干净检出没有缓存 ⇒ 真跑）。产物仍逐条与冻结基线比，不跳过断言。
     from conftest import 只读产物缓存

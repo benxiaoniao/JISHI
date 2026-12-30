@@ -112,7 +112,7 @@ def 语料产物(tmp_path_factory):
 def test_错误语料解析阶段诊断与基线逐字段一致(语料产物):
     rels, out = 语料产物
     错误们 = [r for r in rels if r.startswith("tests/error_cases/")]
-    assert len(错误们) == 101, f"错误语料应为 101，实得 {len(错误们)}"
+    assert len(错误们) == 103, f"错误语料应为 103，实得 {len(错误们)}"
     失败 = []
     阶段计数 = {"词法": 0, "语法": 0}
     码们 = set()
@@ -139,7 +139,7 @@ def test_错误语料解析阶段诊断与基线逐字段一致(语料产物):
             if got.get("diagnostics") is not None:
                 失败.append(f"{rel}：能过语法却带了 diagnostics")
     assert not 失败, f"{len(失败)} 个错误语料不一致：\n" + "\n".join(失败[:6])
-    assert 阶段计数 == {"词法": 10, "语法": 24}, 阶段计数
+    assert 阶段计数 == {"词法": 10, "语法": 25}, 阶段计数
     assert {"E0101", "E0102", "E0103", "E0104", "E0105", "E0106",
             "E0201", "E0202", "E0203", "E0204", "E0205"} <= 码们, sorted(码们)
 
@@ -150,7 +150,7 @@ def test_错误语料解析阶段诊断与基线逐字段一致(语料产物):
 
 def test_正常语料AST仍全量与基线相同(语料产物):
     rels, out = 语料产物
-    assert len(rels) == 219
+    assert len(rels) == 222
     失败 = []
     n_ok = 0
     for rel in rels:
@@ -163,7 +163,7 @@ def test_正常语料AST仍全量与基线相同(语料产物):
         if d:
             失败.append(_描述差异(rel, d))
     assert not 失败, f"{len(失败)} 个语料 AST 不一致：\n" + "\n".join(失败[:6])
-    assert n_ok == 185, n_ok
+    assert n_ok == 187, n_ok
 
 
 # ---------------------------------------------------------------------------

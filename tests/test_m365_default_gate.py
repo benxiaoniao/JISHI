@@ -118,7 +118,7 @@ def test_闸门数据自洽与决策为保持rust():
     assert mem["自举是rust倍数"] == round(mem["整编_自举_vm_峰值MB"] / mem["整编_rust_峰值MB"], 2)
     art = d["产物体积"]
     assert art["固定种子字节"] == 1415909
-    assert art["固定种子sha256"] == json.loads(MANIFEST.read_text(encoding="utf-8"))["种子"]["sha256"]
+    assert art["固定种子sha256"] == "4b86cfba3e3f7ddd1ccd62bd43fb1b06e68bcbe419c7c4cd3a186df389a8f638"  # M365 当时的种子快照（后站在 M367 重冻）
     assert art["自举编译AOT缓存字节"] == 2905
     assert art["JBC_JSON"]["逐字节一致"] is False and art["JBC_二进制"]["逐字节一致"] is False
     assert "基石库" in art["说明"] or "4 个" in art["说明"] or "4" in art["说明"]

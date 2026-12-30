@@ -168,7 +168,7 @@ def test_conformance比较器认可自举产物_ast全绿(全量产物):
     _rels, out = 全量产物
     # 全量产物是 237 个跟踪文件，按 219 个 conformance 语料逐个比 baseline.ast
     corpus = C.collect_corpus()
-    assert len(corpus) == 219, f"conformance 语料应为 219，实得 {len(corpus)}"
+    assert len(corpus) == 222, f"conformance 语料应为 222，实得 {len(corpus)}"
     失败 = []
     for _cat, rel in corpus:
         got = json.loads((out / f"{C.corpus_id(rel)}.json").read_text(encoding="utf-8"))
@@ -187,7 +187,7 @@ def test_conformance比较器认可自举产物_ast全绿(全量产物):
     r2 = _跑([sys.executable, str(ROOT / "tools" / "conformance.py"),
             "compare", "--from", str(out2), "--stage", "ast"])
     assert r2["rc"] == 0, (r2["out"] + r2["err"])[-1500:]
-    assert "219/219" in r2["out"] and "全部一致" in r2["out"], r2["out"][:500]
+    assert "222/222" in r2["out"] and "全部一致" in r2["out"], r2["out"][:500]
 
 
 # ---------------------------------------------------------------------------
