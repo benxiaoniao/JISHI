@@ -350,6 +350,7 @@ fn usage() {
     eprintln!("      jishi-rs --feedback-selftest  # M352：反馈档案采集/往返/损坏矩阵自检");
     eprintln!("      jishi-rs --tier1-selftest     # M353：Tier 1 基线 JIT 自检（非法 IR 不崩）");
     eprintln!("      jishi-rs 编译 <入口.jsh> [--输出 <文件.jaot>]  # M354：AOT 离线编译（--aot <产物> 运行）");
+    eprintln!("      jishi-rs 剖析 <入口.jsh> [--输出 <文件>] [--json] [--间隔 N]  # M362：热点/去优化报告");
     eprintln!("      jishi-rs --dump-stdlib / --dump-methods / --dump-builtins");
     eprintln!("      jishi-rs 错误 [码]        # 查错误码（R7.1-b）");
     eprintln!("      jishi-rs 源码静态检查 [路径...] [--json]   # 源码检查（R7.1-c）");
@@ -816,6 +817,18 @@ fn main() -> ExitCode {
     // `--执行器 vm/cvm` 明确拒绝（与 dap 同一登记）。
     if args[1] == "调试" || args[1] == "--debug" {
         return ExitCode::from(jishi_ffi::debugger::run_debug(&args[2..]) as u8);
+    }
+    // M362：`jishi 剖析 <入口.jsh> [--输出 <文件>] [--json] [--间隔 N] [--不用jit]`
+    // 或 `jishi --剖析 脚本.jsh` —— 热点/去优化/内联缓存/分配报告（只写报告，不改输出）。
+    if args[1] == "剖析" || args[1] == "--剖析" {
+        if args[1] == "剖析" && args.len() < 3 {
+            eprintln!("用法：jishi 剖析 <入口.jsh> [--输出 <文件>] [--json] [--间隔 N] [--不用jit]");
+            return ExitCode::from(2);
+        }
+        let mut a2: Vec<String> = Vec::with_capacity(args.len());
+        a2.push("--剖析".to_string());
+        a2.extend_from_slice(&args[2..]);
+        return jishi_ffi::run::main_cli(&a2);
     }
     // M205：PNG 解码自检（`jishi --png信息 文件`）—— 给判据用，也给人用
     // （「这个图标为什么设不上」时，先看它能不能解、解出来多大）。

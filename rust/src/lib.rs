@@ -106,6 +106,7 @@ pub mod feedback; // M352：类型反馈与内联缓存档案（.jip）：采集
 pub mod codegen; // M353：共享后端 ①：x86-64 Tier 1 基线整函数编译（JIT）
 pub mod aot;     // M354：AOT 基线产物 .jaot（离线编译 / 装载 / 校验 / 回退）
 pub mod diag;    // M361：优化码诊断定位（状态表/栈映射 → 源 PC/行列；--diag-selftest）
+pub mod profiler; // M362：`jishi 剖析` 产品化剖面（热点/去优化/内联缓存/分配/内联决策）
 pub mod sandbox;    // R7.4：沙箱（sandbox.py 的移植）
 pub mod frame;      // M186：常驻 VM 的帧循环登记表（D110）
                     // ⚠️ 不依赖 `native-window` / wasm：两边都要有。
@@ -814,6 +815,7 @@ pub(crate) struct StrIter {
 pub(crate) fn list_new(items: Vec<Val>) -> Val {
     #[cfg(feature = "vmprofile")]
     crate::vmprof::记分配(crate::vmprof::类_列表, 0);
+    crate::profiler::记分配(crate::profiler::类_列表);
     Val::List(Rc::new(RefCell::new(items)))
 }
 
@@ -866,6 +868,7 @@ pub(crate) fn dict_new(pairs: Vec<(Val, Val)>) -> Val {
     }
     #[cfg(feature = "vmprofile")]
     crate::vmprof::记分配(crate::vmprof::类_字典, 0);
+    crate::profiler::记分配(crate::profiler::类_字典);
     Val::Dict(Rc::new(RefCell::new(d)))
 }
 
@@ -1218,6 +1221,7 @@ pub(crate) fn set_new(items: Vec<Val>) -> Result<Val, JishiError> {
     }
     #[cfg(feature = "vmprofile")]
     crate::vmprof::记分配(crate::vmprof::类_集合, 0);
+    crate::profiler::记分配(crate::profiler::类_集合);
     Ok(Val::Set(Rc::new(RefCell::new(out))))
 }
 
@@ -1280,6 +1284,7 @@ struct Cell {
 fn new_cell() -> JCell {
     #[cfg(feature = "vmprofile")]
     crate::vmprof::记分配(crate::vmprof::类_单元, 0);
+    crate::profiler::记分配(crate::profiler::类_单元);
     Rc::new(RefCell::new(Cell { value: Val::None_, set: false }))
 }
 
@@ -1755,6 +1760,7 @@ pub(crate) fn make_record(rc: &Rc<RecordClass>, args: &[Val],
     let _ = (line, col);
     #[cfg(feature = "vmprofile")]
     crate::vmprof::记分配(crate::vmprof::类_记录, 0);
+    crate::profiler::记分配(crate::profiler::类_记录);
     Ok(Val::Record(Rc::new(RecordVal { class: Rc::clone(rc), values: values.into() })))
 }
 
@@ -3054,6 +3060,8 @@ pub struct VM {
     ir_已走: bool,
     /// M352：反馈采集器（默认 `None`；仅 `JISHI_FEEDBACK_OUT` 或 `JISHI_FEEDBACK=1` 时创建）。
     feedback: Option<Box<crate::feedback::采集器>>,
+    /// M362：`jishi 剖析` 剖面器（默认 `None`；只有 CLI `剖析`/`--剖析` 打开）。
+    剖面: Option<Box<crate::profiler::剖析器>>,
     /// M352：字节码摘要（`.jip` 键绑定；请求采集/载入时由加载入口计算）。
     bytecode_sha256: String,
     /// M352：`JISHI_FEEDBACK_IN` 读入并通过校验的档案（M352 只装载校验，M356 起消费）。
@@ -3075,6 +3083,24 @@ impl Drop for VM {
         if let Some(p) = self.prof.take() {
             p.finish();
         }
+    }
+}
+
+/// M362：把 Tier 2 / AOT-PGO 的全局守卫号还原成 `(原因, 行, 列)`（去优化报告用）。
+#[cfg(feature = "jit")]
+fn 守卫原因(
+    cf: &crate::codegen::已编函数,
+    module: &Module,
+    code_idx: usize,
+    g: u64,
+) -> (String, Option<i64>, Option<i64>) {
+    if let Some(d) = cf.守卫描述(g as u32) {
+        let (行, 列) = crate::diag::状态定位(module, code_idx, d.状态)
+            .map(|(_, l, c)| (Some(l), Some(c)))
+            .unwrap_or((None, None));
+        (d.种类.to_string(), 行, 列)
+    } else {
+        (format!("守卫#{g}"), None, None)
     }
 }
 
@@ -3128,6 +3154,7 @@ impl VM {
             ir_单步: false,
             ir_已走: false,
             feedback: crate::feedback::按环境造采集器().map(Box::new),
+            剖面: None,
             bytecode_sha256: String::new(),
             loaded_feedback: None,
             #[cfg(feature = "jit")]
@@ -3146,6 +3173,39 @@ impl VM {
     pub fn 设jit(&mut self, 开: bool) {
         self.jit.设开(开);
         self.tier1.设开(开);
+    }
+
+    /// M362：打开 `jishi 剖析` 剖面（默认关闭；由 CLI `剖析`/`--剖析` 调）。
+    pub fn 开启剖析(&mut self, 选项: crate::profiler::选项) {
+        let 名们: Vec<String> = self.module.codes.iter().map(|c| c.name.clone()).collect();
+        let 脚名 = self.module.filename.clone();
+        self.剖面 = Some(Box::new(crate::profiler::剖析器::新(&脚名, 名们, 选项)));
+        crate::profiler::设分配计数(true);
+    }
+
+    /// M362：剖面是否开着（给主循环/缓存钩子做快速判断）。
+    #[inline]
+    pub fn 剖析开着(&self) -> bool {
+        self.剖面.is_some()
+    }
+
+    /// M362：生成剖析报告（把剖面器收尾采样后渲染为中文文本或 JSON）。
+    /// 调用后剖面关闭、类别分配计数停止；不改程序输出与退出码。
+    pub fn 生成剖析报告(&mut self) -> String {
+        crate::profiler::设分配计数(false);
+        let Some(mut p) = self.剖面.take() else {
+            return String::new();
+        };
+        p.设档案摘要(self.loaded_feedback.as_ref().map(crate::profiler::摘要自档案));
+        let 文 = p.报告(&self.module);
+        文
+    }
+
+    #[inline]
+    fn 记去优化(&mut self, 函数: &str, 原因: &str, 行: Option<i64>, 列: Option<i64>) {
+        if let Some(p) = self.剖面.as_mut() {
+            p.记录去优化(函数, 原因, 行, 列);
+        }
     }
 
     /// M354：装入已校验的 AOT 产物（`None` = 不启用）。
@@ -3183,6 +3243,11 @@ impl VM {
         if let Some(ncf) = 数值 {
             if let Some(v) = self.tier1.试跑数值任意(&ncf, &模块, 实参, f.code_idx) {
                 return Some(v);
+            }
+            {
+                let g = self.tier1.上次守卫();
+                let (因, 行, 列) = 守卫原因(&ncf, &模块, f.code_idx, g);
+                self.记去优化(&f.name, &因, 行, 列);
             }
             // M361：调试口径把去优化状态经状态表/栈映射还原到源码行（只诊断）
             if self.jit.调试么() {
@@ -3296,6 +3361,9 @@ impl VM {
         };
         let fi = self.frames.len();
         self.frames.push(frame);
+        if let Some(p) = self.剖面.as_mut() {
+            p.进入(main_idx, false, self.frames.len());
+        }
         fi
     }
 
@@ -3309,6 +3377,7 @@ impl VM {
     /// 旧指令堆因此活着。加载包是罕见操作，一次深拷贝不值一提。
     pub(crate) fn 追加模块(&mut self, 新: Module) -> usize {
         let builtins = new_builtins();
+        let 新码名们: Vec<String> = 新.codes.iter().map(|c| c.name.clone()).collect();
         let 主 = Rc::make_mut(&mut self.module);
         let cb = 主.consts.len();
         主.consts.extend(新.consts);
@@ -3327,6 +3396,9 @@ impl VM {
                 c.codes_base = gb;
             }
             主.codes.push(码);
+        }
+        if let Some(p) = self.剖面.as_mut() {
+            p.加代码们(新码名们);
         }
         // 全局槽位：新模块的 names 追加在后面（`LOAD_GLOBAL` 用 `ins.a` 当槽位）
         self.globals.extend(新.names.iter().map(|n| builtins.get(n).cloned()));
@@ -3636,6 +3708,11 @@ impl VM {
                 if let Some(v) = self.tier1.试跑数值(&cf, &模块, 实参, f.code_idx) {
                     return Some(v);
                 }
+                {
+                    let g = self.tier1.上次守卫();
+                    let (因, 行, 列) = 守卫原因(&cf, &模块, f.code_idx, g);
+                    self.记去优化(&f.name, &因, 行, 列);
+                }
                 if self.jit.调试么() {
                     eprintln!(
                         "[jit] tier2 代码 {}（{}）去优化：守卫#{}（交回下一层）",
@@ -3751,6 +3828,11 @@ impl VM {
             }
         };
         let 果 = self.tier1.试跑数值(&cf, &模块, 实参, f.code_idx);
+        if 果.is_none() {
+            let g = self.tier1.上次守卫();
+            let (因, 行, 列) = 守卫原因(&cf, &模块, f.code_idx, g);
+            self.记去优化(&code.name, &因, 行, 列);
+        }
         if 果.is_none() && self.jit.调试么() {
             let g = self.tier1.上次守卫();
             let 描 = if g == 0 {
@@ -3832,6 +3914,9 @@ impl VM {
             }
         };
         let 果 = self.tier1.试跑(&cf, &模块, &self.globals, 实参, f.code_idx);
+        if 果.is_none() {
+            self.记去优化(&code.name, "Tier 1 守卫失败", None, None);
+        }
         if 果.is_none() && self.jit.调试么() {
             eprintln!("[jit] tier1 代码 {}（{}）去优化，交回解释器", f.code_idx, code.name);
         }
@@ -3977,9 +4062,22 @@ impl VM {
                                 });
                             if 是直接调用 {
                                 if let Some(被调) = module.codes.get(f.code_idx) {
-                                    if let Some(体) = crate::jit::可内联(
+                                    let 可 = crate::jit::可内联(
                                         &被调.instrs, &module.consts, 实参, f.id,
-                                    ) {
+                                    );
+                                    match &可 {
+                                        Some(_) => {
+                                            if let Some(p) = self.剖面.as_mut() {
+                                                p.记录内联(&c.name, &被调.name, true, "小函数（≤64 步）");
+                                            }
+                                        }
+                                        None => {
+                                            if let Some(p) = self.剖面.as_mut() {
+                                                p.记录内联(&c.name, &被调.name, false, "形态不支持/超步数/有分支");
+                                            }
+                                        }
+                                    }
+                                    if let Some(体) = 可 {
                                         if self.jit.调试么() {
                                             eprintln!(
                                                 "[jit] 抬头 {抬头}：内联 `{}`（全局槽 {槽号}，{实参} 个实参）",
@@ -4592,6 +4690,13 @@ impl VM {
                 // 溢出 / 除零 / `MIN / -1`：`值` 没被写回 ⇒ 局部变量还是进 JIT
                 // 之前的样子，解释器会从抬头把这个循环**重跑一遍**（它用 i128）。
                 // 这个循环以后不再进 JIT —— 同一个地方卡两次只是白烧 CPU。
+                if let Some(p) = self.剖面.as_mut() {
+                    let 名 = module.codes.get(code_idx).map(|c| c.name.clone()).unwrap_or_default();
+                    let 行 = module.codes.get(code_idx)
+                        .and_then(|c| c.instrs.get(抬头))
+                        .map(|i| i.line);
+                    p.记录去优化(&名, "循环中途去优化（溢出/除零/类型）", 行, None);
+                }
                 if self.jit.调试么() {
                     eprintln!("[jit] 抬头 {抬头}：中途去优化，这个循环以后走解释器");
                 }
@@ -4999,6 +5104,14 @@ impl VM {
             let pc = ip;
             ip += 1;
 
+            // M362：`jishi 剖析` 指令/行/采样钩子（默认关闭 ⇒ 只多一次 is_some 判断）
+            if self.剖面.is_some() {
+                let 帧深 = self.frames.len();
+                if let Some(p) = self.剖面.as_mut() {
+                    p.记指令(code_idx, pc, ins.op, 帧深);
+                }
+            }
+
             // M352：反馈采集（默认 `None`，仅按需开启）—— 到达该指令点时的栈顶标签
             // （即前一条指令的结果 / 当前指令的操作数；M356–M358 的特化排序用）。
             if self.feedback.is_some() {
@@ -5337,6 +5450,10 @@ impl VM {
                     // 已经 `ip += 1` 了），抬头就是它跳回去的地方。
                     #[cfg(feature = "jit")]
                     if t < ip && self.jit.开着() && self.jit.记一步(code_idx, ip - 1) {
+                        let 曾编好 = matches!(
+                            self.jit.取(code_idx, ip - 1),
+                            Some(Some(_))
+                        );
                         if let Some(新ip) = {
                             // 借一下 module 再交出去：`试jit` 要 `&Module` 而外层要
                             // `&mut self`。用一个**局部 Rc** 中转（只活这一句，
@@ -5347,6 +5464,16 @@ impl VM {
                         } {
                             ip = 新ip;
                             continue;
+                        }
+                        if 曾编好 {
+                            // M362：已编好的循环这次没进（守卫不符 / 元素类型变化）
+                            if self.剖面.is_some() {
+                                let 名 = self.module.codes.get(code_idx)
+                                    .map(|c| c.name.clone()).unwrap_or_default();
+                                let 行 = self.module.codes.get(code_idx)
+                                    .and_then(|c| c.instrs.get(t)).map(|i| i.line);
+                                self.记去优化(&名, "循环守卫失败（退回解释器）", 行, None);
+                            }
                         }
                     }
                     ip = t;
@@ -5494,14 +5621,17 @@ impl VM {
                                 if let Some(func) = 命中函数 {
                                     #[cfg(feature = "vmprofile")]
                                     if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
+                                    if let Some(p) = self.剖面.as_mut() { p.记缓存(true); }
                                     直调 = Some((func, inst_rc));
                                 } else if let Some(v) = 命中其它 {
                                     #[cfg(feature = "vmprofile")]
                                     if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
+                                    if let Some(p) = self.剖面.as_mut() { p.记缓存(true); }
                                     属性值 = Some(v);
                                 } else {
                                     #[cfg(feature = "vmprofile")]
                                     if let Some(p) = self.prof.as_mut() { p.on_ic(false); }
+                                    if let Some(p) = self.剖面.as_mut() { p.记缓存(false); }
                                     // 缓存未命中：字段 → 类变量 → 类方法（与 GET_ATTR 同序）
                                     let mut 找到 = false;
                                     let mut 快方法: Option<Rc<Func>> = None;
@@ -6231,6 +6361,7 @@ impl VM {
                     let name = self.module.codes[code_idx].name.clone();
                     #[cfg(feature = "vmprofile")]
                     crate::vmprof::记分配(crate::vmprof::类_闭包, 0);
+                    crate::profiler::记分配(crate::profiler::类_闭包);
                     self.stack.push(Val::Func(Rc::new(Func {
                         name, code_idx, cells, defaults, id: next_obj_id(),
                         t2可试: std::cell::Cell::new(0),
@@ -6298,12 +6429,14 @@ impl VM {
                         if let Some(值) = 命中值 {
                             #[cfg(feature = "vmprofile")]
                             if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
+                            if let Some(p) = self.剖面.as_mut() { p.记缓存(true); }
                             self.stack.pop();
                             self.stack.push(值);
                             continue;
                         }
                         #[cfg(feature = "vmprofile")]
                         if let Some(p) = self.prof.as_mut() { p.on_ic(false); }
+                        if let Some(p) = self.剖面.as_mut() { p.记缓存(false); }
                     }
                     // M334：记下「这个对象是不是刚从某个局部变量读出来的」——
                     // 属性查找失败时若局部变量同名于一个已导入模块，点名遮蔽。
@@ -6344,9 +6477,11 @@ impl VM {
                         if let Some(v) = 命中 {
                             #[cfg(feature = "vmprofile")]
                             if let Some(p) = self.prof.as_mut() { p.on_ic(true); }
+                            if let Some(p) = self.剖面.as_mut() { p.记缓存(true); }
                             self.stack.push(v);
                             continue;
                         }
+                        if let Some(p) = self.剖面.as_mut() { p.记缓存(false); }
                     }
                     // 🔴 M215：**实例字段命中的内联快路径**。
                     let 可缓存 = if let Val::Instance(inst) = &obj {
@@ -7081,12 +7216,18 @@ impl VM {
         if let Some(p) = self.prof.as_mut() {
             p.on_call(sub_idx, self.frames.len() + 1);
         }
+        if let Some(p) = self.剖面.as_mut() {
+            p.进入(sub_idx, true, self.frames.len() + 1);
+        }
         self.frames.push(nf);
         Ok(())
     }
 
     fn pop_frame(&mut self) {
         if let Some(mut f) = self.frames.pop() {
+            if let Some(p) = self.剖面.as_mut() {
+                p.离开(f.code_idx);
+            }
             f.locals.clear();
             f.locals_set.clear();
             f.cells.clear();
@@ -7192,6 +7333,9 @@ impl VM {
         #[cfg(feature = "vmprofile")]
         if let Some(p) = self.prof.as_mut() {
             p.on_call(sub_idx, self.frames.len() + 1);
+        }
+        if let Some(p) = self.剖面.as_mut() {
+            p.进入(sub_idx, true, self.frames.len() + 1);
         }
         self.frames.push(nf);
         Ok(())
@@ -7324,6 +7468,7 @@ impl VM {
                 }
                 #[cfg(feature = "vmprofile")]
                 crate::vmprof::记分配(crate::vmprof::类_实例, 0);
+                crate::profiler::记分配(crate::profiler::类_实例);
                 return Ok(Rc::new(RefCell::new(Instance {
                     id: next_obj_id(),
                     class: class.clone(), fields, 版本: 0,
@@ -7333,6 +7478,7 @@ impl VM {
         }
         #[cfg(feature = "vmprofile")]
         crate::vmprof::记分配(crate::vmprof::类_实例, 0);
+        crate::profiler::记分配(crate::profiler::类_实例);
         let inst = Rc::new(RefCell::new(Instance {
             id: next_obj_id(),
             class: class.clone(), fields: fasthash::快表::default(), 版本: 0,

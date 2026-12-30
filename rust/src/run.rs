@@ -70,6 +70,11 @@ struct Opts {
     /// 为什么要有：① 判据要「同一条脚本、同一个二进制、只差这一个开关」的对照；
     /// ② JIT 是**内存安全级**的东西，出事是段错误 —— 排障时第一件事就是关掉它看看。
     不用jit: bool,
+    /// M362：`jishi 剖析` / `--剖析` —— 打开产品化剖面，跑完把报告写 stderr/文件。
+    剖析: bool,
+    剖析输出: Option<String>,
+    报告json: bool,
+    剖析间隔: u64,
     version: bool,
     rest: Vec<String>,
 }
@@ -80,11 +85,32 @@ pub fn main_cli(args: &[String]) -> ExitCode {
     //    「它不属于任何进程了」的第一个时刻就是这里 —— 顺手清掉。
     crate::selfupdate::清升级残留();
     let mut o = Opts { timeout: 5.0, ..Default::default() };
+    let 是剖析 = args.iter().any(|x| x == "--剖析" || x == "剖析");
     let mut i = 0;
     let mut seen_file = false;
     while i < args.len() {
         let a = args[i].clone();
         match a.as_str() {
+            "--剖析" => o.剖析 = true,
+            "--输出" | "--output" if 是剖析 || o.剖析 => {
+                match args.get(i + 1) {
+                    Some(v) => { o.剖析输出 = Some(v.clone()); i += 1; }
+                    None => {
+                        eprintln!("「--输出」后面要跟剖析报告文件路径");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            "--间隔" if 是剖析 || o.剖析 => {
+                match args.get(i + 1).and_then(|v| v.parse::<u64>().ok()) {
+                    Some(v) if v >= 1 => { o.剖析间隔 = v; i += 1; }
+                    _ => {
+                        eprintln!("「--间隔」后面要跟一个正整数（采样间隔，默认 128）");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            "--json" if 是剖析 || o.剖析 => o.报告json = true,
             "-i" | "--repl" => o.repl = true,
             "--ast" => o.ast = true,
             "--check" => o.check = true,
@@ -313,6 +339,38 @@ pub(crate) fn 名字清单hint(名们: &[String]) -> String {
     format!("\n文件里定义过的名字：{}", 名们.join("、"))
 }
 
+/// M362：把 CLI 的剖析开关变成 `profiler::选项`（默认关；只有 `剖析`/`--剖析` 开）。
+fn 构造剖析选项(o: &Opts) -> Option<crate::profiler::选项> {
+    if !o.剖析 {
+        return None;
+    }
+    Some(crate::profiler::选项 {
+        输出: o.剖析输出.as_ref().map(PathBuf::from),
+        报告json: o.报告json,
+        间隔: if o.剖析间隔 == 0 { 128 } else { o.剖析间隔 },
+    })
+}
+
+/// M362：生成并输出剖析报告（`--输出 <文件>` 写文件；否则打 stderr）。
+/// 只写报告，不改程序 stdout / 退出码。
+fn 输出剖析报告(vm: &mut crate::VM, o: &Opts) {
+    let Some(cfg) = 构造剖析选项(o) else { return };
+    let 文 = vm.生成剖析报告();
+    match &cfg.输出 {
+        Some(p) => {
+            if let Some(父) = p.parent() {
+                if !父.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(父);
+                }
+            }
+            if let Err(e) = std::fs::write(p, 文.as_bytes()) {
+                eprintln!("剖析报告写不进「{}」：{e}", p.display());
+            }
+        }
+        None => eprint!("{文}"),
+    }
+}
+
 fn run_file(o: &Opts) -> ExitCode {
     // M177：告诉 `窗口` 脚本在哪儿 —— 装好的程序工作目录是安装目录，
     // 而页面文件跟脚本放一起（`app/`）。见 `window::绝对路径` 的说明。
@@ -468,17 +526,26 @@ fn run_file(o: &Opts) -> ExitCode {
     if let Some(路径) = o.aot.as_deref() {
         crate::aot::尝试装载(&mut vm, 路径, &module, &filename);
     }
+    // M362：`剖析` / `--剖析` 打开剖面（默认关；不改变程序输出与退出码）
+    if let Some(opt) = 构造剖析选项(o) {
+        vm.开启剖析(opt);
+    }
     crate::set_stream_output(&mut vm, true);
     match vm.run() {
         // 输出已经随写随到终端，这里**不再补打**（否则会重复一遍）。
         Ok(()) => {
+            输出剖析报告(&mut vm, o);
             // M343 自检口：程序正常跑完后设了 JISHI_TEST_PANIC 就主动 panic（wasm 不带 crash 模块）
             #[cfg(not(target_arch = "wasm32"))]
             crate::crash::触发测试恐慌();
             ExitCode::SUCCESS
         }
         // 出错前打印过的内容同样已经出去了，只补报错本身。
-        Err(e) => report(&e, &filename, &lines, o.json_errors),
+        Err(e) => {
+            let 码 = report(&e, &filename, &lines, o.json_errors);
+            输出剖析报告(&mut vm, o);
+            码
+        }
     }
 }
 
@@ -494,10 +561,15 @@ fn run_bytecode(data: &[u8], o: &Opts) -> ExitCode {
     };
     #[cfg(feature = "jit")]
     vm.设jit(!o.不用jit);
+    // M362：剖析（`--load-bytecode` 路径也支持；报告同样只走 stderr/文件）
+    if let Some(opt) = 构造剖析选项(o) {
+        vm.开启剖析(opt);
+    }
     // M150：与脚本路径同一条边界（见上面那段注释）。
     crate::set_stream_output(&mut vm, true);
     match vm.run() {
         Ok(()) => {
+            输出剖析报告(&mut vm, o);
             #[cfg(not(target_arch = "wasm32"))]
             crate::crash::触发测试恐慌();
             ExitCode::SUCCESS
@@ -514,6 +586,7 @@ fn run_bytecode(data: &[u8], o: &Opts) -> ExitCode {
             } else {
                 eprint!("{}", crate::render_error(&vm, &e));
             }
+            输出剖析报告(&mut vm, o);
             ExitCode::from(1)
         }
     }
