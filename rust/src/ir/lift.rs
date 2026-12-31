@@ -16,6 +16,9 @@ use crate::{op, Code, Instr, Module};
 /// 静态分析结果（内部）。
 struct 分析 {
     n: usize,
+    /// M369：跳过的前导 PC 数（AOT 标注特化用：跳过编译器发射的 `检查实参` 前导；
+    /// 只用于数值计划构建，正常 IR/IR 解释器仍保留前导检查）。
+    跳过: usize,
     kw_names: Vec<Vec<String>>,
     kw_base: usize,
     heights: Vec<Option<i64>>,
@@ -38,8 +41,14 @@ struct 字块 {
 
 impl 分析 {
     fn 新(code: &Code, kw_names: &[Vec<String>], kw_base: usize) -> Self {
+        分析::新_跳过(code, kw_names, kw_base, 0)
+    }
+
+    fn 新_跳过(code: &Code, kw_names: &[Vec<String>], kw_base: usize,
+               跳过: usize) -> Self {
         分析 {
             n: code.instrs.len(),
+            跳过,
             kw_names: kw_names.to_vec(),
             kw_base,
             heights: vec![None; code.instrs.len()],
@@ -100,6 +109,11 @@ impl 分析 {
                 None
             };
             let Some((pc, h, blocks, 低)) = 下一状态 else { break };
+            if pc < self.跳过 {
+                // 跳过的前导指令：栈高不变、直接走到下一条（PC 号保持原样）
+                self.边(pc, pc as i64 + 1, h, blocks, 低);
+                continue;
+            }
             let ins = self.irst[pc].clone();
             let 名 = jishi_frontend::opcodes::OP_NAMES.get(ins.op as usize).copied().unwrap_or("?");
             match ins.op {
@@ -343,9 +357,16 @@ pub(crate) fn 提升模块(module: &Module) -> Result<模块, String> {
 }
 
 pub(crate) fn 提升函数(module: &Module, 代码号: usize, code: &Code) -> Result<函数, String> {
+    提升函数_跳过(module, 代码号, code, 0)
+}
+
+/// M369：跳过前 `跳过数` 条前导字节码（AOT 标注特化的数值计划用）——
+/// 静态栈高/PC 编号/状态表都保持原始字节码编号，只不在 IR 里生成前导指令。
+pub(crate) fn 提升函数_跳过(module: &Module, 代码号: usize, code: &Code,
+                             跳过数: usize) -> Result<函数, String> {
     let n = code.instrs.len();
     let (heights, ambig, succ) =
-        match 分析::新(code, &module.kw_names, code.kw_base).跑() {
+        match 分析::新_跳过(code, &module.kw_names, code.kw_base, 跳过数).跑() {
             Ok(x) => x,
             Err(e) => return Err(format!("代码块 #{}「{}」：{e}", 代码号, code.name)),
         };
@@ -492,6 +513,9 @@ pub(crate) fn 提升函数(module: &Module, 代码号: usize, code: &Code) -> Re
         let pcs = blocks[b].pc们.clone();
         let mut 结束 = false;
         for &pc in &pcs {
+            if pc < 跳过数 {
+                continue;
+            }
             let ins = code.instrs[pc].clone();
             let (行, 列) = (ins.line, ins.col);
             let mut 发 = |操作: 操作,

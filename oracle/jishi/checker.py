@@ -966,8 +966,13 @@ def _遮蔽模块(program: A.Program, lang: LangData) -> list[Issue]:
 
 def check_program(program: A.Program,
                   lang: Optional[LangData] = None,
-                  extra_known: Optional[set[str]] = None) -> list[Issue]:
-    """对一棵已解析的 AST 跑全部检查，按位置排序返回。"""
+                  extra_known: Optional[set[str]] = None,
+                  type_check: bool = False) -> list[Issue]:
+    """对一棵已解析的 AST 跑全部检查，按位置排序返回。
+
+    `type_check=True`（M369，可选 `--类型检查`）：追加静态类型检查的 E04xx
+    问题（默认 False，既有输出零变化）。
+    """
     lang = lang or LangData()
     issues: list[Issue] = []
     issues += _未定义名(program, lang, extra_known)
@@ -985,6 +990,10 @@ def check_program(program: A.Program,
     issues += _先用后定义(program)
     # M334 / 中文字形数据集 #4：局部变量遮住模块
     issues += _遮蔽模块(program, lang)
+    # M369：可选静态类型检查（默认关；不改默认语义）
+    if type_check:
+        from . import typecheck as _tc
+        issues += _tc.check_program(program)
     issues.sort(key=lambda i: (i.line, i.col, i.code))
     return issues
 
@@ -1006,7 +1015,8 @@ def _漏写令(program: A.Program) -> list[Issue]:
 
 def check_source(text: str, filename: str = "<检查>",
                  lang: Optional[LangData] = None,
-                 extra_known: Optional[set[str]] = None) -> list[Issue]:
+                 extra_known: Optional[set[str]] = None,
+                 type_check: bool = False) -> list[Issue]:
     """检查一段源码文本。**语法错也当一条问题返回**（不往外抛）。"""
     try:
         program = parse_source(text, filename)
@@ -1017,7 +1027,7 @@ def check_source(text: str, filename: str = "<检查>",
             line=e.line or 1, col=e.col or 1,
             message=message, hint=e.hint or "",
         )]
-    return check_program(program, lang, extra_known)
+    return check_program(program, lang, extra_known, type_check)
 
 
 def _找包目录(p: Path) -> Optional[Path]:
@@ -1060,7 +1070,8 @@ def 包上下文(p: str | Path) -> set[str]:
 
 
 def check_file(path: str | Path,
-               lang: Optional[LangData] = None) -> list[Issue]:
+               lang: Optional[LangData] = None,
+               type_check: bool = False) -> list[Issue]:
     """检查一个 `.jsh` 文件（M334：自动带上同包兄弟模块的定义名）。"""
     p = Path(path)
     try:
@@ -1068,7 +1079,7 @@ def check_file(path: str | Path,
     except OSError as e:
         return [Issue(code="check.read", level=LEVEL_ERROR, line=1, col=1,
                       message=f"读不了文件：{e}", hint="")]
-    return check_source(text, str(p), lang, 包上下文(p))
+    return check_source(text, str(p), lang, 包上下文(p), type_check)
 
 
 #: 目录扫描时跳过的目录名（与工作区符号索引同一口径）
@@ -1093,7 +1104,8 @@ def iter_jsh_files(root: str | Path) -> Iterator[Path]:
 
 
 def check_paths(paths: Iterable[str | Path],
-                lang: Optional[LangData] = None) -> list[tuple[Path, Issue]]:
+                lang: Optional[LangData] = None,
+                type_check: bool = False) -> list[tuple[Path, Issue]]:
     """批量检查（文件或目录），返回 [(文件, 问题)]，按文件、位置排序。"""
     lang = lang or LangData()
     out: list[tuple[Path, Issue]] = []
@@ -1104,7 +1116,7 @@ def check_paths(paths: Iterable[str | Path],
             if key in seen:
                 continue
             seen.add(key)
-            for issue in check_file(path, lang):
+            for issue in check_file(path, lang, type_check):
                 out.append((path, issue))
     out.sort(key=lambda pair: (str(pair[0]), pair[1].line, pair[1].col, pair[1].code))
     return out

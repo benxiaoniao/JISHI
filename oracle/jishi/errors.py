@@ -505,6 +505,40 @@ class SemanticDeclError(SemanticError):
 
 
 # ---------------------------------------------------------------------------
+# 静态类型检查 E04xx（M369，可选 `--类型检查`）
+# ---------------------------------------------------------------------------
+
+class TypeCheckParamError(SemanticError):
+    """调用已标注函数 / 标准库函数时，实参已知类型与参数标注不符（E0401）。"""
+    code = "E0401"
+    title = "参数类型不符"
+
+
+class TypeCheckReturnError(SemanticError):
+    """`返回` 的值与函数返回标注不符（E0402）。"""
+    code = "E0402"
+    title = "返回值类型不符"
+
+
+class TypeCheckFieldError(SemanticError):
+    """已知类型的字段/方法访问不对：记录没有该字段、容器没有该方法等（E0403）。"""
+    code = "E0403"
+    title = "字段或方法类型不符"
+
+
+class TypeCheckOperandError(SemanticError):
+    """明显不可满足的操作数类型（E0404）。"""
+    code = "E0404"
+    title = "操作数类型不符"
+
+
+class TypeCheckStdlibError(SemanticError):
+    """标准库函数调用的实参类型与签名不符（E0405）。"""
+    code = "E0405"
+    title = "标准库参数类型不符"
+
+
+# ---------------------------------------------------------------------------
 # 运行期错误 E2xxx
 # ---------------------------------------------------------------------------
 

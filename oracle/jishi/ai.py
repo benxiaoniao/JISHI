@@ -507,6 +507,30 @@ def 清签名表缓存() -> None:
     _stdlib_api_缓存 = None
 
 
+def _类型表_现算() -> dict:
+    """M369：标准库类型签名表（现算；事实源同 `_stdlib_api_现算`）。"""
+    from .stdtype import scan
+    return scan()
+
+
+def 读类型表() -> dict | None:
+    """读预生成表里的 `"types"`；指纹/格式对不上返回 `None`（调用方回落现算）。"""
+    try:
+        原文 = 签名表路径.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        数据 = json.loads(原文)
+    except ValueError:
+        return None
+    if 数据.get("格式") != 签名表格式:
+        return None
+    if 数据.get("文件") != _签名指纹():
+        return None
+    表 = 数据.get("types")
+    return 表 if isinstance(表, dict) else None
+
+
 def build_lang_spec() -> dict:
     """收集语言元数据，产出机器可读规格（关键字/运算符/内建/标准库/异常）。
 
@@ -1339,6 +1363,10 @@ _语法段 = """## 运算符
 - 条件：`如果 分数 >= 90：` / `否则如果 分数 >= 60：` / `否则：`
 - 循环：`遍历 x 在 [1, 2, 3]：` / `循环 3 次：` / `当 条件：`
 - 函数：`函数 求和(a, b)：`（默认参数 `函数 f(a, b = 10)：`）
+- 类型标注（M24/M369）：`函数 折扣(价格: 小数) -> 小数：`；参数标注运行期校验，
+  返回标注**默认只作文档**；加 `jishi 源码静态检查 文件.jsh --类型检查`（或
+  `jishi 文件.jsh --check --类型检查`）开启可选的静态类型检查（E0401–E0405：
+  参数/返回/记录字段/操作数/标准库签名；默认关闭、不改运行语义）
 - 返回：`返回 a + b`；多值返回 `返回 a, b`（即返回列表）
 - 导入：`导入 随机`；Python 桥接 `导入 math 从 python`
 - 类：`类 面积：` + `函数 算(自身)：`；实例化 `新建 面积()`

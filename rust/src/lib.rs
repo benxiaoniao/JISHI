@@ -42,6 +42,7 @@ pub mod icon;
 pub mod errcodes;   // R7.1-b：错误码表 + `jishi 错误 [码]` 的渲染（工具链迁移第一件）
 pub mod checker;    // R7.1-c：源码静态检查（checker.py + scope.py 的移植）
 mod checker_m334;   // M334：静态检查新增规则（E0301/遮蔽模块/E0306/call.discard）
+pub mod typecheck;   // M369：可选静态类型检查（--类型检查；E0401–E0405）
 pub mod formatter;  // R7.1-d：代码格式化（formatter.py 的移植）
 pub mod jsonw;      // R7.2 起：保序 JSON 写出器（--lang-spec 与 LSP 共用）
 // M174：原生窗口（wry + 系统 WebView）。**可选特性** —— wasm 构建
@@ -2546,6 +2547,9 @@ struct Code {
     src_file: String,
     /// 该文件在「包内拼接源码」里的起始行（1 起）；0 = 不换算。
     src_start: i64,
+    /// M369：参数/返回类型标注（只给 AOT 标注特化提示用，不进字节码）。
+    param_annotations: Vec<String>,
+    return_annotation: String,
     /// **执行期的指令数组**（M237）：`Rc<[Instr]>` 让指令循环持有**独立的**
     /// 引用计数，不借 `Module` —— 运行期加载包（`包.加载`）要追加模块，
     /// 追加就会和「循环长期借 module」冲突。有了它，追加模块时热循环不用动。
@@ -12629,6 +12633,8 @@ pub(crate) fn 模块从后端(m: &jishi_frontend::compiler::Module) -> Result<Mo
             local_hints: cd.local_hints.clone(),
             src_file: cd.src_file.clone(),
             src_start: cd.src_start,
+            param_annotations: cd.annotations.clone(),
+            return_annotation: cd.returns.clone(),
             instrs_rc: None,
             consts_base: 0,
             names_base: 0,
@@ -12797,6 +12803,8 @@ pub(crate) fn 解析字节码(json_text: &str) -> Result<Module, String> {
             // M199 / E5：老字节码没有这两个键 ⇒ 空/0，行为与以前完全一样
             src_file: cd.get("src_file").and_then(|v| v.as_str()).unwrap_or("").to_string(),
             src_start: cd.get("src_start").and_then(|v| v.as_i64()).unwrap_or(0),
+            param_annotations: Vec::new(),
+            return_annotation: String::new(),
             // M237：执行期缓存与基址 —— 都由加载器填，**不在字节码 JSON 里**
             instrs_rc: None,
             consts_base: 0,

@@ -4222,5 +4222,6091 @@
     }
    ]
   }
- ]
+ ],
+ "types": {
+  "Excel": {
+   "写多表": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "表们",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "写工作簿": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "表",
+      null,
+      false
+     ],
+     [
+      "表名",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "读工作簿": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "读工作表": {
+    "params": [
+     [
+      "簿",
+      null,
+      false
+     ],
+     [
+      "名",
+      "文本",
+      false
+     ]
+    ],
+    "returns": null
+   }
+  },
+  "HTTP服务端": {
+   "启动": {
+    "params": [
+     [
+      "端口",
+      "整数",
+      false
+     ],
+     [
+      "处理函数",
+      null,
+      true
+     ],
+     [
+      "最多请求数",
+      "整数",
+      false
+     ],
+     [
+      "非阻塞",
+      "布尔",
+      false
+     ],
+     [
+      "主机",
+      null,
+      true
+     ]
+    ],
+    "returns": null
+   },
+   "启动非阻塞": {
+    "params": [
+     [
+      "端口",
+      "整数",
+      false
+     ],
+     [
+      "处理函数",
+      null,
+      true
+     ],
+     [
+      "最多请求数",
+      "整数",
+      false
+     ],
+     [
+      "主机",
+      null,
+      true
+     ]
+    ],
+    "returns": null
+   },
+   "构造响应": {
+    "params": [
+     [
+      "状态",
+      "整数",
+      false
+     ],
+     [
+      "正文",
+      null,
+      false
+     ],
+     [
+      "内容类型",
+      "文本",
+      false
+     ],
+     [
+      "头",
+      null,
+      true
+     ]
+    ],
+    "returns": null
+   },
+   "空闲端口": {
+    "params": [],
+    "returns": "整数"
+   },
+   "解析请求": {
+    "params": [
+     [
+      "请求文本",
+      null,
+      false
+     ],
+     [
+      "正文字节",
+      null,
+      true
+     ]
+    ],
+    "returns": "字典"
+   }
+  },
+  "HTTP路由": {
+   "加路由": {
+    "params": [
+     [
+      "表",
+      null,
+      false
+     ],
+     [
+      "方法",
+      "文本",
+      false
+     ],
+     [
+      "路径",
+      "文本",
+      false
+     ],
+     [
+      "处理",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "匹配": {
+    "params": [
+     [
+      "表",
+      null,
+      false
+     ],
+     [
+      "方法",
+      "文本",
+      false
+     ],
+     [
+      "路径",
+      "文本",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "路径们": {
+    "params": [
+     [
+      "表",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "路由表": {
+    "params": [],
+    "returns": "列表"
+   }
+  },
+  "PDF": {
+   "保存": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "写文本": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "x",
+      null,
+      false
+     ],
+     [
+      "y",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "空"
+   },
+   "加页": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "新建": {
+    "params": [
+     [
+      "宽",
+      null,
+      true
+     ],
+     [
+      "高",
+      null,
+      true
+     ]
+    ],
+    "returns": "字典"
+   },
+   "画矩形": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "x",
+      null,
+      false
+     ],
+     [
+      "y",
+      null,
+      false
+     ],
+     [
+      "宽",
+      null,
+      false
+     ],
+     [
+      "高",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "空"
+   },
+   "画线": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "x1",
+      null,
+      false
+     ],
+     [
+      "y1",
+      null,
+      false
+     ],
+     [
+      "x2",
+      null,
+      false
+     ],
+     [
+      "y2",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "空"
+   },
+   "读文本": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "页数": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   }
+  },
+  "Word": {
+   "保存": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "加分页": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "加标题": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "级别",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "加段落": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "空"
+   },
+   "加表格": {
+    "params": [
+     [
+      "文档",
+      null,
+      false
+     ],
+     [
+      "表",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "填充模板": {
+    "params": [
+     [
+      "模板",
+      null,
+      false
+     ],
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "数据",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "新建": {
+    "params": [],
+    "returns": "字典"
+   },
+   "读文档": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   }
+  },
+  "html": {
+   "下拉": {
+    "params": [
+     [
+      "名字",
+      "文本",
+      false
+     ],
+     [
+      "选项",
+      null,
+      false
+     ],
+     [
+      "说明",
+      null,
+      false
+     ],
+     [
+      "选中",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "卡片": {
+    "params": [
+     [
+      "标题",
+      "文本",
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "取文本": {
+    "params": [
+     [
+      "片段",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "取表格": {
+    "params": [
+     [
+      "页面",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "取链接": {
+    "params": [
+     [
+      "页面",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "多行文本": {
+    "params": [
+     [
+      "名字",
+      "文本",
+      false
+     ],
+     [
+      "说明",
+      null,
+      false
+     ],
+     [
+      "值",
+      null,
+      false
+     ],
+     [
+      "行数",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "多选": {
+    "params": [
+     [
+      "名字",
+      "文本",
+      false
+     ],
+     [
+      "选项",
+      null,
+      false
+     ],
+     [
+      "说明",
+      null,
+      false
+     ],
+     [
+      "选中们",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "属性文本": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "按钮": {
+    "params": [
+     [
+      "文字",
+      "文本",
+      false
+     ],
+     [
+      "类型",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "提示": {
+    "params": [
+     [
+      "级别",
+      "文本",
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "无序列表": {
+    "params": [
+     [
+      "项目",
+      null,
+      false
+     ],
+     [
+      "属性",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "有序列表": {
+    "params": [
+     [
+      "项目",
+      null,
+      false
+     ],
+     [
+      "属性",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "标签": {
+    "params": [
+     [
+      "名",
+      "文本",
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ],
+     [
+      "属性",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "由表格": {
+    "params": [
+     [
+      "表",
+      null,
+      false
+     ],
+     [
+      "斑马纹",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "空元素": {
+    "params": [
+     [
+      "名",
+      "文本",
+      false
+     ],
+     [
+      "属性",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "表单": {
+    "params": [
+     [
+      "内容",
+      null,
+      false
+     ],
+     [
+      "提交到",
+      "文本",
+      false
+     ],
+     [
+      "方法",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "转义": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "输入框": {
+    "params": [
+     [
+      "名字",
+      "文本",
+      false
+     ],
+     [
+      "说明",
+      null,
+      false
+     ],
+     [
+      "类型",
+      null,
+      false
+     ],
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "链接": {
+    "params": [
+     [
+      "文字",
+      null,
+      false
+     ],
+     [
+      "地址",
+      "文本",
+      false
+     ],
+     [
+      "属性",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "页面": {
+    "params": [
+     [
+      "标题",
+      "文本",
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ],
+     [
+      "导航",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "json": {
+   "写文件": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "对象",
+      null,
+      false
+     ],
+     [
+      "缩进",
+      "整数",
+      true
+     ]
+    ],
+    "returns": "空"
+   },
+   "有效": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "解析": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "任意"
+   },
+   "读文件": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "任意"
+   },
+   "转文本": {
+    "params": [
+     [
+      "对象",
+      null,
+      false
+     ],
+     [
+      "缩进",
+      "整数",
+      true
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "剪贴板": {
+   "写文本": {
+    "params": [
+     [
+      "文",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "读文本": {
+    "params": [],
+    "returns": "文本"
+   }
+  },
+  "加密": {
+   "HMAC": {
+    "params": [
+     [
+      "键",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "算法",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "md5": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "sha1": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "sha256": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "sha512": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "口令摘要": {
+    "params": [
+     [
+      "口令",
+      null,
+      false
+     ],
+     [
+      "盐",
+      null,
+      false
+     ],
+     [
+      "迭代",
+      "整数",
+      false
+     ],
+     [
+      "算法",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "安全随机字节": {
+    "params": [
+     [
+      "长度",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "摘要": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "算法",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "摘要字节": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "算法",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "支持的算法": {
+    "params": [],
+    "returns": "列表"
+   },
+   "文件摘要": {
+    "params": [
+     [
+      "文件路径",
+      null,
+      false
+     ],
+     [
+      "算法",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "压缩": {
+   "列出内容": {
+    "params": [
+     [
+      "zip路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "压缩文件": {
+    "params": [
+     [
+      "gz路径",
+      null,
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "打包": {
+    "params": [
+     [
+      "zip路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "打包确定": {
+    "params": [
+     [
+      "zip路径",
+      null,
+      false
+     ],
+     [
+      "来源",
+      null,
+      false
+     ],
+     [
+      "基础",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "解压": {
+    "params": [
+     [
+      "zip路径",
+      null,
+      false
+     ],
+     [
+      "目标目录",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "解压文件": {
+    "params": [
+     [
+      "gz路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "参数": {
+   "新建": {
+    "params": [
+     [
+      "名字",
+      "文本",
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "标志": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "名",
+      "文本",
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "用法": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "解析": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "参数们",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "选项": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "名",
+      "文本",
+      false
+     ],
+     [
+      "默认",
+      null,
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "整数"
+   }
+  },
+  "向量": {
+   "减": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "切片": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "起",
+      null,
+      false
+     ],
+     [
+      "止",
+      null,
+      true
+     ]
+    ],
+    "returns": "列表"
+   },
+   "加": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "均值": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "构造": {
+    "params": [
+     [
+      "个数",
+      null,
+      false
+     ],
+     [
+      "初值",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "标量乘": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "倍数",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "维数": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   }
+  },
+  "图像": {
+   "下采样": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "宽",
+      "整数",
+      false
+     ],
+     [
+      "高",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "二值": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "阈值",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "从字节": {
+    "params": [
+     [
+      "宽",
+      "整数",
+      false
+     ],
+     [
+      "高",
+      "整数",
+      false
+     ],
+     [
+      "字节",
+      null,
+      false
+     ],
+     [
+      "通道",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "写": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "取像素": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "x",
+      "整数",
+      false
+     ],
+     [
+      "y",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "孔洞数": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "宽": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "开": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "核",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "投影": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "轴",
+      null,
+      false
+     ],
+     [
+      "方式",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "放大": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "宽",
+      "整数",
+      false
+     ],
+     [
+      "高",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "新建": {
+    "params": [
+     [
+      "宽",
+      "整数",
+      false
+     ],
+     [
+      "高",
+      "整数",
+      false
+     ],
+     [
+      "颜色",
+      null,
+      true
+     ]
+    ],
+    "returns": null
+   },
+   "腐蚀": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "核",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "膨胀": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "核",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "连通域": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "连通",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "通道": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "闭": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ],
+     [
+      "核",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "高": {
+    "params": [
+     [
+      "图",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   }
+  },
+  "声音": {
+   "设后端": {
+    "params": [
+     [
+      "后端",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   }
+  },
+  "字体": {
+   "包含": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "字",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "字形前进": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "字",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "整数"
+   },
+   "度量": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "栅格化": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "字",
+      null,
+      false
+     ],
+     [
+      "尺寸",
+      "整数",
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": null
+   },
+   "载入": {
+    "params": [
+     [
+      "源",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "存档": {
+   "删": {
+    "params": [
+     [
+      "名",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "存": {
+    "params": [
+     [
+      "名",
+      null,
+      false
+     ],
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "导入": {
+    "params": [
+     [
+      "名",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "当": {
+    "params": [
+     [
+      "事件",
+      null,
+      false
+     ],
+     [
+      "回调",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "清": {
+    "params": [],
+    "returns": "整数"
+   },
+   "自动存": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ],
+     [
+      "间隔毫秒",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设后端": {
+    "params": [
+     [
+      "后端",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "配额": {
+    "params": [],
+    "returns": "字典"
+   }
+  },
+  "容器": {
+   "分块": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "每块个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "分组": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "键函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "取前": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "取后": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "按值排序": {
+    "params": [
+     [
+      "频次字典",
+      null,
+      false
+     ],
+     [
+      "降序",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "最多": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "索引表": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "计数": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   }
+  },
+  "宿主": {
+   "接入": {
+    "params": [
+     [
+      "配置",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "能力": {
+    "params": [],
+    "returns": "字典"
+   }
+  },
+  "对比": {
+   "并排": {
+    "params": [
+     [
+      "旧",
+      null,
+      false
+     ],
+     [
+      "新",
+      null,
+      false
+     ],
+     [
+      "宽",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "最相似": {
+    "params": [
+     [
+      "目标",
+      null,
+      false
+     ],
+     [
+      "候选",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "相似度": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "统一": {
+    "params": [
+     [
+      "旧",
+      null,
+      false
+     ],
+     [
+      "新",
+      null,
+      false
+     ],
+     [
+      "上下文",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "逐行": {
+    "params": [
+     [
+      "旧",
+      null,
+      false
+     ],
+     [
+      "新",
+      null,
+      false
+     ],
+     [
+      "带行号",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "列表"
+   }
+  },
+  "平台": {
+   "有": {
+    "params": [
+     [
+      "能力",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "绑定": {
+    "params": [
+     [
+      "事件",
+      null,
+      false
+     ],
+     [
+      "回调",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "能力": {
+    "params": [],
+    "returns": "字典"
+   },
+   "贴共享": {
+    "params": [
+     [
+      "x",
+      null,
+      false
+     ],
+     [
+      "y",
+      null,
+      false
+     ],
+     [
+      "宽",
+      null,
+      false
+     ],
+     [
+      "高",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   }
+  },
+  "并发": {
+   "并行取": {
+    "params": [
+     [
+      "网址们",
+      null,
+      false
+     ],
+     [
+      "线程数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "批量摘要": {
+    "params": [
+     [
+      "路径们",
+      null,
+      false
+     ],
+     [
+      "算法",
+      "文本",
+      false
+     ],
+     [
+      "线程数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "批量读": {
+    "params": [
+     [
+      "路径们",
+      null,
+      false
+     ],
+     [
+      "线程数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   }
+  },
+  "打包": {
+   "安装包": {
+    "params": [
+     [
+      "包路径",
+      null,
+      false
+     ],
+     [
+      "存根路径",
+      null,
+      false
+     ],
+     [
+      "输出路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "校验": {
+    "params": [
+     [
+      "包路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "清单": {
+    "params": [
+     [
+      "来源",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "字典"
+   },
+   "生成": {
+    "params": [
+     [
+      "来源",
+      null,
+      false
+     ],
+     [
+      "输出目录",
+      null,
+      false
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "托盘": {
+   "当": {
+    "params": [
+     [
+      "事件",
+      null,
+      false
+     ],
+     [
+      "函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设提示": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设菜单": {
+    "params": [
+     [
+      "定义",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   }
+  },
+  "数学": {
+   "余弦": {
+    "params": [
+     [
+      "角度_弧度",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "反余弦": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "向上取整": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "向下取整": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "四舍五入": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ],
+     [
+      "位数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "对数": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ],
+     [
+      "底",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "常用对数": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "幂": {
+    "params": [
+     [
+      "底数",
+      "小数",
+      false
+     ],
+     [
+      "指数",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "平方": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "开方": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "最大公约数": {
+    "params": [
+     [
+      "a",
+      "整数",
+      false
+     ],
+     [
+      "b",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "最小公倍数": {
+    "params": [
+     [
+      "a",
+      "整数",
+      false
+     ],
+     [
+      "b",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "正切": {
+    "params": [
+     [
+      "角度_弧度",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "正弦": {
+    "params": [
+     [
+      "角度_弧度",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "绝对值": {
+    "params": [
+     [
+      "x",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "角度转弧度": {
+    "params": [
+     [
+      "角度",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "阶乘": {
+    "params": [
+     [
+      "n",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "整数"
+   }
+  },
+  "文件": {
+   "写字节": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "字节",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "写文本": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "内容",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "写行": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "行列表",
+      "列表",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "列出目录": {
+    "params": [
+     [
+      "路径",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "创建目录": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "删除文件": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "原子写": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "内容",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "复制": {
+    "params": [
+     [
+      "源路径",
+      null,
+      false
+     ],
+     [
+      "目标路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "复制目录": {
+    "params": [
+     [
+      "源目录",
+      null,
+      false
+     ],
+     [
+      "目标目录",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "扩展名": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "按行读": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "文件名": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "文件大小": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "文件存在": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "是文件": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "是目录": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "读文本": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "路径拼接": {
+    "params": [],
+    "returns": "文本"
+   },
+   "追加字节": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "追加文本": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "内容",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "追加行们": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "行列表",
+      "列表",
+      false
+     ]
+    ],
+    "returns": "空"
+   }
+  },
+  "文本": {
+   "切成三段": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "分隔符",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "千分位": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "去前缀": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "前缀",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "去后缀": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "后缀",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "去空白": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "右对齐": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "宽度",
+      "整数",
+      false
+     ],
+     [
+      "填充",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "填充": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "宽度",
+      "整数",
+      false
+     ],
+     [
+      "填充字符",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "对齐表": {
+    "params": [
+     [
+      "行们",
+      null,
+      false
+     ],
+     [
+      "小数位",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "小数位": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ],
+     [
+      "位",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "居中": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "宽度",
+      "整数",
+      false
+     ],
+     [
+      "填充",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "左对齐": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "宽度",
+      "整数",
+      false
+     ],
+     [
+      "填充",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "截断": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "宽度",
+      "整数",
+      false
+     ],
+     [
+      "省略号",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "拼接": {
+    "params": [
+     [
+      "序列",
+      null,
+      false
+     ],
+     [
+      "分隔符",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "按行拆分": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "是大写": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "是字母": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "是小写": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "是数字": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "是空白": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "显示宽度": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "格式化": {
+    "params": [
+     [
+      "模板",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "百分比": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ],
+     [
+      "位",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "补零": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "宽度",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "计数": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "子串",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "重复": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ],
+     [
+      "次数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "首字母大写": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "日志": {
+   "信息": {
+    "params": [],
+    "returns": "空"
+   },
+   "取级别": {
+    "params": [],
+    "returns": "文本"
+   },
+   "级别们": {
+    "params": [],
+    "returns": "列表"
+   },
+   "警告": {
+    "params": [],
+    "returns": "空"
+   },
+   "设前缀": {
+    "params": [
+     [
+      "前缀",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "设级别": {
+    "params": [
+     [
+      "级别",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "调试": {
+    "params": [],
+    "returns": "空"
+   },
+   "错误": {
+    "params": [],
+    "returns": "空"
+   }
+  },
+  "日期": {
+   "今天": {
+    "params": [],
+    "returns": "文本"
+   },
+   "今年": {
+    "params": [],
+    "returns": "整数"
+   },
+   "减天数": {
+    "params": [
+     [
+      "天数",
+      "整数",
+      false
+     ],
+     [
+      "日期文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "加天数": {
+    "params": [
+     [
+      "天数",
+      "整数",
+      false
+     ],
+     [
+      "日期文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "加年": {
+    "params": [
+     [
+      "年数",
+      "整数",
+      false
+     ],
+     [
+      "日期文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "加月": {
+    "params": [
+     [
+      "月数",
+      "整数",
+      false
+     ],
+     [
+      "日期文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "早于": {
+    "params": [
+     [
+      "日期文本1",
+      null,
+      false
+     ],
+     [
+      "日期文本2",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "星期名": {
+    "params": [
+     [
+      "日期文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "晚于": {
+    "params": [
+     [
+      "日期文本1",
+      null,
+      false
+     ],
+     [
+      "日期文本2",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "月天数": {
+    "params": [
+     [
+      "年",
+      null,
+      false
+     ],
+     [
+      "月",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "本年天数": {
+    "params": [],
+    "returns": "整数"
+   },
+   "本月": {
+    "params": [],
+    "returns": "整数"
+   },
+   "格式化": {
+    "params": [
+     [
+      "日期文本",
+      null,
+      false
+     ],
+     [
+      "格式",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "相差天数": {
+    "params": [
+     [
+      "日期文本1",
+      null,
+      false
+     ],
+     [
+      "日期文本2",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "相等": {
+    "params": [
+     [
+      "日期文本1",
+      null,
+      false
+     ],
+     [
+      "日期文本2",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "解析ISO": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "时间": {
+   "今天": {
+    "params": [],
+    "returns": "文本"
+   },
+   "加天数": {
+    "params": [
+     [
+      "天数",
+      "整数",
+      false
+     ],
+     [
+      "日期文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "时区偏移": {
+    "params": [],
+    "returns": "文本"
+   },
+   "时间戳": {
+    "params": [],
+    "returns": "小数"
+   },
+   "时间戳毫秒": {
+    "params": [],
+    "returns": "整数"
+   },
+   "星期名": {
+    "params": [
+     [
+      "日期文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "格式化时间戳": {
+    "params": [
+     [
+      "时间戳",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "此刻": {
+    "params": [],
+    "returns": "字典"
+   },
+   "现在": {
+    "params": [],
+    "returns": "文本"
+   },
+   "睡眠": {
+    "params": [
+     [
+      "秒",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "计时": {
+    "params": [
+     [
+      "名字",
+      "文本",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "高精度时间": {
+    "params": [],
+    "returns": "小数"
+   }
+  },
+  "标识": {
+   "唯一标识": {
+    "params": [
+     [
+      "去掉横线",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "唯一标识字节": {
+    "params": [],
+    "returns": "列表"
+   },
+   "唯一标识短": {
+    "params": [],
+    "returns": "文本"
+   }
+  },
+  "正则": {
+   "分组": {
+    "params": [
+     [
+      "模式",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "匹配": {
+    "params": [
+     [
+      "模式",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "拆分": {
+    "params": [
+     [
+      "模式",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "搜索": {
+    "params": [
+     [
+      "模式",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "替换": {
+    "params": [
+     [
+      "模式",
+      null,
+      false
+     ],
+     [
+      "替换为",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "查找全部": {
+    "params": [
+     [
+      "模式",
+      null,
+      false
+     ],
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   }
+  },
+  "测试": {
+   "不等": {
+    "params": [
+     [
+      "实际",
+      null,
+      false
+     ],
+     [
+      "不该等于",
+      null,
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "为假": {
+    "params": [
+     [
+      "条件",
+      null,
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "为真": {
+    "params": [
+     [
+      "条件",
+      null,
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "包含": {
+    "params": [
+     [
+      "容器",
+      null,
+      false
+     ],
+     [
+      "元素",
+      null,
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "抛出": {
+    "params": [
+     [
+      "函数",
+      null,
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "每例前": {
+    "params": [
+     [
+      "函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "每例后": {
+    "params": [
+     [
+      "函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "汇总": {
+    "params": [],
+    "returns": "布尔"
+   },
+   "相等": {
+    "params": [
+     [
+      "实际",
+      null,
+      false
+     ],
+     [
+      "期望",
+      null,
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "统计": {
+    "params": [],
+    "returns": "字典"
+   },
+   "跳过": {
+    "params": [
+     [
+      "原因",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "近似": {
+    "params": [
+     [
+      "实际",
+      null,
+      false
+     ],
+     [
+      "期望",
+      null,
+      false
+     ],
+     [
+      "误差",
+      "小数",
+      false
+     ],
+     [
+      "说明",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "重置": {
+    "params": [],
+    "returns": "空"
+   }
+  },
+  "浏览器": {
+   "匹配": {
+    "params": [
+     [
+      "媒体查询",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "取们": {
+    "params": [
+     [
+      "选择器",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "取属性": {
+    "params": [
+     [
+      "选择器",
+      null,
+      false
+     ],
+     [
+      "属性名",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "有元素": {
+    "params": [
+     [
+      "选择器",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "焦点": {
+    "params": [
+     [
+      "选择器",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   }
+  },
+  "矩阵": {
+   "乘": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "列数": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "单位": {
+    "params": [
+     [
+      "阶",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "构造": {
+    "params": [
+     [
+      "行数",
+      null,
+      false
+     ],
+     [
+      "列数",
+      null,
+      false
+     ],
+     [
+      "初值",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "行数": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "解方程": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "转置": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   }
+  },
+  "窗口": {
+   "全部关闭": {
+    "params": [],
+    "returns": "整数"
+   },
+   "关托盘": {
+    "params": [],
+    "returns": "布尔"
+   },
+   "关闭": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "关闭到托盘": {
+    "params": [
+     [
+      "开",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "单实例": {
+    "params": [
+     [
+      "名",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "可见": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "在运行": {
+    "params": [
+     [
+      "句柄",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "居中": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "强制关闭": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "当": {
+    "params": [
+     [
+      "事件",
+      null,
+      false
+     ],
+     [
+      "函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "徽标": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "打开": {
+    "params": [
+     [
+      "选项",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "拖动": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "提示": {
+    "params": [
+     [
+      "标题",
+      null,
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "显示": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "最大化": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "最小化": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "最小化到托盘": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "最近文件": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "等": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "整数"
+   },
+   "设主题": {
+    "params": [
+     [
+      "主题",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设位置": {
+    "params": [
+     [
+      "x",
+      null,
+      false
+     ],
+     [
+      "y",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设全屏": {
+    "params": [
+     [
+      "开",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设右键菜单": {
+    "params": [
+     [
+      "定义",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设图标": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设大小": {
+    "params": [
+     [
+      "宽",
+      null,
+      false
+     ],
+     [
+      "高",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设托盘": {
+    "params": [
+     [
+      "选项",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设标题": {
+    "params": [
+     [
+      "新标题",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设置顶": {
+    "params": [
+     [
+      "开",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设菜单": {
+    "params": [
+     [
+      "定义",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "评估JS": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "脚本",
+      null,
+      false
+     ],
+     [
+      "回调",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "读标题": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "调用页面": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "事件名",
+      null,
+      false
+     ],
+     [
+      "载荷",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "还原": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "进度": {
+    "params": [
+     [
+      "比例",
+      null,
+      false
+     ],
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "送宿主": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "隐藏": {
+    "params": [
+     [
+      "句柄",
+      null,
+      true
+     ]
+    ],
+    "returns": "布尔"
+   }
+  },
+  "站点": {
+   "sitemap": {
+    "params": [
+     [
+      "页们",
+      null,
+      false
+     ],
+     [
+      "前缀",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "从Markdown": {
+    "params": [
+     [
+      "文本",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "写站": {
+    "params": [
+     [
+      "输出目录",
+      null,
+      false
+     ],
+     [
+      "页们",
+      null,
+      false
+     ],
+     [
+      "布局表",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "导航": {
+    "params": [
+     [
+      "项们",
+      null,
+      false
+     ],
+     [
+      "当前",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "布局": {
+    "params": [
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "字典"
+   },
+   "渲染": {
+    "params": [
+     [
+      "页们",
+      null,
+      false
+     ],
+     [
+      "布局表",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "资源指纹": {
+    "params": [
+     [
+      "内容",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "页面": {
+    "params": [
+     [
+      "页",
+      null,
+      false
+     ],
+     [
+      "布局表",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "系统": {
+   "CPU核数": {
+    "params": [],
+    "returns": "整数"
+   },
+   "主机名": {
+    "params": [],
+    "returns": "文本"
+   },
+   "出口": {
+    "params": [
+     [
+      "名",
+      null,
+      false
+     ],
+     [
+      "函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "参数": {
+    "params": [],
+    "returns": "列表"
+   },
+   "处理器": {
+    "params": [],
+    "returns": "文本"
+   },
+   "平台": {
+    "params": [],
+    "returns": "文本"
+   },
+   "并行执行": {
+    "params": [
+     [
+      "命令们",
+      null,
+      false
+     ],
+     [
+      "路数",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "当": {
+    "params": [
+     [
+      "事件",
+      null,
+      false
+     ],
+     [
+      "函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "当前目录": {
+    "params": [],
+    "returns": "文本"
+   },
+   "打开": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "执行": {
+    "params": [
+     [
+      "命令",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "执行详细": {
+    "params": [
+     [
+      "命令",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "输出编码",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "改目录": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "机器架构": {
+    "params": [],
+    "returns": "文本"
+   },
+   "环境变量": {
+    "params": [
+     [
+      "名字",
+      null,
+      false
+     ],
+     [
+      "默认",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "系统名": {
+    "params": [],
+    "returns": "文本"
+   },
+   "系统版本": {
+    "params": [],
+    "returns": "文本"
+   },
+   "设环境变量": {
+    "params": [
+     [
+      "名字",
+      null,
+      false
+     ],
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "退出码": {
+    "params": [
+     [
+      "命令",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "整数"
+   }
+  },
+  "统计": {
+   "中位数": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "分位数": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "p",
+      "小数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "加权平均": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "权重",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "协方差": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ],
+     [
+      "样本",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "去极值平均": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "去掉个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "平均": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "方差": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "样本",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "极差": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ]
+    ],
+    "returns": "任意"
+   },
+   "标准化": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "标准差": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "样本",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "求和": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ]
+    ],
+    "returns": "任意"
+   },
+   "百分位排名": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "直方图": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "箱数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "相关系数": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ],
+     [
+      "方法",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "秩": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "移动平均": {
+    "params": [
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "窗口",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "线性回归": {
+    "params": [
+     [
+      "甲",
+      null,
+      false
+     ],
+     [
+      "乙",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   }
+  },
+  "编码": {
+   "GBK文本": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "base64编码": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "url编码": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ],
+     [
+      "保留斜杠",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "url解码": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "十六进制编码": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ],
+     [
+      "大写",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "字节文本": {
+    "params": [
+     [
+      "值",
+      null,
+      false
+     ],
+     [
+      "容错",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "网络": {
+   "SSE": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "处理函数",
+      null,
+      false
+     ],
+     [
+      "超时",
+      null,
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ]
+    ],
+    "returns": "整数"
+   },
+   "下载": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "整数"
+   },
+   "提交": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "提交JSON": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "对象",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "获取": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
+   },
+   "获取JSON": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "任意"
+   },
+   "获取流": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ]
+    ],
+    "returns": null
+   },
+   "获取详情": {
+    "params": [
+     [
+      "网址",
+      null,
+      false
+     ],
+     [
+      "超时",
+      "小数",
+      false
+     ],
+     [
+      "请求头",
+      null,
+      true
+     ],
+     [
+      "选项",
+      null,
+      true
+     ]
+    ],
+    "returns": "字典"
+   }
+  },
+  "表格": {
+   "从行列表": {
+    "params": [
+     [
+      "行列表",
+      "列表",
+      false
+     ],
+     [
+      "表头",
+      null,
+      true
+     ]
+    ],
+    "returns": null
+   },
+   "从记录": {
+    "params": [
+     [
+      "记录们",
+      "列表",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "写字典表格": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "字典列表",
+      "列表",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "写表格": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "行列表",
+      "列表",
+      false
+     ]
+    ],
+    "returns": "空"
+   },
+   "分组汇总": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ],
+     [
+      "分组列",
+      null,
+      false
+     ],
+     [
+      "值列",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "排序按": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ],
+     [
+      "列名",
+      null,
+      false
+     ],
+     [
+      "倒序",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "数据行": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "汇总": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ],
+     [
+      "列名",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "表头": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "读字典表格": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "类型",
+      null,
+      true
+     ]
+    ],
+    "returns": "列表"
+   },
+   "转TSV": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "转文本": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "转置": {
+    "params": [
+     [
+      "行列表",
+      "列表",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "转记录": {
+    "params": [
+     [
+      "t",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "追加": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "行",
+      "列表",
+      false
+     ]
+    ],
+    "returns": "空"
+   }
+  },
+  "资源": {
+   "解析": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "设分包": {
+    "params": [
+     [
+      "名",
+      null,
+      false
+     ],
+     [
+      "前缀",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "设根": {
+    "params": [
+     [
+      "前缀",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "读文本": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "路径": {
+   "临时文件": {
+    "params": [
+     [
+      "后缀",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "临时目录": {
+    "params": [
+     [
+      "前缀",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "主目录": {
+    "params": [],
+    "returns": "文本"
+   },
+   "修改时间": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "修改时间戳": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "分隔符": {
+    "params": [],
+    "returns": "文本"
+   },
+   "列出": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "创建目录": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "递归",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "删除": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "后缀": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "大小": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "存在": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "当前目录": {
+    "params": [],
+    "returns": "文本"
+   },
+   "按模式找": {
+    "params": [
+     [
+      "目录",
+      null,
+      false
+     ],
+     [
+      "模式",
+      "文本",
+      false
+     ],
+     [
+      "递归",
+      "布尔",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "文件名": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "无后缀名": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "是文件": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "是目录": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "父目录": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "系统临时目录": {
+    "params": [],
+    "returns": "文本"
+   },
+   "绝对路径": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "连接": {
+    "params": [],
+    "returns": "文本"
+   },
+   "递归列出": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "后缀",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "递归删除": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "重命名": {
+    "params": [
+     [
+      "旧路径",
+      null,
+      false
+     ],
+     [
+      "新路径",
+      null,
+      false
+     ]
+    ],
+    "returns": "文本"
+   }
+  },
+  "进程": {
+   "写文本": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "写行": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ],
+     [
+      "内容",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "可执行文件": {
+    "params": [],
+    "returns": "文本"
+   },
+   "在运行": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "存在": {
+    "params": [
+     [
+      "号",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "终止": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "读可用": {
+    "params": [
+     [
+      "句柄",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "进程号": {
+    "params": [],
+    "returns": "整数"
+   }
+  },
+  "迭代": {
+   "分区": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "判定",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "分组": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "每组个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "去重": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "取前": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "取后": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "个数",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "展开": {
+    "params": [
+     [
+      "嵌套",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "归约": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "合并",
+      null,
+      false
+     ],
+     [
+      "初值",
+      null,
+      false
+     ]
+    ],
+    "returns": "任意"
+   },
+   "排列": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "取几个",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "求和": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ]
+    ],
+    "returns": "小数"
+   },
+   "滑窗": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "窗口大小",
+      "整数",
+      false
+     ],
+     [
+      "步长",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "笛卡尔积": {
+    "params": [
+     [
+      "序列",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "累积": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "初值",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "组合": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "取几个",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "计数": {
+    "params": [
+     [
+      "可迭代",
+      null,
+      false
+     ],
+     [
+      "条件",
+      null,
+      false
+     ]
+    ],
+    "returns": "整数"
+   }
+  },
+  "通知": {
+   "关闭": {
+    "params": [],
+    "returns": "布尔"
+   },
+   "发": {
+    "params": [
+     [
+      "标题",
+      null,
+      false
+     ],
+     [
+      "正文",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   },
+   "当": {
+    "params": [
+     [
+      "事件",
+      null,
+      false
+     ],
+     [
+      "函数",
+      null,
+      false
+     ]
+    ],
+    "returns": "布尔"
+   }
+  },
+  "配置": {
+   "写JSON": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "数据",
+      null,
+      false
+     ],
+     [
+      "缩进",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "写键值": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "配置",
+      "字典",
+      false
+     ],
+     [
+      "分隔符",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "取": {
+    "params": [
+     [
+      "配置",
+      null,
+      false
+     ],
+     [
+      "路径",
+      "文本",
+      false
+     ],
+     [
+      "默认",
+      null,
+      false
+     ]
+    ],
+    "returns": null
+   },
+   "合并": {
+    "params": [
+     [
+      "基础",
+      "字典",
+      false
+     ],
+     [
+      "覆盖",
+      "字典",
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "展开": {
+    "params": [
+     [
+      "配置",
+      "字典",
+      false
+     ],
+     [
+      "前缀",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "设": {
+    "params": [
+     [
+      "配置",
+      "字典",
+      false
+     ],
+     [
+      "路径",
+      "文本",
+      false
+     ],
+     [
+      "值",
+      null,
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
+   "读键值": {
+    "params": [
+     [
+      "路径",
+      null,
+      false
+     ],
+     [
+      "默认",
+      null,
+      false
+     ],
+     [
+      "分隔符",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "字典"
+   }
+  },
+  "随机": {
+   "洗牌": {
+    "params": [
+     [
+      "序列",
+      null,
+      false
+     ]
+    ],
+    "returns": "列表"
+   },
+   "随机小数": {
+    "params": [],
+    "returns": "小数"
+   },
+   "随机整数": {
+    "params": [
+     [
+      "最小",
+      "整数",
+      false
+     ],
+     [
+      "最大",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "整数"
+   },
+   "随机文本": {
+    "params": [
+     [
+      "长度",
+      "整数",
+      false
+     ],
+     [
+      "字符集",
+      "文本",
+      false
+     ]
+    ],
+    "returns": "文本"
+   },
+   "随机选择": {
+    "params": [
+     [
+      "序列",
+      null,
+      false
+     ]
+    ],
+    "returns": "任意"
+   }
+  }
+ }
 }

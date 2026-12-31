@@ -311,8 +311,9 @@ pub fn run_compile(args: &[String]) -> std::process::ExitCode {
             return ExitCode::from(1);
         }
     };
-    let json = jishi_frontend::serialize::dump_json(&前端模块);
-    let 运行模块 = match crate::解析字节码(&json) {
+    // M369：用 `模块从后端` 保留 Code 上的类型标注（AOT 标注提示用；
+    // 字节码 JSON / JBC 格式不变，标注不进序列化）。
+    let 运行模块 = match crate::模块从后端(&前端模块) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("字节码加载失败：{e}");

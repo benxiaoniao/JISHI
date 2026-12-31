@@ -345,7 +345,8 @@ def run_file(path: str, show_ast: bool = False,
              json_result: bool = False, timeout: float = 5.0,
              stdin: bool = False, argv: Optional[list[str]] = None,
              check: bool = False, fmt: bool = False,
-             fmt_write: bool = False, 最小复现: bool = False) -> int:
+             fmt_write: bool = False, 最小复现: bool = False,
+             类型检查: bool = False) -> int:
     if argv is not None:
         # M18.2：把命令行参数注入「系统.参数()」
         from .stdlib import 系统 as _sys_mod
@@ -435,6 +436,19 @@ def run_file(path: str, show_ast: bool = False,
         print(dump_ast(program))
         return 0
 
+    if 类型检查 and not check:
+        from . import typecheck as _tc
+        _类型错们 = _tc.check_program(program)
+        if _类型错们:
+            if json_errors:
+                print(json.dumps({"ok": False, "errors": [
+                    _类型问题JSON(x) for x in _类型错们]}, ensure_ascii=False),
+                      file=sys.stderr)
+            else:
+                for x in _类型错们:
+                    print(x.format(filename), file=sys.stderr)
+            return 1
+
     if check:
         # 🔴 **M241 / H4**：`jishi check` —— **只编译，不跑**。
         #
@@ -467,7 +481,8 @@ def run_file(path: str, show_ast: bool = False,
         try:
             from . import checker as _ck
             _prog = _ck.parse_source(source, filename)
-            _错们 = [x for x in _ck.check_program(_prog) if x.level == "error"]
+            _错们 = [x for x in _ck.check_program(_prog, type_check=类型检查)
+                    if x.level == "error"]
         except Exception:
             _错们 = []          # 检查器自己崩了不该让 `check` 失败（它只是附加层）
         if _错们:
@@ -516,6 +531,20 @@ def run_file(path: str, show_ast: bool = False,
                 print(f"（内部错误详情已记入 {日志路径}）", file=sys.stderr)
         return 1
     return 0
+
+
+def _类型问题JSON(x) -> dict:
+    """M369：类型检查 Issue → `--json-errors` 用的对象（字段与 JishiError 对齐）。"""
+    titles = dict(_all_error_codes())
+    return {
+        "code": x.code,
+        "title": titles.get(x.code, ""),
+        "message": x.message,
+        "line": x.line,
+        "col": x.col,
+        "hint": x.hint,
+        "name": getattr(x, "name", ""),
+    }
 
 
 def _print_json_error(e: JishiError) -> None:
@@ -2273,7 +2302,8 @@ def _cmd_static_check(args) -> int:
     from .langdata import LangData
 
     paths = list(args.paths) if args.paths else ["."]
-    rows = check_paths(paths, LangData())
+    rows = check_paths(paths, LangData(),
+                       type_check=bool(getattr(args, "类型检查", False)))
     errors = sum(1 for _, i in rows if i.level == LEVEL_ERROR)
     严格 = bool(getattr(args, "严格警告", False))
     失败 = errors > 0 or (严格 and bool(rows))
@@ -2473,6 +2503,10 @@ def _run_tool_cmd(argv: list[str]) -> int:
                           help="输出机器可读 JSON（供脚本与 AI 消费）")
     p_static.add_argument("--严格警告", action="store_true",
                           help="仅警告也返回非零退出码（默认：只有错误才非零）")
+    p_static.add_argument("--类型检查", dest="类型检查", action="store_true",
+                          help="M369：开启可选静态类型检查（校验参数/返回标注、"
+                               "记录字段、标准库签名、明显不合法的操作数；"
+                               "默认关闭，不影响运行语义）")
     p_static.set_defaults(func=_cmd_static_check)
 
     args = parser.parse_args(argv)
@@ -2629,6 +2663,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="只做语法/语义检查，**不运行**（M241）。检查的是"
                              "编译期那一层：分词/语法/收集/作用域/字节码生成；"
                              "运行期错误（类型、找不到文件）要真跑才知道")
+    parser.add_argument("--类型检查", dest="类型检查", action="store_true",
+                        help="M369：先做可选静态类型检查（校验已写标注、记录字段、"
+                             "标准库签名等）；有问题报 E04xx 并退出，没问题照常运行"
+                             "（配 --check 则仍只检查不运行；默认关闭）")
     parser.add_argument("--fmt", action="store_true",
                         help="规范化源码并输出到 stdout（M241）。**只做文本层**："
                              "tab→4 空格、去行尾空白、连续空行压成一行、末尾保证一个换行。"
@@ -2737,6 +2775,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         from .ai import lang_spec_json
         print(lang_spec_json())
         return 0
+
+    if args.类型检查 and args.load_bytecode:
+        print("「--类型检查」需要源码（不能和 --load-bytecode 一起用）",
+              file=sys.stderr)
+        return 2
 
     # M13.1：跨语言字节码（编译 → JSON / JSON → 执行）
     if args.dump_bytecode:
@@ -2869,7 +2912,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             sandbox=args.sandbox, json_result=args.json_result,
             timeout=args.timeout, stdin=args.stdin, argv=rest,
             check=args.check, fmt=args.fmt, fmt_write=args.fmt_write,
-           最小复现=args.minimal)
+            最小复现=args.minimal, 类型检查=args.类型检查)
 
     from .repl import repl
     return repl()

@@ -2,9 +2,9 @@
   "Rust前端": {
     "文件": {
       "frontend/Cargo.toml": "8d59456e759f8e3ef2a5f97a01da65758a940ba2b7c705d30c86f7133c742330",
-      "frontend/src/compiler.rs": "5e97286ba68956d8485bdd4ac6bd39dc8871c81710d329d53bd0435aebe983d4",
+      "frontend/src/compiler.rs": "b4c78074ae049750d01fa917d30cb3c33e73813b2c4fb8df30680af40fc07ae0",
       "frontend/src/declcheck.rs": "deb4732588b5659a9d460830838cc58c780b476b039f0df2ec5e097284909199",
-      "frontend/src/jbc.rs": "8edaef5665a88c437c62ff230f12b54629849fca064eb6e6637dd072a2470dd0",
+      "frontend/src/jbc.rs": "f7e57c998b5d56081cb5b385765dd5a37986d9b715931908bfa1e8f152d54b6f",
       "frontend/src/jishilib.rs": "dc72baa2e5b44c298fa22b07926a9be72e84663686c1abd19d8588ac0b05098c",
       "frontend/src/lib.rs": "c6978a0d2c5e8c039a616abc82a516961e126ab7e5070a2b6a2f3c0ae5226053",
       "frontend/src/localpkg.rs": "734c9d3c32f63b31578ebc64a0a15f22dc16de537d4f4833c7a9ec0819c377e6",
@@ -15,13 +15,13 @@
       "frontend/src/tokenizer.rs": "8241fe2ba41926d2d4db375da6760c74aef4ecb0cc4cec8aa70b45526e59b5b5"
     },
     "目录": "frontend",
-    "聚合sha256": "9e4e587e7e83bf8a7e7221f41b1f20f6a3bae6b32af005dbe32a5fad7e975f7a"
+    "聚合sha256": "d0abba037561f5d00dc3dfdc930ede38bc8dd06d5c80fc0a9253360caf23d406"
   },
   "冻结于": "2026-12-23",
   "格式": "jishi-selfhost-seed",
   "版本": 1,
   "生成宿主": {
-    "sha256": "aedecb3dcf011af095994eef45405b3bc223f15b98957f6494b7b99df200b2e6",
+    "sha256": "b5e56ca60625098500001e45115c2bac3a98721c38e634eb393e2eed449a70b9",
     "名": "jishi-rs",
     "平台": "win32-AMD64",
     "版本": "基石 jishi 0.4.1",

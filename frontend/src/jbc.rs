@@ -403,6 +403,8 @@ fn 读代码(r: &mut 读器, i: usize) -> Result<Code, String> {
         firstlineno,
         src_file,
         src_start,
+        annotations: Vec::new(),
+        returns: String::new(),
     })
 }
 

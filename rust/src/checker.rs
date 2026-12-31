@@ -625,6 +625,14 @@ pub fn check_program(prog: &Node, sym: &Symbols) -> Vec<Issue> {
 pub fn check_program_extra(prog: &Node, sym: &Symbols,
                            extra_known: &HashSet<String>,
                            filename: &str) -> Vec<Issue> {
+    check_program_extra_typed(prog, sym, extra_known, filename, false)
+}
+
+/// M369：带可选静态类型检查的入口（`type_check=true` 追加 E0401–E0405）。
+pub fn check_program_extra_typed(prog: &Node, sym: &Symbols,
+                                 extra_known: &HashSet<String>,
+                                 filename: &str,
+                                 type_check: bool) -> Vec<Issue> {
     let mut issues: Vec<Issue> = Vec::new();
     issues.extend(undefined_names(prog, sym, extra_known));
     issues.extend(shadow_builtin(prog, sym));
@@ -634,6 +642,9 @@ pub fn check_program_extra(prog: &Node, sym: &Symbols,
     issues.extend(unknown_module_member(prog));
     // M334：E0306 / call.discard / E0301（块越界、先用后定义）/ 遮蔽模块
     issues.extend(crate::checker_m334::m334_issues(prog, sym, filename));
+    if type_check {
+        issues.extend(crate::typecheck::检查(prog));
+    }
     issues.sort_by(|a, b| {
         (a.line, a.col, a.code.as_str()).cmp(&(b.line, b.col, b.code.as_str()))
     });
@@ -648,8 +659,15 @@ pub fn check_source(text: &str, filename: &str, sym: &Symbols) -> Vec<Issue> {
 /// M334：带同包兄弟模块已知名字的源码检查（包感知静态检查用）。
 pub fn check_source_extra(text: &str, filename: &str, sym: &Symbols,
                           extra_known: &HashSet<String>) -> Vec<Issue> {
+    check_source_extra_typed(text, filename, sym, extra_known, false)
+}
+
+/// M369：源码检查 + 可选静态类型检查。
+pub fn check_source_extra_typed(text: &str, filename: &str, sym: &Symbols,
+                                extra_known: &HashSet<String>,
+                                type_check: bool) -> Vec<Issue> {
     match parser::parse(text, filename) {
-        Ok(prog) => check_program_extra(&prog, sym, extra_known, filename),
+        Ok(prog) => check_program_extra_typed(&prog, sym, extra_known, filename, type_check),
         Err(e) => {
             let title = errcodes::title(e.code).unwrap_or("");
             let message = if e.message.is_empty() {
@@ -712,6 +730,11 @@ pub(crate) fn package_known_names(path: &Path) -> HashSet<String> {
 
 /// 检查一个 `.jsh` 文件。读不出来时**也返回一条问题**（不抛）。
 pub fn check_file(path: &Path, sym: &Symbols) -> Vec<Issue> {
+    check_file_typed(path, sym, false)
+}
+
+/// M369：检查文件 + 可选静态类型检查。
+pub fn check_file_typed(path: &Path, sym: &Symbols, type_check: bool) -> Vec<Issue> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -727,7 +750,7 @@ pub fn check_file(path: &Path, sym: &Symbols) -> Vec<Issue> {
         }
     };
     let extra = package_known_names(path);
-    check_source_extra(&text, &display_path(path), sym, &extra)
+    check_source_extra_typed(&text, &display_path(path), sym, &extra, type_check)
 }
 
 fn is_skipped_dir(name: &str) -> bool {
@@ -771,6 +794,12 @@ pub fn iter_jsh_files(root: &Path) -> Vec<PathBuf> {
 
 /// 批量检查（文件或目录），返回 `[(文件, 问题)]`，按文件、位置排序。
 pub fn check_paths(paths: &[String], sym: &Symbols) -> Vec<(PathBuf, Issue)> {
+    check_paths_typed(paths, sym, false)
+}
+
+/// M369：批量检查 + 可选静态类型检查。
+pub fn check_paths_typed(paths: &[String], sym: &Symbols,
+                         type_check: bool) -> Vec<(PathBuf, Issue)> {
     let mut out: Vec<(PathBuf, Issue)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for raw in paths {
@@ -782,7 +811,7 @@ pub fn check_paths(paths: &[String], sym: &Symbols) -> Vec<(PathBuf, Issue)> {
                 continue;
             }
             seen.insert(key);
-            for issue in check_file(&path, sym) {
+            for issue in check_file_typed(&path, sym, type_check) {
                 out.push((path.clone(), issue));
             }
         }

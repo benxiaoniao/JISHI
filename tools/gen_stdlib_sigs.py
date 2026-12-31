@@ -203,7 +203,8 @@ pub(crate) fn sigof(
 """
 
 
-def render_rust(table: dict[str, dict[str, list]]) -> str:
+def render_rust(table: dict[str, dict[str, list]],
+                types: dict | None = None) -> str:
     lines = [RUST_HEAD]
     for mod in sorted(table):
         for name in sorted(table[mod]):
@@ -226,6 +227,29 @@ def render_rust(table: dict[str, dict[str, list]]) -> str:
         lines.append(f'        "{mod}" => &[{names}],\n')
     lines.append("        _ => return None,\n")
     lines.append("    })\n}\n")
+    # M369：标准库类型签名（参数名/类型/是否可空 + 返回类型），给 `--类型检查` 用。
+    # 来源与 `sigof` 完全相同（`oracle/jishi/stdlib/*.py` 的标注），不手抄。
+    lines.append("\n/// 标准库函数类型签名：`(参数 [(名字, 类型, 可空)], 返回类型)`。\n")
+    lines.append("/// 空串 = 未标注/未识别的类型（检查器跳过）；来源同 `sigof`。\n")
+    lines.append("pub(crate) fn type_sigof(\n")
+    lines.append("    qualified: &str,\n")
+    lines.append(") -> Option<(&'static [(&'static str, &'static str, bool)], &'static str)> {\n")
+    lines.append("    Some(match qualified {\n")
+    for mod in sorted(types or {}):
+        for name in sorted(types[mod]):
+            entry = types[mod][name]
+            ps = []
+            for pname, ptype, nullable in entry.get("params", []):
+                ps.append("(%s, %s, %s)" % (
+                    '"' + str(pname).replace('\\', '\\\\').replace('"', '\\"') + '"',
+                    '"' + (str(ptype) if ptype else "").replace('\\', '\\\\').replace('"', '\\"') + '"',
+                    "true" if nullable else "false"))
+            ret = str(entry.get("returns") or "")
+            ret_s = '"' + ret.replace('\\', '\\\\').replace('"', '\\"') + '"'
+            lines.append('        "%s.%s" => (&[%s], %s),\n' % (
+                mod, name, ", ".join(ps), ret_s))
+    lines.append("        _ => return None,\n")
+    lines.append("    })\n}\n")
     return "".join(lines)
 
 
@@ -237,8 +261,9 @@ def render_rust(table: dict[str, dict[str, list]]) -> str:
 def main(argv: list[str]) -> int:
     check = "--check" in argv
     table = collect()
+    from oracle.jishi.stdtype import scan as scan_types
 
-    generated = {RUST_OUT: render_rust(table)}
+    generated = {RUST_OUT: render_rust(table, scan_types())}
 
     n_mod = len(table)
     n_fn = sum(len(v) for v in table.values())

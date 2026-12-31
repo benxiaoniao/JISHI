@@ -230,12 +230,15 @@ fn run_check(rest: &[String]) -> ExitCode {
 
     let mut json = false;
     let mut strict = false;
+    let mut type_check = false;
     let mut paths: Vec<String> = Vec::new();
     for a in rest {
         if a == "--json" {
             json = true;
         } else if a == "--严格警告" {
             strict = true;
+        } else if a == "--类型检查" {
+            type_check = true;
         } else {
             paths.push(a.clone());
         }
@@ -244,7 +247,7 @@ fn run_check(rest: &[String]) -> ExitCode {
         paths.push(".".to_string());     // 与 Python 侧默认一致
     }
     let sym = checker::Symbols::from_host();
-    let rows = checker::check_paths(&paths, &sym);
+    let rows = checker::check_paths_typed(&paths, &sym, type_check);
     // M334：退出码口径 —— 有错误才非零；仅警告时 rc=0（`--严格警告` 才把警告也算失败）
     let errors_n = rows.iter().filter(|(_, i)| i.level == checker::LEVEL_ERROR).count();
     let fail = errors_n > 0 || (strict && !rows.is_empty());
@@ -353,7 +356,7 @@ fn usage() {
     eprintln!("      jishi-rs 剖析 <入口.jsh> [--输出 <文件>] [--json] [--间隔 N]  # M362：热点/去优化报告");
     eprintln!("      jishi-rs --dump-stdlib / --dump-methods / --dump-builtins");
     eprintln!("      jishi-rs 错误 [码]        # 查错误码（R7.1-b）");
-    eprintln!("      jishi-rs 源码静态检查 [路径...] [--json]   # 源码检查（R7.1-c）");
+    eprintln!("      jishi-rs 源码静态检查 [路径...] [--json] [--类型检查]   # 源码检查（R7.1-c / M369）");
     eprintln!("      jishi-rs 格式化 [文件] [--stdin] [--check] [--write] [--indent N]");
     eprintln!("      jishi-rs 安装/卸载/列表/发布/索引/检查   # 包管理（R7.6）");
     eprintln!("      jishi-rs 升级 [--演练] [--源 <地址>] [--本地包 <文件>]   # 升级语言本体（M110）");

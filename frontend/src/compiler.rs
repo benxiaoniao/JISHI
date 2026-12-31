@@ -146,6 +146,11 @@ pub struct Code {
     pub src_file: String,
     /// 该文件在「包内拼接源码」里的起始行（1 起）；0 = 不换算。
     pub src_start: i64,
+    /// M369：参数类型标注（与 `params` 对齐；空串 = 没写/不认识）。
+    /// **不进序列化 / JBC**（只给 AOT 的标注特化提示用）。
+    pub annotations: Vec<String>,
+    /// M369：返回类型标注（空串 = 没写）。
+    pub returns: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1731,6 +1736,17 @@ impl<'a> Emitter<'a> {
         // 就是在这个时机调 `self.name_idx(p)` 的，而它会改变 names 的**顺序**。
         // 挪到后面补算，产物就不再逐字节相同。
         let param_idx: Vec<i64> = params.iter().map(|p| self.name_idx(p)).collect();
+        // M369：标注（不进序列化；AOT 标注提示用）—— 必须在 `params` 被 move 前进 Code 前算好
+        let annotations_vec: Vec<String> = (0..params.len()).map(|i| {
+            match as_list(nf(n, "annotations")).get(i) {
+                Some(J::Str(s)) => s.clone(),
+                _ => String::new(),
+            }
+        }).collect();
+        let returns_str = match nf(n, "returns") {
+            J::Str(s) => s.clone(),
+            _ => String::new(),
+        };
 
         Code {
             name: as_jstr(nf(n, "name")).to_string(),
@@ -1756,6 +1772,8 @@ impl<'a> Emitter<'a> {
                 as_jstr(nf(n, "__src_file")).to_string()
             },
             src_start: match nf(n, "__src_start") { J::Int(i) => *i, _ => 0 },
+            annotations: annotations_vec,
+            returns: returns_str,
         }
     }
 

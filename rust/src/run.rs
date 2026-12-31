@@ -70,6 +70,8 @@ struct Opts {
     /// 为什么要有：① 判据要「同一条脚本、同一个二进制、只差这一个开关」的对照；
     /// ② JIT 是**内存安全级**的东西，出事是段错误 —— 排障时第一件事就是关掉它看看。
     不用jit: bool,
+    /// M369：`--类型检查` —— 先做可选静态类型检查（E0401–E0405）。
+    类型检查: bool,
     /// M362：`jishi 剖析` / `--剖析` —— 打开产品化剖面，跑完把报告写 stderr/文件。
     剖析: bool,
     剖析输出: Option<String>,
@@ -114,6 +116,7 @@ pub fn main_cli(args: &[String]) -> ExitCode {
             "-i" | "--repl" => o.repl = true,
             "--ast" => o.ast = true,
             "--check" => o.check = true,
+            "--类型检查" => o.类型检查 = true,
             "--json-errors" => o.json_errors = true,
             "--ai-card" => {
                 o.ai_card = Some(String::new());
@@ -206,6 +209,10 @@ pub fn main_cli(args: &[String]) -> ExitCode {
 
     if o.aot.is_some() && o.load_bytecode {
         eprintln!("「--aot」需要同时给入口源码（不能和 --load-bytecode 一起用）");
+        return ExitCode::from(2);
+    }
+    if o.类型检查 && o.load_bytecode {
+        eprintln!("「--类型检查」需要源码（不能和 --load-bytecode 一起用）");
         return ExitCode::from(2);
     }
     if let Err(e) = 前端选项(o.前端.as_deref()) {
@@ -411,6 +418,10 @@ fn run_file(o: &Opts) -> ExitCode {
         .split('\n').map(|s| s.to_string()).collect();
 
     if 是自举(o) {
+        if o.类型检查 {
+                        eprintln!("自举前端不支持「--类型检查」：该模式不支持（类型检查由宿主静态检查器提供）；请用默认 rust 前端，或跑 `jishi 源码静态检查 --类型检查`");
+            return ExitCode::from(2);
+        }
         return run_selfhost_frontend(o, &filename, &lines, &text);
     }
 
@@ -461,6 +472,54 @@ fn run_file(o: &Opts) -> ExitCode {
     if o.ast {
         println!("{}", dump_ast(&J::Node(Box::new(prog)), 0));
         return ExitCode::SUCCESS;
+    }
+
+    // M369：可选静态类型检查（默认关；不改默认语义）。有错就按错误报并退 1；
+    // 没错继续正常运行（或 `--check` 只检查）。
+    if o.类型检查 {
+        let issues = crate::typecheck::检查(&prog);
+        if !issues.is_empty() {
+            if o.check {
+                // 与 Python `--check --json-errors` 同形：全体 error 进 errors 数组
+                if o.json_errors {
+                    let mut s = String::from("{\"ok\": false, \"errors\": [");
+                    for (i, x) in issues.iter().enumerate() {
+                        if i > 0 { s.push_str(", "); }
+                        s.push_str(&format!(
+                            "{{\"code\": {}, \"level\": {}, \"line\": {}, \"col\": {}, \"message\": {}, \"hint\": {}, \"name\": {}}}",
+                            crate::checker::jstr(&x.code), crate::checker::jstr(x.level),
+                            x.line, x.col, crate::checker::jstr(&x.message),
+                            crate::checker::jstr(&x.hint), crate::checker::jstr(&x.name)));
+                    }
+                    s.push_str("]}");
+                    println!("{s}");
+                } else {
+                    for x in &issues {
+                        eprintln!("{}", x.format(&filename));
+                    }
+                }
+                return ExitCode::from(1);
+            }
+            if o.json_errors {
+                let mut s = String::from("{\"ok\": false, \"errors\": [");
+                for (i, x) in issues.iter().enumerate() {
+                    if i > 0 { s.push_str(", "); }
+                    let title = crate::errcodes::title(&x.code).unwrap_or("");
+                    s.push_str(&format!(
+                        "{{\"code\": {}, \"title\": {}, \"message\": {}, \"line\": {}, \"col\": {}, \"hint\": {}, \"name\": {}}}",
+                        crate::checker::jstr(&x.code), crate::checker::jstr(title),
+                        crate::checker::jstr(&x.message), x.line, x.col,
+                        crate::checker::jstr(&x.hint), crate::checker::jstr(&x.name)));
+                }
+                s.push_str("]}");
+                eprintln!("{s}");
+            } else {
+                for x in &issues {
+                    eprintln!("{}", x.format(&filename));
+                }
+            }
+            return ExitCode::from(1);
+        }
     }
 
     // 🔴 **M296 / B2**：函数里漏写 `令` 的赋值 —— 编译前先查（在**展开之前**，

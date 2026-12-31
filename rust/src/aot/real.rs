@@ -17,6 +17,8 @@ const 段_数值: u8 = 7;
 /// M360：头部 flags 位 —— 带 PGO 数值特化段（第 7 段）；基线产物仍是 0。
 /// 用 0x0100 而不是 1，避免与「错 flags = 1」的损坏矩阵撞车。
 pub const 标志_PGO: u16 = 0x0100;
+/// M369：无档案时用函数参数/返回**标注**作为保守特化提示（仍带运行期守卫）。
+pub const 标志_标注: u16 = 0x0200;
 
 const 状态项长: usize = 24;
 const 栈映射项长: usize = 16;
@@ -83,6 +85,65 @@ fn 种类名(码: u8) -> Option<&'static str> {
         7 => "浮点除零",
         _ => return None,
     })
+}
+
+/// M369：编译器在带标注函数最前面发射的「检查实参」prologue 长度（字节码条数）。
+/// 只认编译器实际发射的形状：`LOAD_GLOBAL 检查实参` → `LOAD_CONST/LOAD_FAST/
+/// BUILD_LIST…` → `CALL 3 -1` → `POP_TOP`；不匹配返回 0（保守不碰）。
+fn 检查实参前导长(module: &crate::Module, code: &crate::Code) -> usize {
+    use jishi_frontend::opcodes as op;
+    let ins = &code.instrs;
+    if ins.is_empty() || ins[0].op != op::LOAD_GLOBAL {
+        return 0;
+    }
+    let ni = code.names_base + ins[0].a.max(0) as usize;
+    if module.names.get(ni).map(|x| x.as_str()) != Some("检查实参") {
+        return 0;
+    }
+    let mut i = 1usize;
+    while i < ins.len() {
+        let opc = ins[i].op;
+        if opc == op::LOAD_CONST || opc == op::LOAD_FAST || opc == op::BUILD_LIST {
+            i += 1;
+            continue;
+        }
+        if opc == op::CALL && ins[i].a == 3 && ins[i].b == -1 {
+            if i + 1 < ins.len() && ins[i + 1].op == op::POP_TOP {
+                return i + 2;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    0
+}
+
+/// M369：从函数标注推出数值特化形（只认全标注且数值类型的「保守提示」）。
+fn 标注形状(code: &crate::Code) -> Option<Vec<crate::codegen::num::形>> {
+    use crate::codegen::num::形;
+    if code.param_annotations.len() != code.params.len() {
+        return None;
+    }
+    if code.param_kind.iter().any(|k| *k != 0)
+        || code.param_cell.iter().any(|c| *c >= 0)
+        || !code.freevars.is_empty()
+    {
+        return None;
+    }
+    let ret = code.return_annotation.as_str();
+    if ret.is_empty() || !matches!(ret, "整数" | "小数" | "布尔" | "空" | "任意" | "值") {
+        return None;
+    }
+    let mut shapes = Vec::with_capacity(code.param_annotations.len());
+    for a in &code.param_annotations {
+        shapes.push(match a.as_str() {
+            "整数" => 形::整,
+            "小数" => 形::浮,
+            "布尔" => 形::布尔,
+            _ => return None,
+        });
+    }
+    Some(shapes)
 }
 
 /// 编译整个模块里能编的函数为 `.jaot` 字节。
@@ -183,7 +244,7 @@ pub fn 编译产物(
         });
     }
 
-    // ---- M360：PGO 档案驱动的数值特化函数（段 7）----
+    // ---- M360/M369：数值特化函数（段 7：档案 PGO，或无档案时的标注提示）----
     struct 数项 {
         code_idx: u32,
         entry_off: u64,
@@ -196,9 +257,9 @@ pub fn 编译产物(
         guards: Vec<(u32, u8)>,
     }
     let mut 数项们: Vec<数项> = Vec::new();
+    let mut 下一基: u32 = 0;
     if let Some(档) = 档案 {
         let 观 = crate::aot::pgo::观测::建(档);
-        let mut 下一基: u32 = 0;
         for (i, code) in module.codes.iter().enumerate() {
             let irf = match crate::ir::lift::提升函数(module, i, code) {
                 Ok(f) => f,
@@ -212,6 +273,74 @@ pub fn 编译产物(
             };
             let 常量们 = module.consts.get(code.consts_base..).unwrap_or(&[]);
             let 计划 = match crate::codegen::num::建计划_pgo(&irf, &形们, &code.param_local, 常量们) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+            let 码 = match crate::codegen::编译数值字节(
+                &计划,
+                下一基,
+                crate::codegen::num::强制模式::无,
+            ) {
+                Ok(c) => c,
+                Err(_) => continue,
+            };
+            if 码.is_empty() {
+                continue;
+            }
+            let 码长 = u32::try_from(码.len()).map_err(|_| "数值函数机器码超过 u32".to_string())?;
+            let 入口偏 = 代码段.len() as u64;
+            let mut shapes = Vec::with_capacity(形们.len());
+            for f in &形们 {
+                shapes.push(match f {
+                    crate::codegen::num::形::整 => 1u8,
+                    crate::codegen::num::形::浮 => 2u8,
+                    crate::codegen::num::形::布尔 => 3u8,
+                });
+            }
+            let mut guards = Vec::with_capacity(计划.守卫们.len());
+            for g in &计划.守卫们 {
+                guards.push((g.状态, 种类码(g.种类)?));
+            }
+            let 项 = 数项 {
+                code_idx: u32::try_from(i).map_err(|_| "代码对象号超过 u32".to_string())?,
+                entry_off: 入口偏,
+                code_len: 码长,
+                n_vals: u32::try_from(计划.n_vals).map_err(|_| "数值槽数超过 u32".to_string())?,
+                n_locals: u32::try_from(计划.n_locals)
+                    .map_err(|_| "局部槽数超过 u32".to_string())?,
+                param_count: u32::try_from(计划.参数.len())
+                    .map_err(|_| "形参数超过 u32".to_string())?,
+                guard_base: 下一基,
+                shapes,
+                guards,
+            };
+            下一基 = 下一基
+                .checked_add(计划.守卫们.len() as u32)
+                .ok_or_else(|| "守卫编号溢出".to_string())?;
+            代码段.extend_from_slice(&码);
+            数项们.push(项);
+        }
+    }
+
+    // M369：无档案时，用「全标注且数值类型」的函数标注作保守特化提示。
+    if 档案.is_none() {
+        for (i, code) in module.codes.iter().enumerate() {
+            let Some(形们) = 标注形状(code) else { continue };
+            let 跳过数 = 检查实参前导长(module, code);
+            if !code.params.is_empty() && 跳过数 == 0 {
+                continue;
+            }
+            let irf = match crate::ir::lift::提升函数_跳过(module, i, code, 跳过数) {
+                Ok(f) => f,
+                Err(_) => continue,
+            };
+            if crate::ir::verify::验证函数(&irf).is_err() {
+                continue;
+            }
+            let 常量们 = module.consts.get(code.consts_base..).unwrap_or(&[]);
+            let 计划 = match crate::codegen::num::建计划_pgo(
+                &irf, &形们, &code.param_local, 常量们)
+            {
                 Ok(p) => p,
                 Err(_) => continue,
             };
@@ -293,7 +422,7 @@ pub fn 编译产物(
     装段(&mut p, 段_代码, &代码段)?;
     装段(&mut p, 段_状态, &状态段)?;
     装段(&mut p, 段_栈映射, &栈映射段)?;
-    if 档案.is_some() {
+    if 档案.is_some() || !数项们.is_empty() {
         let mut nseg: Vec<u8> = Vec::new();
         写u32(
             &mut nseg,
@@ -324,7 +453,13 @@ pub fn 编译产物(
     let mut out = Vec::with_capacity(16 + p.len() + 32);
     out.extend_from_slice(魔数);
     写u16(&mut out, 版本);
-    let flags: u16 = if 档案.is_some() { 标志_PGO } else { 0 };
+    let flags: u16 = if 档案.is_some() {
+        标志_PGO
+    } else if !数项们.is_empty() {
+        标志_标注
+    } else {
+        0
+    };
     写u16(&mut out, flags);
     写u32(&mut out, payload_len);
     out.push(当前架构());
@@ -530,7 +665,7 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
     }
     let 带数值 = match flags {
         0 => false,
-        f if f == 标志_PGO => true,
+        f if f == 标志_PGO || f == 标志_标注 => true,
         _ => return Err("标志不支持".to_string()),
     };
     let arch = 字节[12];
@@ -819,7 +954,8 @@ pub fn 装载(字节: &[u8], 期望: &装载期望) -> Result<已装载, String>
             }
             // 重推 IR + 数值计划：与产物里记录的形/槽数/守卫逐项核对
             let code = &期望.模块.codes[ci];
-            let irf = crate::ir::lift::提升函数(期望.模块, ci, code)
+            let 跳过数 = 检查实参前导长(期望.模块, code);
+            let irf = crate::ir::lift::提升函数_跳过(期望.模块, ci, code, 跳过数)
                 .map_err(|_| "数值表损坏".to_string())?;
             crate::ir::verify::验证函数(&irf).map_err(|_| "数值表损坏".to_string())?;
             let 常量们 = 期望.模块.consts.get(code.consts_base..).unwrap_or(&[]);
