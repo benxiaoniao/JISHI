@@ -250,6 +250,9 @@ def _语料路径():
     `tests/fixtures/m332_n15/` 也排除：那是**多模块本地包**夹具（M332），
     跨文件引用由 localpkg 编译期展开合并到同一命名空间，单文件静态检查
     看不见兄弟模块的定义（会报 `name.undefined` warning，属预期）。
+    `tests/cases/20_函数帧复用.jsh` 也排除：它**故意**在函数里写 `令 乙 = 乙 + 1`
+    并在外层 `尝试` 里接住运行期 E0301（测函数帧复用）。M372 起静态检查也会
+    在运行前报出这处「赋值前读局部」，属于**真问题被静态抓住**，不是误报。
     """
     files = []
     for root in (ROOT / "examples", ROOT / "tests", ROOT / "oracle" / "jishi" / "stdlib"):
@@ -257,6 +260,8 @@ def _语料路径():
             if "error_cases" in p.parts or "build-env" in p.parts:
                 continue
             if "m332_n15" in p.parts:
+                continue
+            if p.name == "20_函数帧复用.jsh":
                 continue
             files.append(p)
     return files
@@ -297,10 +302,11 @@ def test_错例语料里静态可查的必须全部逮住():
 def test_运行期错误不被静态检查假装查出来():
     """边界钉住：不执行代码，就不该报执行期才成立的问题。
 
-    这三个错例（除以零 / 索引越界 / 赋值前读局部）都得跑起来才知道——
-    尤其第三个需要控制流分析，本检查器**没有**做（见 `checker.py` 的已知边界）。
+    前两个错例（除以零 / 索引越界）得跑起来才知道 —— 不做控制流/值分析，
+    本检查器**没有**假装查得出。M372 起「赋值前读局部」已由静态检查抓住
+    （E0301 同运行期同位置）；这里只留真正执行期才成立的这两个。
     """
-    for name in ("02_除以零.jsh", "12_索引越界.jsh", "35_赋值前读局部.jsh"):
+    for name in ("02_除以零.jsh", "12_索引越界.jsh"):
         p = ROOT / "tests" / "error_cases" / name
         assert not checker.check_file(p), f"{name} 不该被静态检查报出来"
 

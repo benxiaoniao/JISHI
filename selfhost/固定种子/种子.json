@@ -7,7 +7,7 @@
       "frontend/src/jbc.rs": "f7e57c998b5d56081cb5b385765dd5a37986d9b715931908bfa1e8f152d54b6f",
       "frontend/src/jishilib.rs": "dc72baa2e5b44c298fa22b07926a9be72e84663686c1abd19d8588ac0b05098c",
       "frontend/src/lib.rs": "c6978a0d2c5e8c039a616abc82a516961e126ab7e5070a2b6a2f3c0ae5226053",
-      "frontend/src/localpkg.rs": "734c9d3c32f63b31578ebc64a0a15f22dc16de537d4f4833c7a9ec0819c377e6",
+      "frontend/src/localpkg.rs": "50dabac7c5ed5d1e82146b0093eca7ac900207021ed371aac8fe8f2f5577270d",
       "frontend/src/opcodes.rs": "a35ed81c2fa64609c6d6465568e0432d52f7f577160533d9d50de82dc6740866",
       "frontend/src/parser.rs": "3fb75d9600302afbf1c86352daea71385f0961f9a0d8a1af3caf782cc2f00407",
       "frontend/src/serialize.rs": "31945c9ac38fbf20a8321eb5e4b4b46ee82ba51b98872d0f4c3bc5fa1acd0eb9",
@@ -15,27 +15,27 @@
       "frontend/src/tokenizer.rs": "8241fe2ba41926d2d4db375da6760c74aef4ecb0cc4cec8aa70b45526e59b5b5"
     },
     "目录": "frontend",
-    "聚合sha256": "03763aac6b1a7b18fc6c7749e04b29f95ca99cf90b0b64aa92e759819fe2ceb1"
+    "聚合sha256": "a437c723422314c2f4f43dff15b3b00310ed2de40ffeae26a96ca0c1ec6fd107"
   },
   "冻结于": "2026-12-23",
   "格式": "jishi-selfhost-seed",
   "版本": 1,
   "生成宿主": {
-    "sha256": "a17a948d1158f6be181d9e3e736d30f3b80b0c38c5985d423a6cb1d3f50e8d4d",
+    "sha256": "f12b37f0698f230b95e0d6cdc5c4f0997ca8b5f30f61c6f4fcb2e8e164b23ff5",
     "名": "jishi-rs",
     "平台": "win32-AMD64",
     "版本": "基石 jishi 0.4.1",
     "说明": "仅记录生成时本机宿主摘要（跨平台重建不逐字节相同，不作为 CI 闸门）。"
   },
   "种子": {
-    "sha256": "476c1fcf90557987062f7d7d97d39fd05a9dabd24df861df482545be7e971191",
-    "字节": 1533430,
+    "sha256": "f9f8ab81735ef3fa4003d7938041b183b406ceea3bce160cc98158bbd270d259",
+    "字节": 1535429,
     "文件": "编译.jbc"
   },
   "自举源": {
     "selfhost/编译.jsh": {
-      "sha256": "1a957ee8c3bf64987ae4e2eaaed2eb2100c94a4b4b3b3d464bdf5ecdb0ed0215",
-      "字节": 281151
+      "sha256": "85730abe5708bdd4329f1330daec36ec6eca19b119a1979cf2f4661663505c39",
+      "字节": 281833
     },
     "selfhost/词法.jsh": {
       "sha256": "bba972f83f99d696e216db3aeaf5f7bdf4a87a029dae0784789815a28dee32a5",

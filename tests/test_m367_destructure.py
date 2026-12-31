@@ -41,8 +41,8 @@ EXE = rust_exe_path()
 POS = "tests/cases/66_记录解构与模式.jsh"
 ERR1 = "tests/error_cases/103_记录模式_字段写重.jsh"
 ERR2 = "tests/error_cases/104_记录解构_类型不对.jsh"
-新种子SHA256 = "476c1fcf90557987062f7d7d97d39fd05a9dabd24df861df482545be7e971191"  # M368 重冻（当前种子）
-新种子字节 = 1533430
+新种子SHA256 = "f9f8ab81735ef3fa4003d7938041b183b406ceea3bce160cc98158bbd270d259"  # M368 重冻（当前种子）
+新种子字节 = 1535429
 
 清环境 = (
     "JISHI_NO_AOT", "JISHI_NO_TIER1", "JISHI_TIER1_THRESHOLD", "JISHI_NO_TIER2",

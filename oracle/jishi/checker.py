@@ -583,6 +583,41 @@ def _块作用域错误(program: A.Program) -> list[Issue]:
     return out
 
 
+def _未绑定局部(program: A.Program) -> list[Issue]:
+    """**M372**：函数里读了之后才 `令`/定义的同名局部（M40「赋值即变局部」）。
+
+    规则本体在 `blockscope.未绑定局部`（与运行期同语义）；这里翻成 E0301
+    错误级 Issue —— code/位置/消息/提示与运行期 `unbound_local_error` 同源，
+    让 `源码静态检查` 在运行前抓住「赋值即变局部导致读报 E0301」。
+    已经报 E0306（漏写 `令`）的名字不重复报 E0301（运行期先报 E0306）。
+    """
+    from . import blockscope
+    from . import declcheck
+
+    漏令名 = {v.name for v in declcheck.扫描(program)}
+    out: list[Issue] = []
+    见过: set[tuple[str, int, int]] = set()
+    for 名, 节点, 外层有 in blockscope.未绑定局部(program):
+        if 名 in 漏令名:
+            continue
+        行 = getattr(节点, "line", 1) or 1
+        列 = getattr(节点, "col", 1) or 1
+        key = (名, 行, 列)
+        if key in 见过:
+            continue
+        见过.add(key)
+        提示 = (blockscope.未绑定遮蔽提示 if 外层有
+              else blockscope.未绑定默认提示).format(name=名)
+        out.append(Issue(
+            code="E0301", level=LEVEL_ERROR,
+            line=行, col=列,
+            message=f"找不到这个名字：名字「{名}」在赋值之前被用到了",
+            hint=提示,
+            name=名,
+        ))
+    return out
+
+
 def _顶层绑定_本句(st: Any) -> set[str]:
     """一条模块顶层语句**直接**绑定的名字（M334 先用后定义用）。
 
@@ -1011,6 +1046,8 @@ def check_program(program: A.Program,
     issues += _丢弃返回值(program)
     # M334 / 磐石 IDE O-20/P-9 · 桌面营造 D26：与运行期同码的 E0301 两类
     issues += _块作用域错误(program)
+    # M372：函数里先读后 `令`/定义（赋值即变局部 → 运行期 E0301）静态同抓
+    issues += _未绑定局部(program)
     issues += _先用后定义(program)
     # M334 / 中文字形数据集 #4：局部变量遮住模块
     issues += _遮蔽模块(program, lang)

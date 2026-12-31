@@ -494,8 +494,8 @@ def test_文档与种子同步():
     seed = ROOT / "selfhost" / "固定种子" / "编译.jbc"
     raw = seed.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
-    assert len(raw) == 1533430 and sha == (
-        "476c1fcf90557987062f7d7d97d39fd05a9dabd24df861df482545be7e971191")
+    assert len(raw) == 1535429 and sha == (
+        "f9f8ab81735ef3fa4003d7938041b183b406ceea3bce160cc98158bbd270d259")
     dd = (ROOT / "docs" / "设计决策.md").read_text(encoding="utf-8")
     assert "## D228" in dd and "M371" in dd
     d228 = dd.split("## D228", 1)[1]

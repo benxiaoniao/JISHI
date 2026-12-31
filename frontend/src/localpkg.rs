@@ -875,6 +875,9 @@ pub fn shell_defs(name: &str, line: i64, col: i64, stack: &mut Vec<String>,
     // ---- 依赖：先各自建壳，再在本包体里注入一行赋值 ----
     let mut out: Vec<(String, Node)> = Vec::new();
     let mut 依赖名: Vec<String> = Vec::new();
+    // M372 / N16：`(包名, 绑定名)` —— 包.json 依赖绑包名；包体 `导入 X 从 本地包 为 别名`
+    // 绑别名（以前只建壳、只注入 `X = $造模块(...)`，别名不绑定 ⇒ E0301）。
+    let mut 依赖绑定: Vec<(String, String)> = Vec::new();
     let deps: Vec<(String, String)> = match meta.get("依赖") {
         Some(MJ::Obj(m)) => m.iter()
             .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
@@ -899,6 +902,9 @@ pub fn shell_defs(name: &str, line: i64, col: i64, stack: &mut Vec<String>,
                 line, col));
         }
         依赖名.push(dep_name.clone());
+        if !依赖绑定.iter().any(|(p, b)| p == dep_name && b == dep_name) {
+            依赖绑定.push((dep_name.clone(), dep_name.clone()));
+        }
     }
 
     // ---- 源码拼起来（多份 .jsh 共享一个作用域，见 Python 侧文档第 2 条取舍）----
@@ -944,7 +950,9 @@ pub fn shell_defs(name: &str, line: i64, col: i64, stack: &mut Vec<String>,
     // 不必再写一遍），先各自建壳（依赖在前），再把那几行**清空**
     // （保留行号：清空不是删除）。包体里那句 `甲包.问好(...)` 靠
     // `prepend_body` 注入的 `甲包 = $造模块(...)` 拿到值。
-    源码 = 吸掉包内本地包导入(&源码, &首路径, &mut out, &mut 依赖名, stack, base, line, col, &段表)?;
+    源码 = 吸掉包内本地包导入(
+        &源码, &首路径, &mut out, &mut 依赖名, &mut 依赖绑定,
+        stack, base, line, col, &段表)?;
 
     // 导出名：解析拼好的源码，取顶层「函数/类/赋值」的名字
     let program = parse(&源码, &首路径).map_err(|e| {
@@ -995,7 +1003,7 @@ pub fn shell_defs(name: &str, line: i64, col: i64, stack: &mut Vec<String>,
                 // 依赖注入**用节点插**，不写进源码：`$造模块` 里那个 `$`
                 // 在词法器里根本写不出来（Python 词法器恰好放行 —— 拼源码
                 // 就只有一边能跑，2026-10-27 实测撞到过）。
-                prepend_body(&mut def, &依赖名, line, col);
+                prepend_body(&mut def, &依赖绑定, line, col);
                 // 🔴 **M296**：包体原本是**模块顶层**，包进外壳之后看着像
                 // 「函数里漏写 `令`」—— 那是这个包自己的绑定，不是用户写错。
                 // 与 Python 侧 `localpkg` 里那句话同口径。
@@ -1017,8 +1025,10 @@ pub fn shell_defs(name: &str, line: i64, col: i64, stack: &mut Vec<String>,
 // AST 改写：`导入 图片格式转换 从 本地包` → `图片格式转换 = $造模块("图片格式转换", __本地包_图片格式转换__())`
 // ---------------------------------------------------------------------------
 
-/// `依赖名 = $造模块("依赖名", __本地包_依赖名__())` —— 一个赋值节点。
-fn dep_assign(dep_name: &str, line: i64, col: i64) -> Node {
+/// `绑定名 = $造模块("依赖名", __本地包_依赖名__())` —— 一个赋值节点。
+///
+/// `binding` 缺省 = 包名；包内 `导入 X 从 本地包 为 别名` 时传别名（M372 / N16）。
+fn dep_assign(dep_name: &str, binding: &str, line: i64, col: i64) -> Node {
     let shell_call = Node::new("Call", line, col)
         .f("func", Node::new("Name", line, col).f("id", J::Str(shell_name(dep_name))).boxed())
         .f("args", J::List(Vec::new()))
@@ -1031,18 +1041,18 @@ fn dep_assign(dep_name: &str, line: i64, col: i64) -> Node {
         .f("keywords", J::List(Vec::new()))
         .boxed();
     Node::new("Assign", line, col)
-        .f("target", Node::new("Name", line, col).f("id", J::Str(dep_name.to_string())).boxed())
+        .f("target", Node::new("Name", line, col).f("id", J::Str(binding.to_string())).boxed())
         .f("op", J::Str("=".into()))
         .f("value", make_mod)
 }
 
 /// 把依赖赋值插到函数体**最前面**（语义：包被执行的第一件事就是拿到依赖）。
-fn prepend_body(def: &mut Node, deps: &[String], line: i64, col: i64) {
+fn prepend_body(def: &mut Node, deps: &[(String, String)], line: i64, col: i64) {
     if deps.is_empty() {
         return;
     }
     let mut nodes: Vec<J> = deps.iter()
-        .map(|d| J::Node(Box::new(dep_assign(d, line, col))))
+        .map(|(p, b)| J::Node(Box::new(dep_assign(p, b, line, col))))
         .collect();
     for (k, v) in def.fields.iter_mut() {
         if *k == "body" {
@@ -1138,6 +1148,40 @@ pub fn local_imports(program: &Node) -> Vec<(String, i64, i64)> {
     collect(program)
 }
 
+/// 包内本地包导入明细：`[(包名, 绑定名, 行, 列)]`（M372 / N16）。
+///
+/// 绑定名 = `别名 or 包名` —— 与 `collect` 同样下探到所有块体，但**保留别名**；
+/// 包内 `导入 X 从 本地包 为 别名` 按它注入 `别名 = $造模块(...)`。
+fn collect_with_alias(program: &Node) -> Vec<(String, String, i64, i64)> {
+    let mut out: Vec<(String, String, i64, i64)> = Vec::new();
+    fn walk(v: &J, out: &mut Vec<(String, String, i64, i64)>) {
+        match v {
+            J::Node(n) => {
+                if is_local_import(n) {
+                    let name = as_jstr(field(n, "name")).to_string();
+                    let alias = as_jstr(field(n, "alias")).to_string();
+                    let binding = if alias.is_empty() { name.clone() } else { alias };
+                    out.push((name, binding, as_int(field(n, "line")), as_int(field(n, "col"))));
+                    return;
+                }
+                for (_k, fv) in n.fields.iter() {
+                    walk(fv, out);
+                }
+            }
+            J::List(items) => {
+                for it in items.iter() {
+                    walk(it, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    for it in as_list(field(program, "body")).iter() {
+        walk(it, &mut out);
+    }
+    out
+}
+
 /// 深度优先重写：**每个字段**都下探（含 `branches` 的块体、元组里的节点）。
 fn rewrite_node(node: &Node) -> Node {
     let mut out = Node::new(node.kind, 0, 0);
@@ -1189,6 +1233,7 @@ fn 吸掉包内本地包导入(
     首路径: &str,
     壳们: &mut Vec<(String, Node)>,
     依赖名: &mut Vec<String>,
+    依赖绑定: &mut Vec<(String, String)>,
     stack: &mut Vec<String>,
     base: Option<&str>,
     行: i64,
@@ -1212,25 +1257,26 @@ fn 吸掉包内本地包导入(
             fix: e.fix,
         }
     })?;
-    let 导入们: Vec<(String, i64, i64)> = local_imports(&预);
+    let 导入们: Vec<(String, String, i64, i64)> = collect_with_alias(&预);
     if 导入们.is_empty() {
         return Ok(源码.to_string());
     }
-    // 已经在 `依赖` 里声明过的不重复建壳（但**照样要清掉那一行**）
-    let mut 新依赖: Vec<(String, i64, i64)> = Vec::new();
-    for (n, l, c) in 导入们.iter() {
-        if !依赖名.iter().any(|x| x == n) && !新依赖.iter().any(|(x, _, _)| x == n) {
-            新依赖.push((n.clone(), *l, *c));
+    // M372 / N16：壳按包名建一次；绑定按 `别名 or 包名` 注入 ——
+    // 同包不同别名各自绑定，重复名字只注一次；已经在 `依赖` 里声明过的
+    // 不重复建壳（但**照样要清掉那一行**）。
+    for (n, binding, l, c) in 导入们.iter() {
+        if !依赖名.iter().any(|x| x == n) {
+            let mut sub = shell_defs(n, *l, *c, stack, base)?;
+            壳们.append(&mut sub);
+            依赖名.push(n.clone());
         }
-    }
-    for (n, l, c) in 新依赖.iter() {
-        let mut sub = shell_defs(n, *l, *c, stack, base)?;
-        壳们.append(&mut sub);
-        依赖名.push(n.clone());
+        if !依赖绑定.iter().any(|(p, b)| p == n && b == binding) {
+            依赖绑定.push((n.clone(), binding.clone()));
+        }
     }
     // 清空那几行（保留行号）
     let mut 行们: Vec<String> = 源码.split('\n').map(|s| s.to_string()).collect();
-    for (_, l, _) in 导入们.iter() {
+    for (_, _, l, _) in 导入们.iter() {
         let i = (*l as usize).saturating_sub(1);
         if i < 行们.len() {
             行们[i] = String::new();

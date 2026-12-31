@@ -22,7 +22,7 @@ from typing import Any
 
 from . import ast_nodes as A
 
-__all__ = ["块违规", "收集", "顶层名字们", "块提示"]
+__all__ = ["块违规", "收集", "顶层名字们", "块提示", "未绑定局部"]
 
 
 def 顶层名字们(program: A.Program) -> list[str]:
@@ -192,4 +192,286 @@ def 收集(program: A.Program) -> list[块违规]:
                 查表达式(值)
 
     走语句们(program.body)
+    return 出
+
+
+# ---------------------------------------------------------------------------
+# M372：函数里「先读后 `令`」—— 赋值即变局部导致的 E0301（静态同运行期）
+# ---------------------------------------------------------------------------
+
+#: 运行期 `runtime.unbound_local_error` 的两句提示（改一处必须同步 runtime）。
+未绑定默认提示 = ("「{name}」在这个函数里被赋过值，所以它是局部变量；"
+                  "函数一进来它还没值。想读外层同名的那个，就换个名字。")
+未绑定遮蔽提示 = ("外层也有一个叫「{name}」的变量。在这个函数里给它赋过值，"
+                  "它就成了这个函数的局部变量，赋值之前不能读取")
+
+
+def _直接绑定(st) -> list:
+    """函数体**直接**一条语句绑定的名字（不进块体；块里的 `令` 归块作用域）。"""
+    if isinstance(st, A.Assign):
+        名们 = []
+        def flat(t):
+            if isinstance(t, A.Name):
+                名们.append(t)
+            elif isinstance(t, A.TargetList):
+                for x in t.names:
+                    flat(x)
+        flat(st.target)
+        return 名们
+    if isinstance(st, (A.FuncDef, A.ClassDef, A.RecordDef)):
+        return [A.Name(line=st.line, col=st.col, id=st.name)]
+    if isinstance(st, A.Import):
+        return [A.Name(line=st.line, col=st.col, id=st.alias or st.name)]
+    return []
+
+
+def 未绑定局部(program: A.Program) -> list[tuple[str, Any, bool]]:
+    """收集「函数里读了之后才 `令`/定义的同名局部」——`[(名字, 读处 Name, 外层有同名)]`。
+
+    与运行期同一语义（M40「赋值即变局部」 / M372 静态补抓）：
+    · 名字只要在本函数**直接**被 `令` / 裸赋值 / `函数` / `类` / `记录` / `导入`
+      绑定（且没 `全局` 声明），整个函数它就是局部变量；
+    · 在它第一次绑定**之前**读到它 → 运行期报 E0301「名字「x」在赋值之前被用到了」；
+    · 块体里的读取照算（立即执行）；嵌套函数 / 匿名函数体延后执行，不算外层读
+      （它们各自按自己的作用域另算）；默认值 / 推导式立即求值算读；
+    · 外层有同名（模块顶层或外层函数绑定/参数）⇒ 提示用「外层也有一个叫…」那句，
+      否则用通用句 —— 与编译器 `local_hints` / 树遍历 `_shadow_hint` 同一判定。
+    返回的 `bool` = 外层有同名。
+    """
+    import dataclasses
+
+    # 模块顶层直接绑定的名字（含 import / 函数 / 类 / 全局声明）
+    模块名: set[str] = set()
+    for st in program.body:
+        if isinstance(st, A.Global):
+            模块名.update(st.names)
+        else:
+            for n in _直接绑定(st):
+                模块名.add(n.id)
+
+    出: list[tuple[str, Any, bool]] = []
+    见过: set[tuple[str, int, int]] = set()
+
+    class _态:
+        __slots__ = ("局部", "已绑", "全局", "外层")
+        def __init__(self, 局部, 已绑, 全局, 外层):
+            self.局部 = 局部
+            self.已绑 = 已绑
+            self.全局 = 全局
+            self.外层 = 外层
+
+    def 查读(n, 态: _态):
+        if n.id in 态.局部 and n.id not in 态.已绑 and n.id not in 态.全局:
+            key = (n.id, getattr(n, "line", 1) or 1, getattr(n, "col", 1) or 1)
+            if key not in 见过:
+                见过.add(key)
+                出.append((n.id, n, n.id in 态.外层))
+
+    def 走目标(t, 态: _态):
+        """赋值目标的「非名字」部分（下标/属性里的对象/下标是读）。"""
+        if isinstance(t, A.TargetList):
+            for x in t.names:
+                if not isinstance(x, A.Name):
+                    走目标(x, 态)
+        elif t is not None and not isinstance(t, A.Name):
+            走表达式(t, 态)
+
+    def 走表达式(e, 态: _态):
+        if e is None:
+            return
+        if isinstance(e, (list, tuple)):
+            for x in e:
+                走表达式(x, 态)
+            return
+        if not isinstance(e, A.Node):
+            return
+        if isinstance(e, A.Name):
+            查读(e, 态)
+            return
+        if isinstance(e, A.Lambda):
+            for d in (getattr(e, "defaults", None) or []):
+                if d is not None:
+                    走表达式(d, 态)
+            新外 = set(态.外层) | set(态.已绑) | set(态.局部)
+            分析函数(getattr(e, "params", []) or [], getattr(e, "body", []) or [], 新外)
+            return
+        if isinstance(e, A.Comprehension):
+            走表达式(getattr(e, "iter", None), 态)
+            子 = _态(态.局部, set(态.已绑), 态.全局, 态.外层)
+            t = getattr(e, "target", None)
+            if isinstance(t, A.Name):
+                子.已绑.add(t.id)
+            elif isinstance(t, A.TargetList):
+                for x in t.names:
+                    if isinstance(x, A.Name):
+                        子.已绑.add(x.id)
+            for 名 in ("elt", "key", "value", "condition"):
+                走表达式(getattr(e, 名, None), 子)
+            return
+        if isinstance(e, A.ClassDef):
+            for m in getattr(e, "body", []) or []:
+                if isinstance(m, A.FuncDef):
+                    新外 = set(态.外层) | set(态.已绑) | set(态.局部)
+                    分析函数(getattr(m, "params", []) or [], getattr(m, "body", []) or [], 新外)
+                else:
+                    走语句(m, 态, False)
+            return
+        if dataclasses.is_dataclass(e):
+            for f in dataclasses.fields(e):
+                v = getattr(e, f.name, None)
+                if isinstance(v, (A.Node, list, tuple)):
+                    走表达式(v, 态)
+
+    def 走块(stmts, 态: _态, 额外绑定=None):
+        # 块里**直接** `令`/绑定出来的名字在本块内视为已绑（保守：宁可漏报
+        # 块内「先读后令」，也不能把「外层另有同名、块里自己 `令` 了一个」误报
+        # —— 数据库 `_索引_前缀候选` / 训练 `更新` / 自举 `本地包壳定义` 都是
+        # 这种正常写法，静态零误报是硬约束）。
+        块内绑 = list(额外绑定 or [])
+        for st in stmts or []:
+            for n in _直接绑定(st):
+                块内绑.append(n.id)
+        子 = 态
+        if 块内绑:
+            子 = _态(态.局部, set(态.已绑) | set(块内绑), 态.全局, 态.外层)
+        for st in stmts or []:
+            走语句(st, 子, False)
+
+    def 走语句(st, 态: _态, 顶层: bool):
+        if isinstance(st, A.Assign):
+            走表达式(st.value, 态)
+            t = st.target
+            if getattr(st, "op", "=") != "=" and isinstance(t, A.Name):
+                查读(t, 态)
+            else:
+                走目标(t, 态)
+            if 顶层:
+                for n in _直接绑定(st):
+                    if n.id in 态.局部:
+                        态.已绑.add(n.id)
+            return
+        if isinstance(st, A.ExprStmt):
+            走表达式(st.expr, 态)
+            return
+        if isinstance(st, (A.Return, A.Raise)):
+            if getattr(st, "value", None) is not None:
+                走表达式(st.value, 态)
+            return
+        if isinstance(st, A.Global):
+            return
+        if isinstance(st, A.Import):
+            if 顶层:
+                for n in _直接绑定(st):
+                    if n.id in 态.局部:
+                        态.已绑.add(n.id)
+            return
+        if isinstance(st, A.FuncDef):
+            for d in (getattr(st, "defaults", None) or []):
+                if d is not None:
+                    走表达式(d, 态)
+            新外 = set(态.外层) | set(态.已绑) | set(态.局部)
+            分析函数(getattr(st, "params", []) or [], getattr(st, "body", []) or [], 新外)
+            if 顶层 and st.name in 态.局部:
+                态.已绑.add(st.name)
+            return
+        if isinstance(st, A.ClassDef):
+            新外 = set(态.外层) | set(态.已绑) | set(态.局部)
+            for m in getattr(st, "body", []) or []:
+                if isinstance(m, A.FuncDef):
+                    分析函数(getattr(m, "params", []) or [], getattr(m, "body", []) or [], 新外)
+                else:
+                    走语句(m, 态, False)
+            if 顶层 and st.name in 态.局部:
+                态.已绑.add(st.name)
+            return
+        if isinstance(st, A.RecordDef):
+            for _fn, d in getattr(st, "fields", []) or []:
+                if d is not None:
+                    走表达式(d, 态)
+            if 顶层 and st.name in 态.局部:
+                态.已绑.add(st.name)
+            return
+        if isinstance(st, A.If):
+            for 条件, 体 in getattr(st, "branches", []) or []:
+                走表达式(条件, 态)
+                走块(体, 态)
+            if getattr(st, "orelse", None):
+                走块(st.orelse, 态)
+            return
+        if isinstance(st, A.For):
+            走表达式(st.iter, 态)
+            额外: list[str] = []
+            if isinstance(st.target, A.Name):
+                额外.append(st.target.id)
+            elif isinstance(st.target, A.TargetList):
+                额外.extend(x.id for x in st.target.names if isinstance(x, A.Name))
+            走块(st.body, 态, 额外)
+            return
+        if isinstance(st, A.Loop):
+            走表达式(st.times, 态)
+            走块(st.body, 态)
+            return
+        if isinstance(st, A.While):
+            走表达式(st.test, 态)
+            走块(st.body, 态)
+            return
+        if isinstance(st, A.Try):
+            走块(st.body, 态)
+            for h in getattr(st, "handlers", []) or []:
+                走表达式(getattr(h, "type", None), 态)
+                额外 = [h.name] if getattr(h, "name", None) else []
+                走块(h.body, 态, 额外)
+            if getattr(st, "finalbody", None):
+                走块(st.finalbody, 态)
+            return
+        return
+
+    def 分析函数(params, body, 外层: set[str]):
+        全局: set[str] = set()
+        for st in body or []:
+            if isinstance(st, A.Global):
+                全局.update(st.names)
+        局部: set[str] = set()
+        for st in body or []:
+            for n in _直接绑定(st):
+                局部.add(n.id)
+        局部 -= set(params)
+        局部 -= 全局
+        态 = _态(局部, set(params), 全局, set(外层))
+        for st in body or []:
+            走语句(st, 态, True)
+
+    # 顶层语句里可能藏着函数/类/匿名函数：**只找声明、不做模块级读检查**
+    # （模块级先用后定义由 checker._先用后定义 管）。
+    def 扫顶层值(v, 外层):
+        if v is None:
+            return
+        if isinstance(v, (list, tuple)):
+            for x in v:
+                扫顶层值(x, 外层)
+            return
+        if not isinstance(v, A.Node):
+            return
+        if isinstance(v, A.Lambda):
+            for d in (getattr(v, "defaults", None) or []):
+                扫顶层值(d, 外层)
+            分析函数(getattr(v, "params", []) or [], getattr(v, "body", []) or [], 外层)
+            return
+        if isinstance(v, A.FuncDef):
+            for d in (getattr(v, "defaults", None) or []):
+                扫顶层值(d, 外层)
+            分析函数(getattr(v, "params", []) or [], getattr(v, "body", []) or [], 外层)
+            return
+        if isinstance(v, A.ClassDef):
+            for m in getattr(v, "body", []) or []:
+                扫顶层值(m, 外层)
+            return
+        if dataclasses.is_dataclass(v):
+            for f in dataclasses.fields(v):
+                扫顶层值(getattr(v, f.name, None), 外层)
+
+    for st in program.body:
+        扫顶层值(st, set(模块名))
+    出.sort(key=lambda x: (getattr(x[1], "line", 0) or 0,
+                           getattr(x[1], "col", 0) or 0, x[0]))
     return 出

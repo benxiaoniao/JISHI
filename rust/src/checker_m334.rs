@@ -836,6 +836,428 @@ fn discard_errors(prog: &Node) -> Vec<Issue> {
     out
 }
 
+// ---------------------------------------------------------------------------
+// M372：函数里「先读后 `令`/定义」—— 赋值即变局部（静态同运行期 E0301）
+// ---------------------------------------------------------------------------
+
+fn stmt_direct_binds(st: &Node) -> Vec<String> {
+    top_binding_names(st)
+}
+
+fn nodes_field<'a>(n: &'a Node, key: &str) -> Vec<&'a Node> {
+    list_field(n, key).into_iter().filter_map(as_node).collect()
+}
+
+struct UnboundCtx<'a> {
+    out: &'a mut Vec<Issue>,
+    seen: &'a mut HashSet<(String, i64, i64)>,
+}
+
+impl<'a> UnboundCtx<'a> {
+    fn check_read(&mut self, n: &Node,
+                   locals: &HashSet<String>, bound: &HashSet<String>,
+                  globals: &HashSet<String>, outer: &HashSet<String>) {
+        let Some(名) = name_id(n) else { return };
+        if !locals.contains(&名) || bound.contains(&名) || globals.contains(&名) {
+            return;
+        }
+        let (行, 列) = node_line_col(n);
+        if !self.seen.insert((名.clone(), 行, 列)) {
+            return;
+        }
+        let hint = if outer.contains(&名) {
+            format!("外层也有一个叫「{名}」的变量。在这个函数里给它赋过值，它就成了这个函数的局部变量，赋值之前不能读取")
+        } else {
+            format!("「{名}」在这个函数里被赋过值，所以它是局部变量；函数一进来它还没值。想读外层同名的那个，就换个名字。")
+        };
+        self.out.push(Issue {
+            code: "E0301".to_string(),
+            level: LEVEL_ERROR,
+            line: 行, col: 列,
+            message: format!("找不到这个名字：名字「{名}」在赋值之前被用到了"),
+            hint,
+            name: 名,
+        });
+    }
+
+    fn walk_target(&mut self, t: &J, locals: &HashSet<String>,
+                   bound: &HashSet<String>, globals: &HashSet<String>,
+                   outer: &HashSet<String>) {
+        match t {
+            J::Node(n) if n.kind == "TargetList" => {
+                for x in nodes_field(n, "names") {
+                    if x.kind != "Name" {
+                        self.walk_expr_node(x, locals, bound, globals, outer);
+                    }
+                }
+            }
+            J::Node(n) => {
+                if n.kind != "Name" {
+                    self.walk_expr_node(n, locals, bound, globals, outer);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn walk_expr_j(&mut self, v: &J, locals: &HashSet<String>,
+                   bound: &HashSet<String>, globals: &HashSet<String>,
+                   outer: &HashSet<String>) {
+        match v {
+            J::List(items) => {
+                for it in items {
+                    self.walk_expr_j(it, locals, bound, globals, outer);
+                }
+            }
+            J::Node(n) => {
+                self.walk_expr_node(n, locals, bound, globals, outer);
+            }
+            _ => {}
+        }
+    }
+
+    fn walk_expr_node(&mut self, n: &Node, locals: &HashSet<String>,
+                      bound: &HashSet<String>, globals: &HashSet<String>,
+                      outer: &HashSet<String>) {
+        match n.kind {
+            "Name" => {
+                self.check_read(n, locals, bound, globals, outer);
+            }
+            "Lambda" => {
+                for d in list_field(n, "defaults") {
+                    self.walk_expr_j(d, locals, bound, globals, outer);
+                }
+                let mut 新外 = outer.clone();
+                新外.extend(bound.iter().cloned());
+                新外.extend(locals.iter().cloned());
+                let params: Vec<String> = str_list_field(n, "params");
+                let body = nodes_field(n, "body");
+                self.analyze_function(&params, &body, &新外);
+            }
+            "Comprehension" => {
+                if let Some(it) = field(n, "iter") {
+                    self.walk_expr_j(it, locals, bound, globals, outer);
+                }
+                let mut 子绑 = bound.clone();
+                if let Some(t) = field(n, "target") {
+                    let mut flat: Vec<&Node> = Vec::new();
+                    flatten(t, &mut flat);
+                    for x in flat {
+                        if let Some(id) = name_id(x) {
+                            子绑.insert(id);
+                        }
+                    }
+                }
+                for key in ["elt", "key", "value", "condition"] {
+                    if let Some(v) = field(n, key) {
+                        if !matches!(v, J::Null) {
+                            self.walk_expr_j(v, locals, &子绑, globals, outer);
+                        }
+                    }
+                }
+            }
+            "ClassDef" => {
+                for m in nodes_field(n, "body") {
+                    if m.kind == "FuncDef" {
+                        let mut 新外 = outer.clone();
+                        新外.extend(bound.iter().cloned());
+                        新外.extend(locals.iter().cloned());
+                        let params: Vec<String> = str_list_field(m, "params");
+                        let body = nodes_field(m, "body");
+                        self.analyze_function(&params, &body, &新外);
+                    } else {
+                        self.walk_stmt(m, locals, bound, globals, outer, false);
+                    }
+                }
+            }
+            _ => {
+                let mut kids: Vec<&Node> = Vec::new();
+                child_nodes(n, &mut kids);
+                for k in kids {
+                    self.walk_expr_node(k, locals, bound, globals, outer);
+                }
+            }
+        }
+    }
+
+    fn walk_block(&mut self, stmts: &[&Node], locals: &HashSet<String>,
+                  bound: &HashSet<String>, globals: &HashSet<String>,
+                  outer: &HashSet<String>, extra: &[String]) {
+        // 块里直接 `令`/绑定出来的名字在本块内视为已绑（与 Python 侧同口径：
+        // 外层另有同名、块里自己 `令` 一个是正常写法，不能误报）
+        let mut 块内绑: HashSet<String> = extra.iter().cloned().collect();
+        for st in stmts {
+            for b in stmt_direct_binds(st) {
+                块内绑.insert(b);
+            }
+        }
+        let mut 子绑 = bound.clone();
+        子绑.extend(块内绑);
+        for st in stmts {
+            self.walk_stmt(st, locals, &子绑, globals, outer, false);
+        }
+    }
+
+    fn walk_stmt(&mut self, st: &Node, locals: &HashSet<String>,
+                 bound: &HashSet<String>, globals: &HashSet<String>,
+                 outer: &HashSet<String>, top: bool) {
+        match st.kind {
+            "Assign" => {
+                if let Some(v) = field(st, "value") {
+                    self.walk_expr_j(v, locals, bound, globals, outer);
+                }
+                let op = str_field(st, "op").unwrap_or_default();
+                if let Some(t) = field(st, "target") {
+                    if op != "=" {
+                        if let Some(tn) = as_node(t) {
+                            if tn.kind == "Name" {
+                                self.check_read(tn, locals, bound, globals, outer);
+                            } else {
+                                self.walk_target(t, locals, bound, globals, outer);
+                            }
+                        }
+                    } else {
+                        self.walk_target(t, locals, bound, globals, outer);
+                    }
+                }
+                if top {
+                    let mut 新绑 = bound.clone();
+                    for b in stmt_direct_binds(st) {
+                        if locals.contains(&b) {
+                            新绑.insert(b);
+                        }
+                    }
+                    // 顶层函数级顺序状态：这里副本只为本次调用内部使用，
+                    // 需要把新绑定写回调用方 —— 由 analyze_function 用可变 bound。
+                    // （下面 analyze_function 直接持有可变 bound，不用此分支）
+                    let _ = 新绑;
+                }
+            }
+            "ExprStmt" => {
+                if let Some(v) = field(st, "expr") {
+                    self.walk_expr_j(v, locals, bound, globals, outer);
+                }
+            }
+            "Return" | "Raise" => {
+                if let Some(v) = field(st, "value") {
+                    if !matches!(v, J::Null) {
+                        self.walk_expr_j(v, locals, bound, globals, outer);
+                    }
+                }
+            }
+            "Global" | "Import" => {}
+            "FuncDef" => {
+                for d in list_field(st, "defaults") {
+                    if !matches!(d, J::Null) {
+                        self.walk_expr_j(d, locals, bound, globals, outer);
+                    }
+                }
+                let mut 新外 = outer.clone();
+                新外.extend(bound.iter().cloned());
+                新外.extend(locals.iter().cloned());
+                let params: Vec<String> = str_list_field(st, "params");
+                let body = nodes_field(st, "body");
+                self.analyze_function(&params, &body, &新外);
+            }
+            "ClassDef" => {
+                let mut 新外 = outer.clone();
+                新外.extend(bound.iter().cloned());
+                新外.extend(locals.iter().cloned());
+                for m in nodes_field(st, "body") {
+                    if m.kind == "FuncDef" {
+                        let params: Vec<String> = str_list_field(m, "params");
+                        let body = nodes_field(m, "body");
+                        self.analyze_function(&params, &body, &新外);
+                    } else {
+                        self.walk_stmt(m, locals, bound, globals, outer, false);
+                    }
+                }
+            }
+            "RecordDef" => {
+                if let Some(v) = field(st, "fields") {
+                    self.walk_expr_j(v, locals, bound, globals, outer);
+                }
+            }
+            "If" => {
+                for br in list_field(st, "branches") {
+                    if let J::List(items) = br {
+                        if items.len() >= 2 {
+                            self.walk_expr_j(&items[0], locals, bound, globals, outer);
+                            if let J::List(b) = &items[1] {
+                                let vs: Vec<&Node> = b.iter().filter_map(as_node).collect();
+                                self.walk_block(&vs, locals, bound, globals, outer, &[]);
+                            }
+                        }
+                    }
+                }
+                if let Some(J::List(items)) = field(st, "orelse") {
+                    let vs: Vec<&Node> = items.iter().filter_map(as_node).collect();
+                    self.walk_block(&vs, locals, bound, globals, outer, &[]);
+                }
+            }
+            "For" => {
+                if let Some(v) = field(st, "iter") {
+                    self.walk_expr_j(v, locals, bound, globals, outer);
+                }
+                let mut 额外: Vec<String> = Vec::new();
+                if let Some(t) = field(st, "target") {
+                    let mut flat: Vec<&Node> = Vec::new();
+                    flatten(t, &mut flat);
+                    for x in flat {
+                        if let Some(id) = name_id(x) {
+                            额外.push(id);
+                        }
+                    }
+                }
+                let body = nodes_field(st, "body");
+                self.walk_block(&body, locals, bound, globals, outer, &额外);
+            }
+            "Loop" | "While" => {
+                for key in ["times", "test"] {
+                    if let Some(v) = field(st, key) {
+                        self.walk_expr_j(v, locals, bound, globals, outer);
+                    }
+                }
+                let body = nodes_field(st, "body");
+                self.walk_block(&body, locals, bound, globals, outer, &[]);
+            }
+            "Try" => {
+                let body = nodes_field(st, "body");
+                self.walk_block(&body, locals, bound, globals, outer, &[]);
+                for h in list_field(st, "handlers") {
+                    if let Some(hn) = as_node(h) {
+                        if let Some(t) = field(hn, "type") {
+                            self.walk_expr_j(t, locals, bound, globals, outer);
+                        }
+                        let mut 额外: Vec<String> = Vec::new();
+                        if let Some(s) = str_field(hn, "name") {
+                            if !s.is_empty() {
+                                额外.push(s);
+                            }
+                        }
+                        let hb = nodes_field(hn, "body");
+                        self.walk_block(&hb, locals, bound, globals, outer, &额外);
+                    }
+                }
+                if let Some(J::List(items)) = field(st, "finalbody") {
+                    let vs: Vec<&Node> = items.iter().filter_map(as_node).collect();
+                    self.walk_block(&vs, locals, bound, globals, outer, &[]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn analyze_function(&mut self, params: &[String], body: &[&Node],
+                        outer: &HashSet<String>) {
+        let mut globals: HashSet<String> = HashSet::new();
+        for st in body {
+            if st.kind == "Global" {
+                for s in str_list_field(st, "names") {
+                    globals.insert(s);
+                }
+            }
+        }
+        let mut locals_: HashSet<String> = HashSet::new();
+        for st in body {
+            for b in stmt_direct_binds(st) {
+                locals_.insert(b);
+            }
+        }
+        for p in params {
+            locals_.remove(p);
+        }
+        for g in &globals {
+            locals_.remove(g);
+        }
+        let mut bound: HashSet<String> = params.iter().cloned().collect();
+        for st in body {
+            self.walk_stmt_top(st, &locals_, &mut bound, &globals, outer);
+        }
+    }
+
+    fn walk_stmt_top(&mut self, st: &Node, locals: &HashSet<String>,
+                     bound: &mut HashSet<String>, globals: &HashSet<String>,
+                     outer: &HashSet<String>) {
+        // 顶层语句：读检查用当前 bound；语句执行完把直接绑定写回 bound
+        let bound_snapshot = bound.clone();
+        self.walk_stmt(st, locals, &bound_snapshot, globals, outer, false);
+        // 嵌套声明（FuncDef / ClassDef / Import）的 defaults/方法已经在
+        // walk_stmt 里单独分析（用 bound_snapshot）；这里补写绑定
+        match st.kind {
+            "Assign" | "FuncDef" | "ClassDef" | "RecordDef" | "Import" => {
+                for b in stmt_direct_binds(st) {
+                    if locals.contains(&b) {
+                        bound.insert(b);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn unbound_local_errors(prog: &Node) -> Vec<Issue> {
+    let mut module_names: HashSet<String> = HashSet::new();
+    for st in nodes_field(prog, "body") {
+        if st.kind == "Global" {
+            for s in str_list_field(st, "names") {
+                module_names.insert(s);
+            }
+        } else {
+            for b in stmt_direct_binds(st) {
+                module_names.insert(b);
+            }
+        }
+    }
+    let mut out: Vec<Issue> = Vec::new();
+    let mut seen: HashSet<(String, i64, i64)> = HashSet::new();
+    let mut ctx = UnboundCtx { out: &mut out, seen: &mut seen };
+
+    fn scan_top_node(ctx: &mut UnboundCtx, n: &Node, outer: &HashSet<String>) {
+        match n.kind {
+            "Lambda" | "FuncDef" => {
+                for d in list_field(n, "defaults") {
+                    if !matches!(d, J::Null) {
+                        scan_top_j(ctx, d, outer);
+                    }
+                }
+                let params: Vec<String> = str_list_field(n, "params");
+                let body = nodes_field(n, "body");
+                ctx.analyze_function(&params, &body, outer);
+            }
+            "ClassDef" => {
+                if let Some(b) = field(n, "body") {
+                    scan_top_j(ctx, b, outer);
+                }
+            }
+            _ => {
+                for (_k, v) in &n.fields {
+                    scan_top_j(ctx, v, outer);
+                }
+            }
+        }
+    }
+
+    fn scan_top_j(ctx: &mut UnboundCtx, v: &J, outer: &HashSet<String>) {
+        match v {
+            J::List(items) => {
+                for it in items {
+                    scan_top_j(ctx, it, outer);
+                }
+            }
+            J::Node(n) => scan_top_node(ctx, n, outer),
+            _ => {}
+        }
+    }
+
+    for st in nodes_field(prog, "body") {
+        scan_top_node(&mut ctx, st, &module_names);
+    }
+    out.sort_by(|a, b| (a.line, a.col, a.name.as_str()).cmp(&(b.line, b.col, b.name.as_str())));
+    out
+}
+
 pub(crate) fn m334_issues(prog: &Node, sym: &Symbols, filename: &str) -> Vec<Issue> {
     let mut out: Vec<Issue> = Vec::new();
     let decls = decl_errors(prog);
@@ -843,6 +1265,8 @@ pub(crate) fn m334_issues(prog: &Node, sym: &Symbols, filename: &str) -> Vec<Iss
     out.extend(decls);
     out.extend(discard_errors(prog));
     out.extend(block_scope_errors(prog, filename).into_iter()
+        .filter(|i| !漏令名.contains(&i.name)));
+    out.extend(unbound_local_errors(prog).into_iter()
         .filter(|i| !漏令名.contains(&i.name)));
     out.extend(forward_refs(prog));
     out.extend(shadow_module(prog, sym));

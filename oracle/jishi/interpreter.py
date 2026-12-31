@@ -716,7 +716,16 @@ class Interpreter:
             e = e.parent
             声明 = getattr(e, "decl_globals", None) if e is not None else None
         if 声明 and name in 声明:
-            self.globals.set(name, value)
+            # M372：`全局 X` 写的是**本函数定义所在的模块环境**，不是「当前正在
+            # 执行的最外层解释器的 globals」。本地包在树遍历里是独立 Interpreter
+            # 跑的，包函数被主解释器调用时 `self` 是主解释器 —— 原来写进了主程序
+            # 的 globals，包里的模块变量纹丝不动（`全局 计数` 静默返回 0 0 0，
+            # 而字节码 VM 两个都对 1 2 2）。沿环境链走到根（模块层）才与字节码
+            # 的 STORE_GLOBAL（本模块全局表）同义。
+            根 = env
+            while 根.parent is not None:
+                根 = 根.parent
+            根.set(name, value)
         else:
             env.set(name, value)
 
@@ -737,7 +746,8 @@ class Interpreter:
             # 到赋值那一刻才求值（与字节码 VM 的临时槽路径同序）。
             for tgt, v in zip(target.names, values):
                 if isinstance(tgt, A.Name):
-                    env.set(tgt.id, v)
+                    # M372：解包里的名字赋值也要认 `全局`（以前直接 env.set 会漏）
+                    self._set_name(tgt.id, v, env)
                 elif isinstance(tgt, A.Subscript):
                     obj = self.eval_expr(tgt.obj, env)
                     index = self.eval_expr(tgt.index, env)

@@ -355,7 +355,7 @@ def _shift(node, delta: int) -> None:
     _shift_lines(node, delta)
 
 
-def _吸掉包内本地包导入(源码: str, defs: list, 依赖名: list, stack: list,
+def _吸掉包内本地包导入(源码: str, defs: list, 依赖项: list, stack: list,
                         脚本目录, node, filename: str):
     """把包源码里的 `导入 X 从 本地包` 变成「隐式依赖 + 空行」（M210 / F1）。
 
@@ -378,33 +378,40 @@ def _吸掉包内本地包导入(源码: str, defs: list, 依赖名: list, stack
     导入们 = []
     _扫本地包导入(预, 导入们)
     if not 导入们:
-        return 源码, defs, 依赖名
+        return 源码, defs, 依赖项
 
-    新依赖 = []
-    for 名, 行, 列 in 导入们:
-        if 名 in 依赖名 or any(d == 名 for d, _, _ in 新依赖):
-            continue
-        新依赖.append((名, 行, 列))
-    for 名, 行, 列 in 新依赖:
-        defs += shell_def(名, node, filename, stack, 脚本目录)
-        依赖名.append(名)
+    # M372 / N16：包内 `导入 X 从 本地包 为 别名` 以前只建了壳、往外壳函数体
+    # 注入的却永远是 `X = $造模块(...)` —— 别名不绑定，使用即 E0301。
+    # 现在每条导入记「(包名, 绑定名, 行, 列)」：壳按包名建一次，绑定按
+    # `别名 or 包名` 注入（同名导入重复只注一次；同包不同别名各自绑定）。
+    已建壳 = {p for p, _ in 依赖项}
+    for 名, 绑定, 行, 列 in 导入们:
+        if 名 not in 已建壳:
+            defs += shell_def(名, node, filename, stack, 脚本目录)
+            已建壳.add(名)
+        if not any(p == 名 and b == 绑定 for p, b in 依赖项):
+            依赖项.append((名, 绑定))
 
     行们 = 源码.split("\n")
-    for _, 行, _ in 导入们:
+    for _, _, 行, _ in 导入们:
         i = max(0, 行 - 1)
         if i < len(行们):
             行们[i] = ""
-    return "\n".join(行们), defs, 依赖名
+    return "\n".join(行们), defs, 依赖项
 
 
 def _扫本地包导入(program, 出: list) -> None:
-    """收集 `(包名, 行, 列)`：深度优先，块体也进（与 `_collect` 同一套下探）。"""
+    """收集 `(包名, 绑定名, 行, 列)`：深度优先，块体也进（与 `_collect` 同一套下探）。
+
+    绑定名 = `别名 or 包名`（M372 / N16：包内别名导入要真正绑定别名）。
+    """
     import dataclasses
 
     def walk(v):
         if isinstance(v, A.Node):
             if _is_local_import(v):
-                出.append((v.name, getattr(v, "line", 1) or 1, getattr(v, "col", 1) or 1))
+                出.append((v.name, v.alias or v.name,
+                           getattr(v, "line", 1) or 1, getattr(v, "col", 1) or 1))
                 return
             for f in dataclasses.fields(v):
                 walk(getattr(v, f.name))
@@ -442,7 +449,7 @@ def shell_def(name: str, node, filename: str, stack: Optional[list] = None,
     from .packages import version_satisfies
 
     defs: list = []
-    依赖名: list = []
+    依赖项: list = []
     for dep_name, constraint in (meta.get("依赖") or {}).items():
         defs += shell_def(dep_name, node, filename, stack, 脚本目录)
         dep_dir = find_pkg_dir(dep_name, 脚本目录)
@@ -453,7 +460,8 @@ def shell_def(name: str, node, filename: str, stack: Optional[list] = None,
                   f"但装的是 {dep_version}", node, filename,
                   hint=(f"装个符合要求的版本重新试试；如果多个包对「{dep_name}」"
                         f"的要求互相打架（钻石依赖），跑 `jishi 检查` 能看到完整链条"))
-        依赖名.append(dep_name)
+        if not any(p == dep_name and b == dep_name for p, b in 依赖项):
+            依赖项.append((dep_name, dep_name))
 
     # ---- 源码拼起来（多文件共享一个作用域，见模块文档第 2 条取舍）----
     片段 = []
@@ -479,8 +487,8 @@ def shell_def(name: str, node, filename: str, stack: Optional[list] = None,
         # 路径归一成绝对：Rust 侧也这么做，否则两边显示成两串不同的字
         段表.append((源码.count("\n") + 1, os.path.abspath(路径)))
         源码 += 内容.replace("\r\n", "\n").replace("\r", "\n") + "\n"
-    源码, defs, 依赖名 = _吸掉包内本地包导入(
-        源码, defs, 依赖名, stack, 脚本目录, node, filename)
+    源码, defs, 依赖项 = _吸掉包内本地包导入(
+        源码, defs, 依赖项, stack, 脚本目录, node, filename)
     导出 = _export_names(parse_source(源码, 片段[0][0]))
     正文 = [("    " + line) if line.strip() else ""
             for line in 源码.split("\n")]
@@ -499,7 +507,8 @@ def shell_def(name: str, node, filename: str, stack: Optional[list] = None,
             _标记来源(节点, 段表)
             # 依赖注入**用 AST 节点插**，不写进源码：`$造模块` 在宿主的词法器里
             # 写不出来（`$` 不是合法字符），写进源码只有 Python 能解析。
-            节点.body = [_dep_assign(d, 节点.line) for d in 依赖名] + 节点.body
+            节点.body = ([_dep_assign(包, 节点.line, 绑定)
+                          for 包, 绑定 in 依赖项] + 节点.body)
             # 🔴 **M296**：包体原本是**模块顶层**，包进外壳函数之后看着像
             # 「函数里漏写 `令`」—— 但那是这个包自己的绑定，不是用户写错。
             # 与 `jishilib.标模块体为声明` 同口径（宿主的 `localpkg.rs` 同步）。
@@ -539,9 +548,10 @@ def _标记来源(node, 段表: list) -> None:
                     _标记来源(x, 段表)
 
 
-def _dep_assign(dep_name: str, line: int):
-    """`依赖名 = $造模块("依赖名", __本地包_依赖名__())` —— 一个赋值节点。
+def _dep_assign(dep_name: str, line: int, binding: Optional[str] = None):
+    """`绑定名 = $造模块("依赖名", __本地包_依赖名__())` —— 一个赋值节点。
 
+    `binding` 缺省 = 包名；包内 `导入 X 从 本地包 为 别名` 时传别名（M372）。
     ⚠️ 一定要造**节点**而不是拼源码：`$造模块` 是内部名字（`$` 不是合法字符），
     Python 词法器恰好放行，宿主的词法器不放行 —— 拼源码就只有一边能跑。
     """
@@ -552,7 +562,7 @@ def _dep_assign(dep_name: str, line: int):
 
     return A.Assign(
         line=line, col=1,
-        target=A.Name(line=line, col=1, id=dep_name),
+        target=A.Name(line=line, col=1, id=binding or dep_name),
         op="=",
         value=call("$造模块", [
             A.Str(line=line, col=1, value=dep_name),
