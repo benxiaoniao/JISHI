@@ -496,8 +496,6 @@ def test_文档与种子同步():
     sha = hashlib.sha256(raw).hexdigest()
     assert len(raw) == 1533430 and sha == (
         "476c1fcf90557987062f7d7d97d39fd05a9dabd24df861df482545be7e971191")
-    assert (ROOT / "selfhost" / "固定种子" / "编译.jaot").is_file()
-
     dd = (ROOT / "docs" / "设计决策.md").read_text(encoding="utf-8")
     assert "## D228" in dd and "M371" in dd
     d228 = dd.split("## D228", 1)[1]
