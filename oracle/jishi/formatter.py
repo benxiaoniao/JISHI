@@ -225,6 +225,7 @@ def _respacify(code: str, tk: Tokenizer) -> str:
     prev_unary = False
     prev_unpack_star = False
     prev_value = False
+    prev_attr = False          # M370：上一个 token 是 `.` 过来的属性名（可能是关键字）
     prev_wide_colon = False
     brackets: list[str] = []
 
@@ -249,8 +250,11 @@ def _respacify(code: str, tk: Tokenizer) -> str:
             need_space = False
         elif norm is not None and norm in _NO_SPACE_BEFORE:
             need_space = False
-        elif norm in ("(", "[") and prev_value:
-            need_space = False         # 调用/下标：f(x)、甲[0] 紧贴
+        elif norm in ("(", "[") and (prev_value or prev_attr):
+            # 调用/下标：f(x)、甲[0] 紧贴；M370：`正则.匹配("a")` 里 `匹配` 是
+            # 关键字 token，但它在 `.` 之后是方法名，括号同样紧贴（以前会写成
+            # `正则.匹配 ("a")`）。
+            need_space = False
         elif norm == "(" and prev_norm == "函数":
             # 匿名函数（M24.4）：`函数(x)：x * 2` 的括号紧贴关键字，
             # 别写成 `函数 (x)`（具名函数是 `函数 名字(`，不受这条影响）
@@ -302,6 +306,7 @@ def _respacify(code: str, tk: Tokenizer) -> str:
                 is_unpack_star = True
 
         prev_wide_colon = (norm == ":" and text == "：")
+        prev_attr = (prev_norm == ".")
         prev_norm, prev_type, prev_unary = norm, t.type, is_unary
         prev_unpack_star = is_unpack_star
         prev_value = (

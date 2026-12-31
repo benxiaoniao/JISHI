@@ -6414,8 +6414,11 @@ impl VM {
                             self.stack.push(out?);
                         }
                         Val::Class(c) => {
-                            reject_kwargs(&format!("类「{}」", c.name), &knames)?;
-                            let inst = self.make_instance(*c, &参)?;
+                            // M370：类构造也支持命名参数（与 Python 宿主一致：
+                            // `甲(x = 1)` 按 `初始化` 形参名绑定；以前 Rust 一律
+                            // 报「类「甲」暂不支持命名参数」）。
+                            let inst = self.make_instance_kw(
+                                *c, &参, &knames, &kwvals, ins.line, ins.col)?;
                             self.arg_buf = 参;
                             self.stack.push(Val::Instance(inst));
                         }
@@ -7726,6 +7729,13 @@ impl VM {
 
     /// 造实例：先建空对象，再调它的 `初始化`（首参是实例自己）。
     fn make_instance(&mut self, class: Class, args: &[Val]) -> Result<JInst, JishiError> {
+        self.make_instance_kw(class, args, &[], &[], 0, 0)
+    }
+
+    /// M370：类构造 + 命名参数（按 `初始化` 形参名绑定，与 Python 宿主一致）。
+    fn make_instance_kw(&mut self, class: Class, args: &[Val],
+                        knames: &[String], kwvals: &[Val],
+                        line: i64, col: i64) -> Result<JInst, JishiError> {
         // ---- M259：简单构造器快路径 ----
         //
         // 埋点测出「建帧跑 `初始化`」占创建路径 65%，而那种构造器的函数体
@@ -7734,23 +7744,26 @@ impl VM {
         // ⚠️ **只在 `simple_init` 有标记时走**（`BUILD_CLASS` 用近乎苛刻的规则
         //    认过：只有 `LOAD_FAST 0; LOAD_FAST k; STORE_ATTR` 三连，别的指令
         //    一个都不许有）。认不出来一律走下面那条老路 —— 漏认只是慢，认错是错的。
-        if let Some(字段们) = &class.simple_init {
-            if args.len() == 字段们.len() {
-                let mut fields = fasthash::快表::with_capacity_and_hasher(
-                    字段们.len().max(1), fasthash::快哈希建造者::default());
-                for (名, v) in 字段们.iter().zip(args.iter()) {
-                    // 🔴 **`Rc::clone` 只加计数，不分配** —— 这正是这一步的目的。
-                    fields.insert(Rc::clone(名), v.clone());
+        // M370：带命名参数时不走快路径（要按形参名映射）。
+        if knames.is_empty() {
+            if let Some(字段们) = &class.simple_init {
+                if args.len() == 字段们.len() {
+                    let mut fields = fasthash::快表::with_capacity_and_hasher(
+                        字段们.len().max(1), fasthash::快哈希建造者::default());
+                    for (名, v) in 字段们.iter().zip(args.iter()) {
+                        // 🔴 **`Rc::clone` 只加计数，不分配** —— 这正是这一步的目的。
+                        fields.insert(Rc::clone(名), v.clone());
+                    }
+                    #[cfg(feature = "vmprofile")]
+                    crate::vmprof::记分配(crate::vmprof::类_实例, 0);
+                    crate::profiler::记分配(crate::profiler::类_实例);
+                    return Ok(Rc::new(RefCell::new(Instance {
+                        id: next_obj_id(),
+                        class: class.clone(), fields, 版本: 0,
+                    })));
                 }
-                #[cfg(feature = "vmprofile")]
-                crate::vmprof::记分配(crate::vmprof::类_实例, 0);
-                crate::profiler::记分配(crate::profiler::类_实例);
-                return Ok(Rc::new(RefCell::new(Instance {
-                    id: next_obj_id(),
-                    class: class.clone(), fields, 版本: 0,
-                })));
+                // 实参个数对不上 ⇒ 不猜，走老路（让它按正常调用报错）
             }
-            // 实参个数对不上 ⇒ 不猜，走老路（让它按正常调用报错）
         }
         #[cfg(feature = "vmprofile")]
         crate::vmprof::记分配(crate::vmprof::类_实例, 0);
@@ -7763,11 +7776,24 @@ impl VM {
             let mut all = Vec::with_capacity(args.len() + 1);
             all.push(Val::Instance(inst.clone()));
             all.extend(args.iter().cloned());
-            // M259：走 `call_frame_prebuilt` —— 这个 `all` 已经含 self，
-            // 而 `call_value`→`call_frame` 会**再造一个同样内容的 Vec**。
-            self.call_frame_prebuilt(&f, &all)?;
-        } else if !args.is_empty() {
-            return Err(err("类型错误", format!("类「{}」没有构造方法", class.name)));
+            if knames.is_empty() {
+                // M259：走 `call_frame_prebuilt` —— 这个 `all` 已经含 self，
+                // 而 `call_value`→`call_frame` 会**再造一个同样内容的 Vec**。
+                self.call_frame_prebuilt(&f, &all)?;
+            } else {
+                // 带命名参数：正常建帧（`bind_args` 按形参名绑定，与用户函数同一条路）
+                let depth = self.frames.len();
+                let base = self.stack.len();
+                self.push_func_frame(None, &f, &all, knames, kwvals, base,
+                                     (line, col), false)?;
+                self.execute(Some(depth))?;
+                if self.stack.len() > base {
+                    self.stack.pop();
+                }
+            }
+        } else if !args.is_empty() || !knames.is_empty() {
+            return Err(err("类型错误", format!(
+                "类「{}」没有构造方法「初始化」，不能传参数", class.name)));
         }
         Ok(inst)
     }
@@ -10390,7 +10416,7 @@ pub(crate) fn map_kwargs(qualified: &str, args: &[Val], knames: &[String], kwval
     let (required, params, vararg) = match stdlib_sigs::sigof(qualified) {
         Some(s) => s,
         None => return Err(err("类型错误", format!(
-            "宿主上「{qualified}」暂不支持命名参数（{}）—— 请改用位置参数",
+            "「{qualified}」暂不支持命名参数（{}）—— 请改用位置参数",
             knames.join("、")))),
     };
     // ⚠️ **变参函数没有上限**（R6.4 补）：`压缩.打包(zip路径, *文件或目录)` 的

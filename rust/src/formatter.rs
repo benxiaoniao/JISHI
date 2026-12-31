@@ -311,6 +311,7 @@ fn respacify(code: &str) -> Result<String, LexErr> {
     let mut prev_unary = false;
     let mut prev_unpack_star = false;
     let mut prev_value = false;
+    let mut prev_attr = false;      // M370：上一个 token 来自 `.` 之后（可能是关键字方法名）
     let mut prev_wide_colon = false;
     let mut brackets: Vec<char> = Vec::new();
 
@@ -346,8 +347,10 @@ fn respacify(code: &str) -> Result<String, LexErr> {
             false
         } else if norm_str.map_or(false, |x| NO_SPACE_BEFORE.contains(&x)) {
             false
-        } else if matches!(norm_str, Some("(") | Some("[")) && prev_value {
-            false // 调用/下标：f(x)、甲[0] 紧贴
+        } else if matches!(norm_str, Some("(") | Some("[")) && (prev_value || prev_attr) {
+            // 调用/下标：f(x)、甲[0] 紧贴；M370：`正则.匹配("a")` 的 `匹配` 是
+            // 关键字 token，但在 `.` 之后是方法名，括号同样紧贴。
+            false
         } else if norm_str == Some("(") && prev_norm.as_deref() == Some("函数") {
             // 匿名函数（M24.4）：`函数(x)：x * 2` 的括号紧贴关键字
             false
@@ -417,6 +420,7 @@ fn respacify(code: &str) -> Result<String, LexErr> {
         }
 
         prev_wide_colon = norm_str == Some(":") && text == "：";
+        prev_attr = prev_norm.as_deref() == Some(".");
         prev_type = Some(t.kind);
         prev_unary = is_unary;
         prev_unpack_star = is_unpack_star;

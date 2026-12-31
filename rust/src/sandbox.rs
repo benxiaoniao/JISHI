@@ -359,12 +359,17 @@ pub fn compile_module(
         &prog, filename, crate::内嵌库模块());
     // M231：编译期错误（见 `run.rs` 同一段的说明）
     if let Some((名, 行, 列)) = m.errors.first() {
+        // M370：与 `run.rs` 的直接运行/Python 侧同句 —— 带上「文件里定义过的名字」
+        // 一行。以前 `--dump-bytecode` / `--sandbox` / `--json-result` 的编译期
+        // E0301 少了这一行，与直接跑同一程序说话不一致。
+        let 名们 = crate::run::顶层名字们(&prog);
+        let 后续 = crate::run::名字清单hint(&名们);
         return Err(crate::JishiError {
             type_name: "找不到这个名字".to_string(),
             code: Some("E0301".to_string()),
             message: format!("找不到名字「{名}」"),
             hint: Some(format!(
-                "「{名}」是在**块里**（循环体 / 如果分支 / 尝试体…）`令` 的 —— 它只在那个块里有效（M231 块级作用域）。要在块外用它，就在块**之前**先 `令 {名} = …` 声明一下")),
+                "「{名}」是在**块里**（循环体 / 如果分支 / 尝试体…）`令` 的 —— 它只在那个块里有效（M231 块级作用域）。要在块外用它，就在块**之前**先 `令 {名} = …` 声明一下{后续}")),
             line: Some(*行),
             col: Some(*列),
             underline: None,

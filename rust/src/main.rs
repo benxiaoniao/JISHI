@@ -783,10 +783,21 @@ fn main() -> ExitCode {
     // 否则 `jishi-rs 检查` 与 `jishi 检查` 是两条不同的命令，等 Rust 顶上
     // `jishi` 这个名字时脚本会**静默走错命令**（这是本项目最想避免的一类问题）。
     if args[1] == "源码静态检查" || args[1] == "静态检查" || args[1] == "--check" {
+        // M370：子命令也认 `-h/--help`（以前当成路径去查，静默报「没发现问题」）
+        if args[2..].iter().any(|a| a == "-h" || a == "--help") {
+            println!("用法：jishi 源码静态检查 [路径...] [--json] [--严格警告] [--类型检查]");
+            println!("  路径默认当前目录（递归找 .jsh）；--类型检查 开启可选静态类型检查（M369）");
+            return ExitCode::SUCCESS;
+        }
         return run_check(&args[2..]);
     }
     // R7.1-d：`jishi 格式化` 搬进 Rust（保留注释与字面量原样，只调排版）。
     if args[1] == "格式化" || args[1] == "--format" {
+        if args[2..].iter().any(|a| a == "-h" || a == "--help") {
+            println!("用法：jishi 格式化 [文件] [--stdin] [--check] [--write] [--indent N]");
+            println!("  不给文件且不给 --stdin 时读标准输入；--check 未格式化退 1；--write 原地写回");
+            return ExitCode::SUCCESS;
+        }
         return run_format(&args[2..]);
     }
     // R7.2：语言元数据（`jishi --lang-spec`，机器可读）。输出与 Python 侧**逐字节一致**。
@@ -824,6 +835,11 @@ fn main() -> ExitCode {
     // M362：`jishi 剖析 <入口.jsh> [--输出 <文件>] [--json] [--间隔 N] [--不用jit]`
     // 或 `jishi --剖析 脚本.jsh` —— 热点/去优化/内联缓存/分配报告（只写报告，不改输出）。
     if args[1] == "剖析" || args[1] == "--剖析" {
+        if args[2..].iter().any(|a| a == "-h" || a == "--help") {
+            println!("用法：jishi 剖析 <入口.jsh> [--输出 <文件>] [--json] [--间隔 N] [--不用jit]");
+            println!("  跑完把热点 / 去优化 / 内联缓存 / 分配报告写到 stderr 或 --输出 文件（不改输出与退出码）");
+            return ExitCode::SUCCESS;
+        }
         if args[1] == "剖析" && args.len() < 3 {
             eprintln!("用法：jishi 剖析 <入口.jsh> [--输出 <文件>] [--json] [--间隔 N] [--不用jit]");
             return ExitCode::from(2);
@@ -1049,6 +1065,11 @@ fn main() -> ExitCode {
     }
     // M354：`编译` —— AOT 离线编译（`.jsh` → 本机 `.jaot`）
     if args[1] == "编译" || args[1] == "--compile-aot" {
+        if args[2..].iter().any(|a| a == "-h" || a == "--help") {
+            println!("用法：jishi 编译 <入口.jsh> [--输出 <文件.jaot>]");
+            println!("  生成当前平台的 AOT 产物（默认输出到当前目录 <入口去后缀>.jaot）");
+            return ExitCode::SUCCESS;
+        }
         return jishi_ffi::aot::run_compile(&args[2..]);
     }
     if args[1] == "建站" || args[1] == "--site" {

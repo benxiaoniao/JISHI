@@ -124,8 +124,15 @@ class _Builtin:
         # 英文、带 Python 内部函数名，对用户和模型都是天书（违反设计核心二的
         # 「报错必须可操作」）。而且这是**所有 30 个内建**的共同毛病 ——
         # 在共用点统一收口，比每个内建自己写一遍可靠。
-        self.check_arity(len(args) + len(kwargs))
-        return self.fn(*args, **kwargs)
+        #
+        # M370：内建不支持命名参数（Rust 宿主一律明确拒绝）。以前这里把 kwargs
+        # 直接转给 `_b_xxx`，漏出英文 `_b_range() got an unexpected keyword...`
+        # 或误报成「传了 2 个」。
+        if kwargs:
+            raise RunTypeError(
+                f"「{self.name}」暂不支持命名参数（{'、'.join(kwargs)}）—— 请改用位置参数")
+        self.check_arity(len(args))
+        return self.fn(*args)
 
     def __repr__(self):
         return f"<内建 {self.name}>"
@@ -2968,7 +2975,13 @@ class _BoundMethod:
         self.col = col
         self.filename = filename
 
-    def __call__(self, *args):
+    def __call__(self, *args, **kwargs):
+        # M370：内建方法不支持命名参数（与 Rust `reject_kwargs("这个方法", …)` 同句）。
+        # 以前这里没有 `**kwargs`，直接漏出 Python 的
+        # `_BoundMethod.__call__() got an unexpected keyword argument '值'`。
+        if kwargs:
+            raise RunTypeError(
+                f"这个方法暂不支持命名参数（{'、'.join(kwargs)}）—— 请改用位置参数")
         try:
             return self.impl(self.obj, list(args), self)
         except JishiError as e:
@@ -3059,13 +3072,110 @@ def check_stdlib_arity(qualified: str, fn, args, kwargs=None, *, line=None,
         line=line, col=col, filename=filename)
 
 
+def _map_stdlib_kwargs(qualified: str, fn, args, kwargs, *, line=None,
+                       col=None, filename: str = "<输入>"):
+    """把标准库函数的命名参数映射回位置参数（M370，与 Rust `map_kwargs` 同算法）。
+
+    以前 Python 宿主把 kwargs 直接转给真 Python 函数 —— 未知参数名/重复给值/
+    跳过中间可选参数漏出的是英文 `TypeError`，与 Rust 宿主的中文文案对不上。
+    这里按函数自己的签名（与 Rust 的 `stdlib_sigs` 同一事实源）映射，四种错误
+    逐字照 Rust；返回 `(位置实参, 仅关键字实参)`。
+    """
+    import inspect
+
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        # 拿不到签名：不猜，原样传（宁可漏报也不误拦）
+        return args, kwargs
+    pos_params = []
+    kwonly = []
+    vararg = False
+    has_varkw = False
+    for p in sig.parameters.values():
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD):
+            pos_params.append(p)
+        elif p.kind is p.KEYWORD_ONLY:
+            kwonly.append(p)
+        elif p.kind is p.VAR_POSITIONAL:
+            vararg = True
+        elif p.kind is p.VAR_KEYWORD:
+            has_varkw = True
+    all_names = [p.name for p in pos_params] + [p.name for p in kwonly]
+    # 必填：位置段里没有默认值的（与 `tools/gen_stdlib_sigs.py` 的 required 同口径）
+    required = 0
+    for p in pos_params:
+        if p.default is p.empty:
+            required += 1
+    if not vararg and len(args) > len(pos_params):
+        raise RunTypeError(
+            f"函数「{qualified}」最多接受 {len(pos_params)} 个参数，但传了 {len(args)} 个",
+            line=line, col=col, filename=filename)
+    slots = [None] * len(pos_params)
+    for i, v in enumerate(args):
+        if i >= len(slots):
+            break
+        slots[i] = v
+    kw_slots = {}
+    for k, v in (kwargs or {}).items():
+        if k in all_names:
+            if k in kw_slots:
+                raise RunTypeError(
+                    f"函数「{qualified}」的参数「{k}」被给了两次",
+                    line=line, col=col, filename=filename)
+            kw_slots[k] = v
+            if k in [p.name for p in pos_params]:
+                i = [p.name for p in pos_params].index(k)
+                if slots[i] is not None:
+                    raise RunTypeError(
+                        f"函数「{qualified}」的参数「{k}」被给了两次",
+                        line=line, col=col, filename=filename)
+                slots[i] = v
+        elif has_varkw:
+            kw_slots[k] = v
+        else:
+            raise RunTypeError(
+                f"函数「{qualified}」没有名为「{k}」的参数（可用："
+                f"{'、'.join(all_names) if all_names else '无'}）",
+                line=line, col=col, filename=filename)
+    for i in range(required):
+        if slots[i] is None:
+            raise RunTypeError(
+                f"函数「{qualified}」缺少必填参数「{pos_params[i].name}」",
+                line=line, col=col, filename=filename)
+    # 尾部空缺截掉（让 Python 实现自己的默认值生效）；中间有洞 ⇒ 明确报错
+    n = len(slots)
+    while n > 0 and slots[n - 1] is None:
+        n -= 1
+    for i in range(n):
+        if slots[i] is None:
+            nm = pos_params[i].name
+            raise RunTypeError(
+                f"函数「{qualified}」的命名参数跳过了「{nm}」（它没有给值），"
+                f"而宿主是按位置调用的、中间不能留空 —— 请把「{nm}」也补上，"
+                f"或全部改用位置参数",
+                line=line, col=col, filename=filename)
+    extra_pos = list(args[len(pos_params):]) if vararg else []
+    out_kw = {p.name: kw_slots[p.name] for p in kwonly if p.name in kw_slots}
+    if has_varkw:
+        for k, v in kw_slots.items():
+            if k not in all_names:
+                out_kw[k] = v
+    return list(slots[:n]) + extra_pos, out_kw
+
+
 def call_value(fn, args, kwargs=None, *, line=None, col=None,
                filename="<输入>"):
     """调用一个非基石函数的可调用对象（内建 / 标准库 / Python 桥接）。"""
     if isinstance(fn, _Builtin):
         # ⚠️ 参数个数**先在这里查**：下面立刻把 `_Builtin` 拆成裸函数，拆完就
         # 绕过 `_Builtin.__call__` 了（M55：只改 `__call__` 会毫无效果）。
-        fn.check_arity(len(args) + len(kwargs or {}))
+        # M370：内建拒绝命名参数（与 Rust 同句；不静默丢、不翻英文）。
+        if kwargs:
+            raise RunTypeError(
+                f"「{fn.name}」暂不支持命名参数（{'、'.join(kwargs)}）—— 请改用位置参数",
+                line=line, col=col, filename=filename)
+        fn.check_arity(len(args))
         fn = fn.fn
     if isinstance(fn, Module):
         raise SemanticFuncError(
@@ -3093,8 +3203,13 @@ def call_value(fn, args, kwargs=None, *, line=None, col=None,
         # 标记是取属性时打的（`get_attr` 的模块分支）。
         qualified = getattr(fn, "_jishi_qualified", None)
         if qualified is not None:
-            check_stdlib_arity(qualified, fn, args, kwargs,
-                               line=line, col=col, filename=filename)
+            if kwargs:
+                args, kwargs = _map_stdlib_kwargs(
+                    qualified, fn, args, kwargs,
+                    line=line, col=col, filename=filename)
+            else:
+                check_stdlib_arity(qualified, fn, args, None,
+                                   line=line, col=col, filename=filename)
         try:
             return fn(*args, **(kwargs or {}))
         except JishiError as e:
@@ -3130,8 +3245,12 @@ def make_instance(cls: JishiClass, args: list, kwargs: dict, *,
             # 拿不到「谁在调用它」——所以位置只能由这里补。
             # ⚠️ 只补**还没填的**：VM / C VM 那条路上 `init` 是字节码函数，
             # 它自己已经带了更准的位置，不许被覆盖。
+            # M370：文件名也补上 —— 以前构造参数错报 `<输入>:4:8`，而 Rust 宿主
+            # 报真实文件名（同一个错两宿主看起来像两个来源）。
             if e.line is None and line:
                 e.line, e.col = line, col
+            if (not e.filename or e.filename == "<输入>") and filename:
+                e.filename = filename
             raise
     elif args or kwargs:
         raise RunTypeError(

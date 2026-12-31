@@ -803,7 +803,20 @@ pub fn check_paths_typed(paths: &[String], sym: &Symbols,
     let mut out: Vec<(PathBuf, Issue)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for raw in paths {
-        for path in iter_jsh_files(Path::new(raw)) {
+        let p = Path::new(raw);
+        if !p.exists() {
+            out.push((p.to_path_buf(), Issue {
+                code: "check.read".to_string(),
+                level: LEVEL_ERROR,
+                line: 1,
+                col: 1,
+                message: format!("找不到路径：{}", display_path(p)),
+                hint: "检查路径是否写对（相对当前工作目录）；文件或目录都要存在".to_string(),
+                name: String::new(),
+            }));
+            continue;
+        }
+        for path in iter_jsh_files(p) {
             let key = std::fs::canonicalize(&path)
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|_| display_path(&path));

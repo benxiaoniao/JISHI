@@ -1111,6 +1111,16 @@ def check_paths(paths: Iterable[str | Path],
     out: list[tuple[Path, Issue]] = []
     seen: set[Path] = set()
     for raw in paths:
+        # M370：路径不存在以前被 `iter_jsh_files` 悄悄吞掉 —— 路径写错/文件挪走时
+        # 「源码静态检查」照样绿（CI 形同虚设）。这里明确报一条 `check.read`
+        # 错误（与两宿主同文案；目录存在但没有 .jsh 不算错，空目录仍绿）。
+        _p = Path(raw)
+        if not _p.exists():
+            out.append((_p, Issue(
+                code="check.read", level=LEVEL_ERROR, line=1, col=1,
+                message=f"找不到路径：{_p}",
+                hint="检查路径是否写对（相对当前工作目录）；文件或目录都要存在")))
+            continue
         for path in iter_jsh_files(raw):
             key = path.resolve()
             if key in seen:

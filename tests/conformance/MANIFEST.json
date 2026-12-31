@@ -152,8 +152,8 @@
     },
     {
       "id": "examples__projects__小网站__网站",
-      "产物哈希": "sha256:b36576f7a38dc013",
-      "内容哈希": "sha256:78a3d56cce4a780a",
+      "产物哈希": "sha256:9eea1fefdc43491c",
+      "内容哈希": "sha256:93c34ea77c71dd69",
       "类别": "examples",
       "路径": "examples/projects/小网站/网站.jsh"
     },
@@ -278,15 +278,15 @@
     },
     {
       "id": "examples__tutorial__13_HTTP接口",
-      "产物哈希": "sha256:d2cde970fb12b254",
-      "内容哈希": "sha256:1ce8e180355a4450",
+      "产物哈希": "sha256:4d4ccff273364042",
+      "内容哈希": "sha256:e0197932557ac543",
       "类别": "examples",
       "路径": "examples/tutorial/13_HTTP接口.jsh"
     },
     {
       "id": "examples__tutorial__13_HTTP服务",
-      "产物哈希": "sha256:5b2f9b7d031e7525",
-      "内容哈希": "sha256:1b6fd25ce60bba1f",
+      "产物哈希": "sha256:fc33d7b5e001f861",
+      "内容哈希": "sha256:76d6a1aa09c7d8ce",
       "类别": "examples",
       "路径": "examples/tutorial/13_HTTP服务.jsh"
     },
@@ -719,8 +719,8 @@
     },
     {
       "id": "tests__cases__40_标准库_M122",
-      "产物哈希": "sha256:2cd77bd2c46f2263",
-      "内容哈希": "sha256:a358849d206f12c7",
+      "产物哈希": "sha256:b6eebb1b13d17c52",
+      "内容哈希": "sha256:ffd7135a2f9b2cf8",
       "类别": "lang",
       "路径": "tests/cases/40_标准库_M122.jsh"
     },
@@ -782,8 +782,8 @@
     },
     {
       "id": "tests__cases__49_游戏深化",
-      "产物哈希": "sha256:a1b7a8442fbe60de",
-      "内容哈希": "sha256:7274cec3ac8e2b3b",
+      "产物哈希": "sha256:6ec9bb13670b5932",
+      "内容哈希": "sha256:46b81a88fafc37e4",
       "类别": "lang",
       "路径": "tests/cases/49_游戏深化.jsh"
     },

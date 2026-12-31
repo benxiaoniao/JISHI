@@ -8,7 +8,8 @@
 - 默认无隐性开关：默认 == `--前端 rust`；`JISHI_FRONTEND` 不影响 Rust 宿主；`--前端 selfhost` 是别名；
 - CLI 差异如实记账（不把「严格全等」写成达标）：`--ast`/`--check`/错误运行/`--json-errors` 一致；
   `--dump-bytecode` 212/219，7 例差异 = 6 例基石库展开（参数/容器/统计/迭代，运行时输出同）+ 1 例
-  `error_cases/82_循环体作用域.jsh` 的报错自举多一行「文件里定义过的名字：…」；
+  `error_cases/82_循环体作用域.jsh` 的报错自举多一行「文件里定义过的名字：…」（M370 已修该例，
+  现为 213/219 / 6 例；闸门 JSON 保留 M365 测量快照）；
 - 工具 `tools/default_frontend_gate.py --只看` 只读打印结论；文档/报告同步（D222 / 默认前端切换评估 /
   执行架构 §10.1 / 路径图 v54 / CHANGELOG / README / AGENTS）。
 """
@@ -198,12 +199,14 @@ def test_CLI差异如实记账_不是全等(tmp_path: Path):
     assert jbc_a[0] == jbc_b[0] == 0 and jbc_a[1] != jbc_b[1]
     assert jbc_b[1].startswith(b"JBC") or len(jbc_b[1]) > len(jbc_a[1])
 
-    # 1 类：错误 82 的 --dump-bytecode 报错自举多一行「文件里定义过的名字：和」；
-    # 但普通运行与 --json-errors 两边一致（101/101）。
+    # 1 类（M370 已修）：错误 82 的 --dump-bytecode 报错当时自举多一行
+    # 「文件里定义过的名字：和」；`bench/default_frontend_gate.json` 保留 M365 测量
+    # 快照（212/219、7 例），而 M370 的 D227 补齐了 Rust 侧提示 —— 现在两边逐字同。
     rel = "tests/error_cases/82_循环体作用域.jsh"
     ea, eb = _双跑(["--dump-bytecode", rel])
     assert ea[0] == eb[0] == 1 and ea[1] == eb[1] == b""
-    assert "文件里定义过的名字".encode("utf-8") not in ea[2]
+    assert ea == eb, "M370 后两边 --dump-bytecode 报错应逐字同"
+    assert "文件里定义过的名字：和".encode("utf-8") in ea[2]
     assert "文件里定义过的名字：和".encode("utf-8") in eb[2]
     for extra in ([rel], ["--json-errors", rel]):
         ra, rb = _双跑(extra)
