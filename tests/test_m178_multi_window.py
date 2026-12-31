@@ -67,7 +67,8 @@ def test_窗口状态是按号存的():
     for 名字, 类型 in [
         ("窗们", "RefCell<HashMap<u64, 窗件>>"),
         ("网们", "RefCell<HashMap<u64, wry::WebView>>"),
-        ("待发们", "RefCell<HashMap<u64, Vec<(String, String)>>>"),
+        # M373：待发项改成枚举（普通事件 / 带回调号的 `调用`），仍按窗口号索引
+        ("待发们", "RefCell<HashMap<u64, Vec<待发项>>>"),
     ]:
         assert f"static {名字}: {类型}" in s, f"`{名字}` 不再是按号索引的表了：{类型}"
     assert "就绪们: RefCell<std::collections::HashSet<u64>>" in s, "「页面就绪」没按窗口分开"

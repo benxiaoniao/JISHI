@@ -21,7 +21,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::{as_num, as_text, need, need_range, script_args, table, to_vec, R};
-use crate::{err, err_with_hint, Val};
+use crate::{err, Val};
 
 // ---------------------------------------------------------------------------
 // 默认程序打开（`系统.打开`）
@@ -674,6 +674,57 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "主机名" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("主机名", args, 0)?;
             Ok(Val::Str(hostname().into()))
+        },
+        // M373：`系统.退出(码)` —— **立即结束整个程序**（常驻 / 窗口程序的显式出口）。
+        //
+        // 为什么不走 `窗口.关闭` 的收尾：那是「关窗」，要问页面 / 走托盘 / 等收尾；
+        // 这一条表达的是「现在就走」：`窗口.常驻(每拍)` 里接到退出指令直接退出，
+        // 不管还剩几个窗口、托盘或子进程。与 Python 侧同口径（退出码 0–255；
+        // 先刷 stdout / stderr 缓冲；不给码按 0）。
+        "退出" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("退出", args, 0, 1)?;
+            let 码: i32 = match args.first() {
+                None | Some(Val::None_) => 0,
+                Some(Val::Int(i)) => {
+                    let n = i.get();
+                    if n < 0 || n > 255 {
+                        return Err(err(
+                            "值错误",
+                            format!("「退出」的退出码要在 0–255 之间，现在是 {n}"),
+                        ));
+                    }
+                    n as i32
+                }
+                Some(other) => {
+                    return Err(err(
+                        "类型错误",
+                        format!(
+                            "「退出」的退出码要给整数（0–255），给的是{}",
+                            crate::type_label(other)
+                        ),
+                    ))
+                }
+            };
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = 码;
+                Err(crate::err_with_hint(
+                    "运行期错误",
+                    "页面里不能结束宿主进程（浏览器 / 宿主决定什么时候收页面）",
+                    "页面里要关窗用 窗口.关闭()；桌面脚本里用 系统.退出(码)".into(),
+                ))
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use std::io::Write;
+                // 刚 `打印` 的那行不能丢：退出前把两条缓冲刷掉。
+                let _ = std::io::stdout().flush();
+                {
+                    let mut e = std::io::stderr().lock();
+                    let _ = e.flush();
+                }
+                std::process::exit(码);
+            }
         },
         "打开" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("打开", args, 1)?;

@@ -128,6 +128,38 @@ pub enum 事件 {
     拖动(u64),
     /// M339（D20）：`窗口.评估JS` 的结果回执：`(窗口号, 请求号, 结果 JSON 文本)`。
     评估结果(u64, u64, String),
+    /// **M373**：页面开始导航（wry `PageLoadEvent::Started`）—— 清掉这个窗口
+    /// 的「页面已加载 / 已登记事件 / 就绪」标记（刷新 / 换页后新文档要重新登记）。
+    页面开始(u64),
+    /// **M373**：页面加载完成（wry `PageLoadEvent::Finished`）。
+    ///
+    /// 纯 JS 页面不发 wasm shim 的「宿主事件就绪」—— 这个信号是它的就绪口：
+    /// 到了就把压着的 `调用` 补发出去（见 `补发积压`）。
+    页面加载完(u64),
+    /// **M373**：`窗口.调用页面(句柄, 函数名, 载荷, 回调?)` 的派发请求：
+    /// `(窗口号, 函数名, 信封 JSON 文本, 回调号)`。
+    ///
+    /// 以前走 `事件::页面(号, "调用", 文)`，只发不等结果；磐石报过「页面还没
+    /// 加载完 / 自建 HTTP 服务托的页面还没起来时，调用返回真但页面从没收到」。
+    /// 现在单独一类：页面没就绪就排队；送达走 `evaluate_script_with_callback`
+    /// 拿回执（`{"成功":真}` / `{"成功":假,"原因":…}`），回执再调宿主回调。
+    调用(u64, String, String, Option<u64>),
+    /// **M373**：`调用页面` 的送达回执：`(窗口号, 回调号, 函数名, 结果 JSON 文本)`。
+    调用结果(u64, Option<u64>, String, String),
+}
+
+/// **M373**：压在一个窗口上的待发事件（页面就绪前排队的东西）。
+///
+/// `普通` 是菜单 / 拖放 / 托盘 / 再次启动 / 关闭这类「页面先登记才有」的事件；
+/// `调用` 是宿主点名叫页面、带可选回执回调的那类（回执号指向 `调用回调` 表）。
+#[derive(Clone)]
+enum 待发项 {
+    普通(String, String),
+    调用 {
+        函数名: String,
+        信封: String,
+        回调号: Option<u64>,
+    },
 }
 
 /// 窗口里装什么：一个网址，还是一段**直接喂进去的 HTML**。
@@ -208,7 +240,16 @@ thread_local! {
         RefCell::new(std::collections::HashSet::new());
     /// 页面还没就绪时，事件按窗口排队。键 `0` = 「还不知道是哪个窗口」的
     /// （`单实例` 在开窗之前就到了），派发时按主窗口解析。
-    static 待发们: RefCell<HashMap<u64, Vec<(String, String)>>> = RefCell::new(HashMap::new());
+    ///
+    /// M373：值改成 `待发项`（普通事件 / `调用` 带回调号两类）。
+    static 待发们: RefCell<HashMap<u64, Vec<待发项>>> = RefCell::new(HashMap::new());
+    /// **M373**：哪些窗口的页面文档已经加载完（wry `PageLoadEvent::Finished`）。
+    ///
+    /// 与 `就绪们` 的区别：`就绪们` 是页面主动登记处理函数（wasm shim 第一次
+    /// `窗口.当` 或纯 JS 页自发 `{"op":"宿主事件就绪"}`）；这里只是「文档到了」。
+    /// 纯 JS 页面（Monaco 那种，不会发登记）靠它就能收 `调用`（M276 的承诺）。
+    static 页面已加载: RefCell<std::collections::HashSet<u64>> =
+        RefCell::new(std::collections::HashSet::new());
     static 桌面: RefCell<桌面件> = RefCell::new(桌面件::default());
     /// M221：`窗口.关闭到托盘(开)` —— **进程级**开关（「关掉 = 收到托盘」是
     /// 整个程序的行为，不是某个窗口的）。点 × / 脚本关窗都先看它。
@@ -236,6 +277,17 @@ thread_local! {
         RefCell::new(HashMap::new());
     /// M339（D20）：`窗口.评估JS` 的回调按请求号存（结果回执在主线程事件循环里取）。
     static 评估回调: RefCell<HashMap<u64, crate::Val>> = RefCell::new(HashMap::new());
+    /// **M373**：`窗口.调用页面(..., 回调)` 登记的回调：`回调号 -> (窗口号, 函数值)`。
+    ///
+    /// 存窗口号是为了 `关掉` 时把这个窗口还没回来的回调一起清掉（不然表里会留
+    /// 着再也响不了的函数值）。
+    static 调用回调: RefCell<HashMap<u64, (u64, crate::Val)>> = RefCell::new(HashMap::new());
+}
+
+/// **M373**：`评估JS` 与 `调用页面` 共用的请求号（只增不减，进程内唯一）。
+fn 下一个请求号() -> u64 {
+    static 序: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    序.fetch_add(1, Ordering::Relaxed)
 }
 
 /// M339（D17）：**已请求关闭、但事件循环还没处理到的窗口号**。
@@ -698,6 +750,24 @@ fn 建窗口(
             }
         });
 
+    // M373：页面加载状态。两件事要用它：
+    //   ① `窗口.调用页面` 对「纯 JS 页面」（不发 wasm shim 的「宿主事件就绪」）
+    //      —— 文档加载完 = 可以发 `调用` 了就绪信号；
+    //   ② 页面刷新 / 换页（Started）时把旧的登记清掉（新文档要重新登记）。
+    // wry 的页面加载回调在**主线程**（UI 线程）跑，这里只发个事件回循环，
+    // 由循环统一改 thread_local 状态（不在别的回调里直接摸表）。
+    let 构建 = 构建.with_on_page_load_handler({
+        let 代理 = 代理.clone();
+        move |状态: wry::PageLoadEvent, _网址: String| match 状态 {
+            wry::PageLoadEvent::Started => {
+                let _ = 代理.send_event(事件::页面开始(窗号));
+            }
+            wry::PageLoadEvent::Finished => {
+                let _ = 代理.send_event(事件::页面加载完(窗号));
+            }
+        }
+    });
+
     // 页面来源（见 `页面来源` 的说明：`with_html` 是给「内嵌页面」那条路用的）
     let 构建 = match 页面 {
         页面来源::网址(u) => 构建.with_url(u),
@@ -867,20 +937,83 @@ pub fn 等(
 
     // M221：常驻泵 —— 另起一个线程定时敲门。tao 的 `WaitUntil` 在 Windows 上
     // 不唤醒（M218 实测），所以只能用 `Wait` + 事件。
-    let 停止 = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    //
+    // 🔴 **M373：拍事件要合并（coalesce），不能无条件往队列里灌。**
+    //
+    // 磐石 0.4.1 的三个 P1 是同一个根因：`每拍` 里调 `处理一轮(1, 20)` 在
+    // 没有请求时会阻塞 20ms，而「常驻」的间隔下限是 10ms（`窗口.常驻(一拍, 8)`
+    // 被夹到 10）⇒ 定时线程每 10ms 发一条 `事件::拍`，主线程每 20ms 才处理
+    // 一条，队列（tao 的 mpsc 通道 + Windows 消息队列）**只增不减**。
+    // 于是：
+    //   · `评估JS` 的回执（WebView2 在 UI 线程回调 → 发 `事件::评估结果`）排在
+    //     越来越长的 `拍` 后面，表现为「回调一次都不触发」；
+    //   · `窗口.调用页面` / 自建 HTTP 服务托的页面加载同样被压住（返回真却
+    //     从不派发）；
+    //   · `窗口.关闭` 发的 `关窗` 事件也排在后面，表现为「每拍里关窗卡死」。
+    //
+    // 修法（M373）：一条「拍在途」标志 + 条件变量（`拍控`）：
+    //   · 定时线程只有在**上一拍的回调完成之后**、再等满一个间隔，才发下一拍
+    //     （绝不趁回调阻塞时往队列里塞新的拍）；
+    //   · 循环调完用户回调（不管阻塞多久）才把「在途」清掉并 `notify_all`。
+    // ⇒ 回调阻塞的 20ms 里队列里**没有**待处理的拍消息；回调一返回，先被
+    //   取走的是 `关窗` / `评估结果` / 页面加载等事件；之后至少空出一个间隔
+    //   （≥10ms）的 `Wait` 给 WebView2 的 UI 回调和窗口消息先走；下一次拍才到。
+    //   队列始终 ≤1，不会随阻塞时间变长而积压。
+    struct 拍态 {
+        在途: bool,
+        停: bool,
+    }
+    let 拍控 = std::sync::Arc::new((
+        Mutex::new(拍态 { 在途: false, 停: false }),
+        std::sync::Condvar::new(),
+    ));
     let mut 定时器 = None;
     if let Some((_, 间隔)) = &按拍 {
         let 隔 = (*间隔).max(10);
         let 代理 = 取代理();
-        let 停 = 停止.clone();
         if let Ok(代理) = 代理 {
+            let 控 = 拍控.clone();
             定时器 = Some(std::thread::spawn(move || {
-                while !停.load(std::sync::atomic::Ordering::Relaxed) {
-                    std::thread::sleep(std::time::Duration::from_millis(隔));
-                    if 停.load(std::sync::atomic::Ordering::Relaxed) {
+                let (锁, 等) = &*控;
+                let Ok(mut g) = 锁.lock() else { return };
+                let 隔时 = std::time::Duration::from_millis(隔);
+                let mut 下一次 = std::time::Instant::now() + 隔时;
+                loop {
+                    if g.停 {
                         break;
                     }
-                    if 代理.send_event(事件::拍).is_err() {
+                    if g.在途 {
+                        // 回调还没结束：睡着等它通知（不占 CPU、不往队列塞东西）。
+                        g = match 等.wait(g) {
+                            Ok(x) => x,
+                            Err(_) => return,
+                        };
+                        if !g.在途 && !g.停 {
+                            // 回调完成时刻起再空一整个间隔给窗口消息。
+                            下一次 = std::time::Instant::now() + 隔时;
+                        }
+                        continue;
+                    }
+                    let 现 = std::time::Instant::now();
+                    if 现 < 下一次 {
+                        let (g2, _) = match 等.wait_timeout(g, 下一次 - 现) {
+                            Ok(x) => x,
+                            Err(_) => return,
+                        };
+                        g = g2;
+                        continue;
+                    }
+                    g.在途 = true;
+                    drop(g);
+                    let 成 = 代理.send_event(事件::拍).is_ok();
+                    g = match 锁.lock() {
+                        Ok(x) => x,
+                        Err(_) => return,
+                    };
+                    下一次 = std::time::Instant::now() + 隔时;
+                    if !成 {
+                        // 循环已经停了：把标志还回去，线程也退。
+                        g.在途 = false;
                         break;
                     }
                 }
@@ -991,6 +1124,71 @@ pub fn 等(
                     }
                 }
             }
+            // M373：页面开始导航 —— 旧页面的登记 / 就绪 / 「已加载」标记都失效
+            // （刷新、跳到另一个页面后，新文档必须重新登记；不然 `调用页面` 会
+            // 拿旧标记往还没起来的页面上发）。
+            Event::UserEvent(事件::页面开始(窗号)) => {
+                let 号 = 解析号(窗号);
+                if 号 != 0 {
+                    就绪们.with(|c| {
+                        c.borrow_mut().remove(&号);
+                    });
+                    页面已加载.with(|c| {
+                        c.borrow_mut().remove(&号);
+                    });
+                    已登记事件.with(|c| {
+                        c.borrow_mut().remove(&号);
+                    });
+                    调试(&format!("窗口 {号} 的页面开始导航"));
+                }
+            }
+            // M373：页面文档加载完 —— 纯 JS 页面的就绪信号：把压着的「调用」
+            // 补发出去（其它原生事件仍等页面自己 窗口.当 登记后发 `宿主事件就绪`）。
+            Event::UserEvent(事件::页面加载完(窗号)) => {
+                let 号 = 解析号(窗号);
+                if 号 != 0 {
+                    页面已加载.with(|c| {
+                        c.borrow_mut().insert(号);
+                    });
+                    调试(&format!("窗口 {号} 的页面加载完成"));
+                    补发积压(号, true);
+                }
+            }
+            // M373：`窗口.调用页面` 的派发（带可选回执回调）—— 页面没就绪就排队；
+            // 就绪了走带回调的 `evaluate_script`，回执从 `事件::调用结果` 回来。
+            Event::UserEvent(事件::调用(窗号, 函数名, 信封, 回调号)) => {
+                let 号 = 解析号(窗号);
+                let _ = 发调用(号, &函数名, &信封, 回调号);
+                // M339（D16）：宿主侧 `窗口.当("调用", 函数)` 照旧也收一份信封
+                // （以前走 `事件::页面` 统一触发；现在单独一类，这里补上）。
+                let _ = 触发宿主事件("调用", &信封, vm.as_deref_mut());
+            }
+            // M373：`调用页面` 的送达回执 → 没接住就无条件警告（不静默）；给了
+            // 回调就把结果 JSON 交给它（与 `评估JS` 同形：晚一拍、一个文本参数）。
+            Event::UserEvent(事件::调用结果(窗号, 回调号, 函数名, 结果)) => {
+                if let Err(原因) = 调用成功判定(&结果) {
+                    eprintln!(
+                        "[窗口] 警告：窗口 {窗号} 没接住宿主事件「调用」（函数：{函数名}；{原因}）"
+                    );
+                }
+                if let Some(号) = 回调号 {
+                    let 回调 = 调用回调.with(|c| c.borrow_mut().remove(&号).map(|(_, f)| f));
+                    match (回调, vm.as_deref_mut()) {
+                        (Some(f), Some(执行器)) => 调一参(
+                            执行器,
+                            f,
+                            &结果,
+                            &format!("调用页面回调（窗口 {窗号}）"),
+                        ),
+                        (Some(_), None) => {
+                            调试(&format!("调用页面回执到了，但这次没有执行器（窗口 {窗号}）"));
+                        }
+                        (None, _) => {
+                            调试(&format!("调用页面回执到了，但找不到回调（窗口 {窗号}）"));
+                        }
+                    }
+                }
+            }
             // 宿主事件（菜单/托盘/拖放/再次启动）→ 交给**对应窗口**的页面，
             // 同时（M339/D16）交给宿主侧 `窗口.当(事件名, 函数)` 登记的回调。
             // 走到这里说明**已经在主线程**了，thread_local 摸得到。
@@ -1009,11 +1207,22 @@ pub fn 等(
             // M221：一拍到了 —— 在主线程调用户函数（典型 `服务.处理一轮()`）。
             // ⚠️ 报错**不能**把循环带走：一拍失败只是这一拍没做事，
             //    下一拍还会来（否则服务里一个手滑就让窗口永久卡住）。
+            //
+            // M373：**回调返回之后**才清「在途」并叫醒定时线程（见 `拍态` 定义处）
+            // —— 回调阻塞期间队列里没有待处理的拍，窗口消息 / 回执 / 关窗先走；
+            // 最后一个窗口关掉后的收尾期（≤150ms）不再调用户回调。
             Event::UserEvent(事件::拍) => {
-                if let (Some((回调, _)), Some(执行器)) = (&按拍, vm.as_deref_mut()) {
+                if !有窗口() {
+                    调试("窗口都关了（收尾期），这一拍不调用户回调");
+                } else if let (Some((回调, _)), Some(执行器)) = (&按拍, vm.as_deref_mut()) {
                     if let Err(e) = 执行器.call_value(回调.clone(), Vec::new()) {
                         调试(&format!("常驻回调报错：{}", e.message));
                     }
+                }
+                let (锁, 等) = &*拍控;
+                if let Ok(mut g) = 锁.lock() {
+                    g.在途 = false;
+                    等.notify_all();
                 }
             }
             // **M229**：页面送上来一条消息 → 调宿主侧登记的处理函数（一个参数：文本）。
@@ -1057,7 +1266,13 @@ pub fn 等(
     });
 
     // 停定时线程（幂等：它自己也会因 send 失败退出）。
-    停止.store(true, std::sync::atomic::Ordering::Relaxed);
+    {
+        let (锁, 等) = &*拍控;
+        if let Ok(mut g) = 锁.lock() {
+            g.停 = true;
+            等.notify_all();
+        }
+    }
     if let Some(t) = 定时器 {
         let _ = t.join();
     }
@@ -1075,7 +1290,9 @@ pub fn 等(
     就绪们.with(|c| c.borrow_mut().clear());
     待发们.with(|c| c.borrow_mut().clear());
     已登记事件.with(|c| c.borrow_mut().clear());
+    页面已加载.with(|c| c.borrow_mut().clear());
     评估回调.with(|c| c.borrow_mut().clear());
+    调用回调.with(|c| c.borrow_mut().clear());
     if let Ok(mut g) = 关窗中集().lock() {
         g.clear();
     }
@@ -1129,8 +1346,21 @@ fn 关掉(窗号: u64) -> bool {
     就绪们.with(|c| {
         c.borrow_mut().remove(&窗号);
     });
-    待发们.with(|c| {
+    页面已加载.with(|c| {
         c.borrow_mut().remove(&窗号);
+    });
+    // M373：排队里还没发的 `调用` 带着回调号 —— 连回调表一起清掉（窗口没了，
+    // 这些回调再也不会响；留着泄露函数值）。
+    let 扔的 = 待发们.with(|c| c.borrow_mut().remove(&窗号).unwrap_or_default());
+    for 项 in 扔的 {
+        if let 待发项::调用 { 回调号: Some(号), .. } = 项 {
+            调用回调.with(|c| {
+                c.borrow_mut().remove(&号);
+            });
+        }
+    }
+    调用回调.with(|c| {
+        c.borrow_mut().retain(|_, (窗, _)| *窗 != 窗号);
     });
     已登记事件.with(|c| {
         c.borrow_mut().remove(&窗号);
@@ -1413,39 +1643,37 @@ pub fn 后台执行脚本(窗号: u64, js: &str) -> bool {
 
 /// **宿主主动叫页面**（M218 ②）：`window.__jishiWin(事件名, 载荷)`。
 ///
-/// 与 [`后台执行脚本`] 的区别：这条走的是**页面的事件通道**（`窗口.当` 登记过
-/// 的那张表），所以它会自动等「页面登记好了」再发（页面还没起来时排队）——
-/// 见 [`派发`]。而 `后台执行脚本` 是「塞一段裸 JS」，页面没起来就是白塞。
+/// ## M373：契约收紧（磐石 IDE 0.4.1 复核 P1）
 ///
-/// 为什么又要绕一道代理：WebView 的 `evaluate_script` **只能在主线程调**，
-/// 而脚本可能在 `每帧`/`当` 处理函数里、也可能在开循环之前 —— 一律发事件回主线程，
-/// 由循环统一派发，调用方不必关心自己在哪个线程。
+/// 1. **页面没就绪就排队**（不再「返回真却打在空白页上」）：就绪 = 页面发过
+///    `宿主事件就绪`（wasm shim / 纯 JS 自报）**或** 文档加载完
+///    （wry `PageLoadEvent::Finished`，给不发登记的纯 JS 页用）。两者都没有时
+///    事件进 `待发们`，等 `页面加载完` / `宿主事件就绪` 补发。自建 `HTTP服务端`
+///    托的页面、内置 `页面`、`with_html` 一视同仁 —— 与谁托页面无关。
+/// 2. **可选第 4 个参数 `回调`**（收一个文本）：送达走 `evaluate_script_with_callback`，
+///    页面回执是 `{"成功":真}` 或 `{"成功":假,"原因":"…"}`（JSON 文本、晚一拍，
+///    与 `窗口.评估JS` 同形）。没给回调时失败仍会打到 stderr（`[窗口] 警告：…`），
+///    不静默。
+/// 3. 返回值口径不变：`真` = 窗口在且已受理（立即发出或排队），
+///    `假` = 窗口不在 / 正在关闭 / wasm 页面登记过别的宿主事件却没登记「调用」。
+///    要确认**送达**用回调（或 `评估JS` 自检）。
 ///
-/// 返回 `false`：事件循环已经停了（`等()` 已返回），这时页面已经没了。
-pub fn 调用页面(窗号: u64, 函数名: &str, 载荷: &str) -> bool {
-    // 统一走页面的 `调用` 事件，载荷是 `{"函数": …, "载荷": …}` 的 JSON。
-    //
-    // 为什么不把 `函数名` 直接当事件名：页面侧的事件名有一张**白名单**
-    // （`菜单/拖放/托盘/再次启动/调用`），错字会在 `窗口.当` 那一刻就报错 ——
-    // 那条保护很值钱（否则「错字 → 事件永远不来」最难查）。而宿主想叫的函数名
-    // 是用户自己起的、无从枚举 ⇒ 一个入口 + 页面里自己按 `函数` 分发。
-    let 包 = crate::dict_new(vec![
-        (crate::Val::Str("函数".into()), crate::Val::Str(函数名.into())),
-        (crate::Val::Str("载荷".into()), crate::Val::Str(载荷.into())),
-    ]);
-    let 文 = crate::stdlib::jsonmod::to_text(&包, None).unwrap_or_else(|_| "{}".to_string());
-    // 🔴 **M276：返回值要有意义。**
-    //
-    // 以前是「`send_event` 成功就 true」—— 那只能说明**投递队列还在**，
-    // 窗口没了也照样 true。磐石 IDE 报过「推了没反应，但返回值说成功了」。
-    //
-    // 现在的口径：**窗口还在 ⇒ 真**（"发起了"），**窗口已经关了 ⇒ 假**。
-    // ⚠️ 仍然是「发起了」不是「页面接住了」—— 投递是异步的，拿不到后者的结果。
-    //    但「窗口在不在」这一档是真能判的，而它正好是最常见的失败原因。
+/// 为什么还绕一道代理：WebView 的 `evaluate_script` **只能在主线程调**，而脚本
+/// 可能在 `每拍` / `窗口.当` 处理函数里、也可能在开循环之前 —— 一律发事件回主线程。
+pub fn 调用页面(
+    窗号: u64,
+    函数名: &str,
+    载荷: &str,
+    回调: Option<crate::Val>,
+) -> bool {
     let 号 = 解析号(窗号);
-    let 有窗 = 号 == 0 || 窗们.with(|c| c.borrow().contains_key(&号));
+    let 有窗 = 号 != 0 && 窗们.with(|c| c.borrow().contains_key(&号));
     if !有窗 {
         调试(&format!("窗口 {窗号} 已经不在了，`调用页面` 返回假"));
+        return false;
+    }
+    if 关窗中集().lock().map(|g| g.contains(&号)).unwrap_or(false) {
+        调试(&format!("窗口 {号} 正在关闭，`调用页面` 返回假"));
         return false;
     }
     // M339（D20）：wasm 页面报过登记事件（`已登记事件` 有条目），但没登记「调用」
@@ -1461,16 +1689,232 @@ pub fn 调用页面(窗号: u64, 函数名: &str, 载荷: &str) -> bool {
         ));
         return false;
     }
+    let 信封 = 构造调用信封(函数名, 载荷);
+    let 回调号 = 回调.map(|f| {
+        let id = 下一个请求号();
+        调用回调.with(|c| {
+            c.borrow_mut().insert(id, (号, f));
+        });
+        id
+    });
     match 取代理() {
-        Ok(代理) => 代理
-            .send_event(事件::页面(窗号, "调用".to_string(), 文))
-            .is_ok(),
-        // 循环还没起（`窗口.等` 之前）：直接发一次 —— 那时正在主线程上，
-        // `evaluate_script` 允许这么调；页面没起来的话会排队（`派发` 里那套）。
+        Ok(代理) => {
+            if 代理
+                .send_event(事件::调用(窗号, 函数名.to_string(), 信封, 回调号))
+                .is_ok()
+            {
+                return true;
+            }
+            if let Some(id) = 回调号 {
+                调用回调.with(|c| {
+                    c.borrow_mut().remove(&id);
+                });
+            }
+            false
+        }
+        // 循环还没起（`窗口.等` 之前）：页面不可能已加载完 —— 直接排队，等进循环
+        // 收到 `页面加载完` / `宿主事件就绪` 再补发（M373）。
         Err(_) => {
-            派发(窗号, "调用", &文);
+            待发们.with(|c| {
+                c.borrow_mut().entry(号).or_default().push(待发项::调用 {
+                    函数名: 函数名.to_string(),
+                    信封,
+                    回调号,
+                });
+            });
             true
         }
+    }
+}
+
+/// **M373**：`调用页面` 的信封 JSON：`{"函数": 函数名, "载荷": 载荷}`。
+///
+/// 为什么不把 `函数名` 直接当事件名：页面侧的事件名有一张**白名单**
+/// （`菜单/拖放/托盘/再次启动/调用`），错字会在 `窗口.当` 那一刻就报错；
+/// 而宿主想叫的函数名是用户自己起的、无从枚举 ⇒ 一个入口 + 页面里按 `函数` 分发。
+fn 构造调用信封(函数名: &str, 载荷: &str) -> String {
+    let 包 = crate::dict_new(vec![
+        (crate::Val::Str("函数".into()), crate::Val::Str(函数名.into())),
+        (crate::Val::Str("载荷".into()), crate::Val::Str(载荷.into())),
+    ]);
+    crate::stdlib::jsonmod::to_text(&包, None).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// **M373**：把失败回执做成与页面回执同形的 JSON 文本。
+fn 调用失败文(原因: &str) -> String {
+    let 包 = crate::dict_new(vec![
+        (crate::Val::Str("成功".into()), crate::Val::Bool(false)),
+        (crate::Val::Str("原因".into()), crate::Val::Str(原因.into())),
+    ]);
+    crate::stdlib::jsonmod::to_text(&包, None)
+        .unwrap_or_else(|_| "{\"成功\":false,\"原因\":\"页面没有接住\"}".to_string())
+}
+
+/// **M373**：看 `调用` 的回执文本 —— `Ok(())` 成功；`Err(原因)` 没接住。
+fn 调用成功判定(结果文: &str) -> Result<(), String> {
+    let j = crate::json::parse(结果文).map_err(|_| "页面回执不是 JSON".to_string())?;
+    let 成功 = j.get("成功").and_then(|v| v.as_bool()).unwrap_or(false);
+    if 成功 {
+        Ok(())
+    } else {
+        Err(j
+            .get("原因")
+            .and_then(|v| v.as_str())
+            .unwrap_or("页面没有接住")
+            .to_string())
+    }
+}
+
+/// **M373**：把一条 `调用` 真正发进页面（页面没就绪就排队；就绪了走带回执的
+/// `evaluate_script_with_callback`，回执从 `事件::调用结果` 回主线程）。
+fn 发调用(号: u64, 函数名: &str, 信封: &str, 回调号: Option<u64>) -> bool {
+    if 号 == 0 || !网们.with(|c| c.borrow().contains_key(&号)) {
+        调试(&format!("窗口 {号} 已经不在了，「调用」没发出去（函数：{函数名}）"));
+        return false;
+    }
+    let 就绪 = 就绪们.with(|c| c.borrow().contains(&号))
+        || 页面已加载.with(|c| c.borrow().contains(&号));
+    if !就绪 {
+        调试(&format!("窗口 {号} 的页面还没就绪，先把「调用」（函数：{函数名}）排队"));
+        待发们.with(|c| {
+            c.borrow_mut().entry(号).or_default().push(待发项::调用 {
+                函数名: 函数名.to_string(),
+                信封: 信封.to_string(),
+                回调号,
+            });
+        });
+        return true;
+    }
+    // 🔴 **页面回执对象必须是纯 JSON 可序列化的对象**（`{"成功":…}`）：wry 把 JS
+    // 返回值序列化成 JSON 文本交回来；不要返回字符串化的 JSON（那样还要再剥一层）。
+    let js = format!(
+        "(function(){{\n\
+try {{\n\
+  var ev = '调用';\n\
+  var payload = {};\n\
+  if (typeof window.__jishiWin !== 'function') {{\n\
+    return {{\"成功\": false, \"原因\": \"页面没有定义 window.__jishiWin（纯 JS 页请先定义；wasm 页请先 窗口.当(\\\"调用\\\", 函数)）\"}};\n\
+  }}\n\
+  var r = window.__jishiWin(ev, payload);\n\
+  if (r === false) {{\n\
+    return {{\"成功\": false, \"原因\": \"window.__jishiWin 返回了假（页面没登记「调用」处理函数，或处理函数抛错）\"}};\n\
+  }}\n\
+  return {{\"成功\": true}};\n\
+}} catch (e) {{\n\
+  return {{\"成功\": false, \"原因\": String((e && e.message) || e)}};\n\
+}}\n\
+}})()",
+        js文本(信封)
+    );
+    let 函数名2 = 函数名.to_string();
+    let 结果 = 网们.with(|c| match c.borrow().get(&号) {
+        None => Err("窗口或页面已经没了".to_string()),
+        Some(w) => w
+            .evaluate_script_with_callback(&js, move |回执| {
+                // 与 `评估JS` 同一条路：结果回调可能在平台线程上被调 —— 发事件回
+                // 主线程，由循环调宿主回调 / 打警告。
+                if let Ok(代) = 取代理() {
+                    let _ = 代.send_event(事件::调用结果(
+                        号,
+                        回调号,
+                        函数名2.clone(),
+                        回执,
+                    ));
+                }
+            })
+            .map_err(|e| format!("`调用页面` 送不进页面：{e}")),
+    });
+    match 结果 {
+        Ok(()) => {
+            调试(&format!("给窗口 {号} 发出「调用」（函数：{函数名}）"));
+            true
+        }
+        Err(e) => {
+            调试(&format!("窗口 {号} 发「调用」失败：{e}"));
+            let 文 = 调用失败文(&e);
+            match 取代理() {
+                Ok(代) => {
+                    let _ = 代.send_event(事件::调用结果(号, 回调号, 函数名.to_string(), 文));
+                }
+                Err(_) => {
+                    调试(&format!("窗口 {号} 发「调用」同步失败且循环已停：{e}"));
+                }
+            }
+            true
+        }
+    }
+}
+
+/// **M373**：把压在某个窗口上的待发事件补发出去。
+///
+/// - `只要调用 = 真`：只补发 `调用`（`页面加载完` 时用；其它原生事件仍等页面自己
+///   `窗口.当` 登记后发 `宿主事件就绪`）；
+/// - `只要调用 = 假`：全补（`宿主事件就绪` 时用；还捎上「窗口未知（键 0）」的
+///   那些，仅主窗口）。
+///
+/// 补发走事件循环（`事件::页面` / `事件::调用`）—— 这样宿主侧登记的回调也能收到
+/// （M339/D16）；没有代理的极端情况才退回直接派发。
+fn 补发积压(窗号: u64, 只要调用: bool) {
+    let mut 全部: Vec<待发项> =
+        待发们.with(|c| c.borrow_mut().remove(&窗号).unwrap_or_default());
+    if !只要调用 && 窗号 == 主窗号() {
+        let 主的: Vec<待发项> =
+            待发们.with(|c| c.borrow_mut().remove(&0).unwrap_or_default());
+        全部.extend(主的);
+    }
+    if 全部.is_empty() {
+        return;
+    }
+    let mut 数 = 0usize;
+    let mut 留: Vec<待发项> = Vec::new();
+    for 项 in 全部 {
+        match 项 {
+            待发项::调用 {
+                函数名,
+                信封,
+                回调号,
+            } => {
+                数 += 1;
+                match 取代理() {
+                    Ok(代) => {
+                        if 代
+                            .send_event(事件::调用(窗号, 函数名, 信封, 回调号))
+                            .is_err()
+                        {
+                            调试(&format!("窗口 {窗号} 补发「调用」失败（循环没了）"));
+                        }
+                    }
+                    Err(_) => {
+                        let _ = 发调用(窗号, &函数名, &信封, 回调号);
+                    }
+                }
+            }
+            待发项::普通(名, 参) => {
+                if 只要调用 {
+                    留.push(待发项::普通(名, 参));
+                } else {
+                    数 += 1;
+                    match 取代理() {
+                        Ok(代) => {
+                            let _ = 代.send_event(事件::页面(窗号, 名, 参));
+                        }
+                        Err(_) => 派发(窗号, &名, &参),
+                    }
+                }
+            }
+        }
+    }
+    if !留.is_empty() {
+        待发们.with(|c| {
+            let mut b = c.borrow_mut();
+            let 槽 = b.entry(窗号).or_default();
+            let mut 新 = 留;
+            新.extend(槽.drain(..));
+            *槽 = 新;
+        });
+    }
+    if 数 > 0 {
+        调试(&format!("窗口 {窗号} 补发 {数} 条压住的事件"));
     }
 }
 
@@ -1735,32 +2179,9 @@ fn 处理命令(窗号: u64, 正文: &str) -> Option<事件> {
                 c.borrow_mut().insert(窗号);
             });
             调试(&format!("窗口 {窗号} 的页面登记好处理函数了"));
-            // 两条队列：这个窗口自己的事件 + 「当时还不知道是哪个窗口」的
-            // （单实例在开窗之前就到了那种）。后者只补给主窗口，别的事件
-            // 已经在 派发 里解析过了。
-            let mut 积压: Vec<(String, String)> = 待发们.with(|c| {
-                c.borrow_mut().remove(&窗号).unwrap_or_default()
-            });
-            if 窗号 == 主窗号() {
-                let 主的: Vec<(String, String)> = 待发们.with(|c| {
-                    c.borrow_mut().remove(&0).unwrap_or_default()
-                });
-                积压.extend(主的);
-            }
-            if !积压.is_empty() {
-                调试(&format!("窗口 {窗号} 就绪，补发 {} 条压住的事件", 积压.len()));
-            }
-            // M339（D16）：补发也走事件循环（`事件::页面`）—— 这样**宿主侧登记的回调
-            // 也能收到**（以前直接 `派发`，只有页面收得到；单实例先于开窗到达的
-            // 「再次启动」在宿主侧就漏了）。没有代理（理论上不会）才退回直接派发。
-            for (名, 参) in 积压 {
-                match 取代理() {
-                    Ok(代) => {
-                        let _ = 代.send_event(事件::页面(窗号, 名, 参));
-                    }
-                    Err(_) => 派发(窗号, &名, &参),
-                }
-            }
+            // M373：补发逻辑收进 `补发积压`（普通事件 + 带回调的 `调用` 两类都在里面）：
+            // 这个窗口自己的队列 + 「当时还不知道是哪个窗口」的（键 0，只补主窗口）。
+            补发积压(窗号, false);
             None
         }
         // 页面自报状态（不算「命令」，但走同一条通道）。
@@ -1855,7 +2276,7 @@ fn 派发(窗号: u64, 事件名: &str, 参数: &str) {
             c.borrow_mut()
                 .entry(0)
                 .or_default()
-                .push((事件名.to_string(), 参数.to_string()))
+                .push(待发项::普通(事件名.to_string(), 参数.to_string()))
         });
         return;
     }
@@ -1882,7 +2303,7 @@ fn 派发(窗号: u64, 事件名: &str, 参数: &str) {
             c.borrow_mut()
                 .entry(号)
                 .or_default()
-                .push((事件名.to_string(), 参数.to_string()))
+                .push(待发项::普通(事件名.to_string(), 参数.to_string()))
         });
         return;
     }
@@ -3046,7 +3467,7 @@ pub fn 单实例(名: &str) -> Result<bool, String> {
                 c.borrow_mut()
                     .entry(0)
                     .or_default()
-                    .push(("再次启动".into(), 正文))
+                    .push(待发项::普通("再次启动".into(), 正文))
             }),
         }
     })

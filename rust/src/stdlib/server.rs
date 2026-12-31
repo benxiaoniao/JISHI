@@ -794,6 +794,83 @@ fn 起服务(
     ))
 }
 
+// ---------------------------------------------------------------------------
+// M373：空闲端口（避开系统保留 / 排除端口 + 实测绑定探测）
+// ---------------------------------------------------------------------------
+
+/// Windows 系统「排除端口范围」缓存（`netsh` 只查一次；读不到就空表，后面有绑定兜底）。
+#[cfg(target_os = "windows")]
+fn 排除端口范围() -> &'static Vec<(u16, u16)> {
+    use std::sync::OnceLock;
+    static 缓存: OnceLock<Vec<(u16, u16)>> = OnceLock::new();
+    缓存.get_or_init(|| {
+        let mut 表 = Vec::new();
+        let Ok(输出) = std::process::Command::new("netsh")
+            .args(["int", "ipv4", "show", "excludedportrange", "protocol=tcp"])
+            .output()
+        else {
+            return 表;
+        };
+        let 文 = String::from_utf8_lossy(&输出.stdout);
+        for 行 in 文.lines() {
+            let 数们: Vec<u16> = 行
+                .split_whitespace()
+                .filter_map(|x| x.parse::<u16>().ok())
+                .collect();
+            if 数们.len() >= 2 && 数们[0] > 0 && 数们[1] >= 数们[0] {
+                表.push((数们[0], 数们[1]));
+            }
+        }
+        表
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn 排除端口范围() -> &'static Vec<(u16, u16)> {
+    static 空: Vec<(u16, u16)> = Vec::new();
+    &空
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn 是排除端口(端口: u16) -> bool {
+    排除端口范围().iter().any(|(起, 止)| *起 <= 端口 && 端口 <= *止)
+}
+
+/// 挑一个**真的能用**的本地端口（`HTTP服务端.空闲端口()`）。
+///
+/// 1. 先让系统分配（`bind 127.0.0.1:0`）—— 拿到的端口已经 listen 着；
+/// 2. 拒掉 0 / 系统保留（< 1024）/ Windows 排除范围内的；
+/// 3. 不合（或系统分配总落保留区）就换：随机在 20000–60000 逐个**实测绑定**。
+///
+/// 每个候选都是真绑上监听才算数：Windows 的排除端口 `bind` 会直接失败，双保险。
+#[cfg(not(target_arch = "wasm32"))]
+fn 挑空闲端口() -> Result<u16, String> {
+    use std::net::TcpListener;
+    for _ in 0..16 {
+        let l = TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|e| format!("问不到空闲端口：{e}"))?;
+        let p = l.local_addr().map(|a| a.port()).unwrap_or(0);
+        if p >= 1024 && !是排除端口(p) {
+            return Ok(p);
+        }
+    }
+    let mut 态 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0x5A17_3C91);
+    for _ in 0..64 {
+        态 = 态.wrapping_mul(1664525).wrapping_add(1013904223);
+        let p = 20000u16 + ((态 >> 8) % 40000) as u16;
+        if 是排除端口(p) {
+            continue;
+        }
+        if let Ok(l) = TcpListener::bind(("127.0.0.1", p)) {
+            return Ok(l.local_addr().map(|a| a.port()).unwrap_or(p));
+        }
+    }
+    Err("问不到空闲端口：试了很多候选端口都绑不上".to_string())
+}
+
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "HTTP服务端";
         "解析请求" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
@@ -835,11 +912,10 @@ pub(crate) fn module() -> HashMap<String, Val> {
             need_range("空闲端口", args, 0, 0)?;
             #[cfg(not(target_arch = "wasm32"))]
             {
-                use std::net::TcpListener;
-                let l = TcpListener::bind(("127.0.0.1", 0u16))
-                    .map_err(|e| err("运行期错误", format!("问不到空闲端口：{e}")))?;
-                let p = l.local_addr().map(|a| a.port()).unwrap_or(0);
-                drop(l);
+                // M373：避开系统保留（<1024）/ 排除端口（Windows 排除范围缓存一次，
+                // 候选还必须**实测绑上监听**）。固定端口 18979/18980 那种别再写死
+                // —— 可能撞本机排除范围或残留，WebView 页面会加载到一半停住。
+                let p = 挑空闲端口().map_err(|e| err("运行期错误", e))?;
                 return Ok(Val::Int(crate::jint::JInt::new(p as i128)));
             }
             #[cfg(target_arch = "wasm32")]

@@ -99,6 +99,10 @@ def _查假默认_在临时目录(出: list) -> list[dict]:
                 continue
             if getattr(fn, "__module__", "") != mod.__name__:
                 continue
+            # M373：`系统.退出(码=0)` 带默认参数，但**真的调它会把审计进程本身退出**
+            # （退出码 0、没有输出）—— 跳过它，不做「假默认」探测。
+            if 名 == "系统" and fname == "退出":
+                continue
             try:
                 sig = inspect.signature(fn)
             except (TypeError, ValueError):

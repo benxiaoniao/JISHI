@@ -81,20 +81,20 @@ def test_README按版本事实更新():
     s = _读("README.md")
     assert f"**当前版本：{版本}**（2026-12-26）" in s
     assert "## 0.4.1 这一版有什么" in s
-    assert "64 模块 / 766 函数" in s
+    assert "64 模块 / 767 函数" in s
     assert "759 函数" not in s
     assert "配套扩展 **0.4.24**" in s
     assert "0.4.1 已收口" in s and "M318–M348" in s
     m = re.search(r"测试现状：(\d+) 项，(\d+) 通过、(\d+) 项按环境跳过", s)
     assert m, "README 缺「测试现状：N 项，M 通过、K 项按环境跳过」"
-    assert int(m.group(3)) == 83, f"跳过数口径变了：{m.group(3)}"
+    assert int(m.group(3)) == 87, f"跳过数口径变了：{m.group(3)}"
     assert int(m.group(1)) == int(m.group(2)) + int(m.group(3)), m.groups()
     assert int(m.group(1)) >= 5842, f"测试总数不应少于 0.4.1 定稿的 5842：{m.groups()}"
 
 
 def test_语言规格规模数字同步():
     s = _读("docs/语言规格.md")
-    assert "64 模块 / 766 函数" in s
+    assert "64 模块 / 767 函数" in s
     assert "759 函数" not in s
 
 
@@ -144,7 +144,7 @@ def test_测试总数口径与基线一致():
     m = re.search(r"测试现状：(\d+) 项，(\d+) 通过、(\d+) 项按环境跳过", _读("README.md"))
     assert m, "README 缺「测试现状：N 项，M 通过、K 项按环境跳过」"
     总, 过, 跳 = (int(x) for x in m.groups())
-    assert 跳 == 83 and 总 == 过 + 跳 and 总 >= 5842, (总, 过, 跳)
+    assert 跳 == 87 and 总 == 过 + 跳 and 总 >= 5842, (总, 过, 跳)
     assert f"当前 **{总} 项**" in _读("AGENTS.md")
     assert f"{总} 项" in _读("CHANGELOG.md")
     assert f"{总} 项" in _读("docs/路径图-0.4.x.md")

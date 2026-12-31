@@ -1760,7 +1760,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
         // 宿主够不着它的函数表；页面里 `窗口.当("事件名", 函数)` 登记过之后，
         // 由页面自己的胶水去调（见 `wasm/jishi-wasm.js` 的 `__jishiWin`）。
         "调用页面" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
-            need_range("调用页面", args, 2, 3)?;
+            // M373：可选第 4 个参数 `回调`（收回执 JSON：`{"成功":真}` / `{"成功":假,"原因":…}`）。
+            need_range("调用页面", args, 2, 4)?;
             let 句柄 = match &args[0] {
                 Val::Int(i) => i.get(),
                 other => return Err(err(
@@ -1783,7 +1784,32 @@ pub(crate) fn module() -> HashMap<String, Val> {
                     err("类型错误", format!("「调用页面」的载荷没法变成 JSON：{}", e.message))
                 })?,
             };
-            调用页面(句柄, &事件, &载荷)
+            let 回调 = match args.get(3) {
+                None | Some(Val::None_) => None,
+                Some(f) => {
+                    let 可调用 = matches!(
+                        f,
+                        Val::Func(_)
+                            | Val::WalkFn(_)
+                            | Val::Builtin(_)
+                            | Val::BoundMethod(_)
+                            | Val::UserMethod { .. }
+                    );
+                    if !可调用 {
+                        return Err(err_with_hint(
+                            "类型错误",
+                            format!(
+                                "「调用页面」的回调要给函数（或省略），给的是{}",
+                                crate::type_label(f)
+                            ),
+                            "例如 窗口.调用页面(窗, \"事件\", \"载荷\", 函数(回执)：打印(回执))"
+                                .into(),
+                        ));
+                    }
+                    Some(f.clone())
+                }
+            };
+            调用页面(句柄, &事件, &载荷, 回调)
         },
         // M339（D20）：`窗口.评估JS(句柄, 脚本, 回调?)` —— 在页面里跑一段 JS。
         // 回调（给函数值时）收一段 JSON 文本：`{"成功":真,"结果":…}` 或
@@ -2487,14 +2513,23 @@ fn 设标题(新: &str, 句柄: Option<i128>) -> Result<bool, crate::JishiError>
     }
 }
 
-/// M218 ②：宿主主动叫页面（`窗口.调用页面(句柄, 事件名, 载荷)`）。
+/// M218 ②：宿主主动叫页面（`窗口.调用页面(句柄, 事件名, 载荷, 回调?)`）。
+///
+/// M373：页面没就绪时排队（页面加载完 / `宿主事件就绪` 后补发）；送达走
+/// `evaluate_script_with_callback` 拿回执 —— 给了 `回调` 就交 `{"成功":真}` /
+/// `{"成功":假,"原因":…}`（异步、一个文本参数，与 `评估JS` 同形）。
 ///
 /// 只有**原生窗口**能叫：应用模式（浏览器 `--app=`）是另一个进程里的浏览器，
 /// 宿主这边没有句柄能往里执行脚本。
-fn 调用页面(句柄: i128, 事件名: &str, 载荷: &str) -> Result<Val, crate::JishiError> {
+fn 调用页面(
+    句柄: i128,
+    事件名: &str,
+    载荷: &str,
+    回调: Option<Val>,
+) -> Result<Val, crate::JishiError> {
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (句柄, 事件名, 载荷);
+        let _ = (句柄, 事件名, 载荷, 回调);
         return Err(err_with_hint(
             "运行期错误",
             "页面里叫不了自己（你就跑在这个页面里）",
@@ -2506,17 +2541,16 @@ fn 调用页面(句柄: i128, 事件名: &str, 载荷: &str) -> Result<Val, crat
         #[cfg(feature = "native-window")]
         {
             let 窗号 = 原生窗号(Some(句柄), "叫页面")?;
-            if crate::native_window::调用页面(窗号, 事件名, 载荷) {
+            if crate::native_window::调用页面(窗号, 事件名, 载荷, 回调) {
                 return Ok(Val::Bool(true));
             }
-            // 事件循环已经停了：窗口全关了 / `等()` 已经返回。
-            // 这时页面**确实没了**，但「窗口关掉之后还在叫」是调用方的时序问题，
-            // 不是错误 —— 与 `后台执行脚本` 同一条口径（返回假）。
+            // 窗口已经不在 / 正在关闭 / 页面明确没登记「调用」处理函数（wasm 页）：
+            // 返回假（不再「真」却没人接）。
             Ok(Val::Bool(false))
         }
         #[cfg(not(feature = "native-window"))]
         {
-            let _ = (句柄, 事件名, 载荷);
+            let _ = (句柄, 事件名, 载荷, 回调);
             Err(err_with_hint(
                 "运行期错误",
                 "这个构建没有原生窗口（`原生窗口` 特性没开），叫不了页面",

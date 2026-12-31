@@ -36,6 +36,7 @@ HTTP服务端.启动(8000, 处理, 最多请求数=1)   # 收 1 个请求就**�
 
 from __future__ import annotations
 
+import os as _os
 import select as _py_select
 import socket
 from urllib.parse import unquote_to_bytes
@@ -459,18 +460,75 @@ def _把应答变成字节_内(应答):
         f"处理函数要返回文本、字节或字典，得到了「{type_name(应答)}」")
 
 
+_排除端口范围缓存 = None
+
+
+def _排除端口范围() -> list:
+    """Windows 的 TCP 排除端口范围（`netsh` 查一次缓存；读不到返回空表）。"""
+    global _排除端口范围缓存
+    if _排除端口范围缓存 is not None:
+        return _排除端口范围缓存
+    表 = []
+    if _os.name == "nt":
+        try:
+            import subprocess as _sp
+
+            r = _sp.run(
+                ["netsh", "int", "ipv4", "show", "excludedportrange", "protocol=tcp"],
+                capture_output=True, timeout=5)
+            for 行 in r.stdout.decode("utf-8", "replace").splitlines():
+                数们 = [int(x) for x in 行.split() if x.isdigit() and int(x) <= 65535]
+                if len(数们) >= 2 and 数们[0] > 0 and 数们[1] >= 数们[0]:
+                    表.append((数们[0], 数们[1]))
+        except Exception:                            # noqa: BLE001
+            表 = []
+    _排除端口范围缓存 = 表
+    return 表
+
+
 def 空闲端口() -> int:
-    """问系统要一个**当前空闲的端口**，返回它的号。
+    """问系统要一个**当前空闲的端口**，返回它的号（M373 起避开保留 / 排除端口）。
+
+    - 先让系统分配（`bind 127.0.0.1:0`），拒掉 `<1024` 的系统保留端口与
+      Windows 排除端口范围（`netsh … excludedportrange` 缓存一次）；
+    - 不合就改在 20000–60000 里随机候选**逐个实测绑定**（真绑上监听才算数）。
 
     ⚠️ **有竞态**：问完到你真去 `启动`，中间可能被别的程序抢走。
     本地小服务够用；要绝对可靠就直接 `启动(0, …)`（由系统分配，返回值里有实际端口）。
+
+    📌 **不要把端口写死**（如 18979 / 18980）：可能撞本机排除端口或残留占用，
+    WebView 页面会加载到一半停住。窗口 / 本地服务一律用 `空闲端口()` 或 `启动(0, …)`。
     """
-    s = socket.socket()
-    try:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-    finally:
-        s.close()
+    import random
+    import time
+
+    def 排除(p: int) -> bool:
+        return any(a <= p <= b for a, b in _排除端口范围())
+
+    for _ in range(16):
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", 0))
+            p = int(s.getsockname()[1])
+            if p >= 1024 and not 排除(p):
+                return p
+        finally:
+            s.close()
+    态 = (int(time.time_ns()) ^ random.getrandbits(32)) & 0xFFFFFFFF
+    for _ in range(64):
+        态 = (态 * 1664525 + 1013904223) & 0xFFFFFFFF
+        p = 20000 + ((态 >> 8) % 40000)
+        if 排除(p):
+            continue
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", p))
+            return p
+        except OSError:
+            pass
+        finally:
+            s.close()
+    raise RunError("问不到空闲端口：试了很多候选端口都绑不上")
 
 
 def _读原始请求(处理) -> str:
