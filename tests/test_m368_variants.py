@@ -40,9 +40,9 @@ POS = "tests/cases/67_带载荷枚举.jsh"
 ERR1 = "tests/error_cases/105_枚举变体_字段写重.jsh"
 ERR2 = "tests/error_cases/106_枚举匹配_漏兜底.jsh"
 ERR3 = "tests/error_cases/107_枚举解构_类型不对.jsh"
-新种子SHA256 = "b1eb4a873a0f88c4aae83c701739c173140cd426c9712be80cf30e4bb8220918"
-新种子字节 = 1533262
-AOT绑定 = "b1eb4a873a0f88c4aae83c701739c173140cd426c9712be80cf30e4bb8220918"
+新种子SHA256 = "476c1fcf90557987062f7d7d97d39fd05a9dabd24df861df482545be7e971191"
+新种子字节 = 1533430
+AOT绑定 = "476c1fcf90557987062f7d7d97d39fd05a9dabd24df861df482545be7e971191"
 
 清环境 = (
     "JISHI_NO_AOT", "JISHI_NO_TIER1", "JISHI_TIER1_THRESHOLD", "JISHI_NO_TIER2",

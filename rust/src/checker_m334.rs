@@ -720,7 +720,7 @@ fn decl_errors(prog: &Node) -> Vec<Issue> {
 }
 
 fn discard_errors(prog: &Node) -> Vec<Issue> {
-    const NAMES: [&str; 4] = ["映射", "过滤", "排序按", "排序按比较"];
+    const NAMES: [&str; 5] = ["映射", "过滤", "排序按", "排序按比较", "切片"];
     fn walk(stmts: &[&Node], out: &mut Vec<Issue>) {
         for st in stmts {
             if st.kind == "ExprStmt" {
@@ -729,7 +729,16 @@ fn discard_errors(prog: &Node) -> Vec<Issue> {
                         if let Some(fn_) = field(expr, "func").and_then(as_node) {
                             if fn_.kind == "Attr" {
                                 let attr = str_field(fn_, "attr").unwrap_or_default();
-                                if NAMES.contains(&attr.as_str()) {
+                                let 类 = if NAMES.contains(&attr.as_str()) {
+                                    Some("列表")
+                                } else if attr == "合并" {
+                                    Some("字典")
+                                } else if matches!(attr.as_str(), "并集" | "交集" | "差集" | "对称差") {
+                                    Some("集合")
+                                } else {
+                                    None
+                                };
+                                if let Some(容器) = 类 {
                                     if let Some(obj) = field(fn_, "obj").and_then(as_node) {
                                         if obj.kind == "Name" {
                                             if let Some(名) = name_id(obj) {
@@ -738,12 +747,25 @@ fn discard_errors(prog: &Node) -> Vec<Issue> {
                                                     .filter(|x| *x > 0).unwrap_or(col);
                                                 let 行 = field(st, "line").and_then(int_at)
                                                     .filter(|x| *x > 0).unwrap_or(line);
+                                                let (量, hint) = match 容器 {
+                                                    "列表" => ("新列表（原列表不动）".to_string(),
+                                                        if attr == "排序按" || attr == "排序按比较" {
+                                                            format!("接住它：`结果 = {名}.{attr}(…)`；要就地排就用 `列表.排序(…)`")
+                                                        } else {
+                                                            format!("接住它：`结果 = {名}.{attr}(…)`")
+                                                        }),
+                                                    "字典" => ("新字典（原字典不动）".to_string(),
+                                                        format!("接住它：`结果 = {名}.{attr}(…)`；要就地改就用 `字典.更新(…)`")),
+                                                    _ => ("新集合（原集合不动）".to_string(),
+                                                        format!("接住它：`结果 = {名}.{attr}(…)`")),
+                                                };
+                                                let message = format!("`{attr}` 返回的是{量}，这样丢掉返回值等于什么都没做");
                                                 out.push(Issue {
                                                     code: "call.discard".to_string(),
                                                     level: LEVEL_WARNING,
                                                     line: 行, col: 列,
-                                                    message: format!("`{attr}` 返回的是新列表（原列表不动），这样丢掉返回值等于什么都没做"),
-                                                    hint: format!("接住它：`结果 = {名}.{attr}(…)`；要就地排就用 `列表.排序(…)`"),
+                                                    message,
+                                                    hint,
                                                     name: attr,
                                                 });
                                             }
@@ -759,6 +781,21 @@ fn discard_errors(prog: &Node) -> Vec<Issue> {
                 .filter_map(as_node).collect();
             if matches!(st.kind, "FuncDef" | "ClassDef" | "For" | "Loop" | "While") {
                 walk(&body, out);
+            }
+            if st.kind == "Try" {
+                let body: Vec<&Node> = list_field(st, "body").into_iter()
+                    .filter_map(as_node).collect();
+                walk(&body, out);
+                for h in list_field(st, "handlers") {
+                    if let Some(hn) = as_node(h) {
+                        let hb: Vec<&Node> = list_field(hn, "body").into_iter()
+                            .filter_map(as_node).collect();
+                        walk(&hb, out);
+                    }
+                }
+                let fb: Vec<&Node> = list_field(st, "finalbody").into_iter()
+                    .filter_map(as_node).collect();
+                walk(&fb, out);
             }
             if st.kind == "If" {
                 for br in list_field(st, "branches") {

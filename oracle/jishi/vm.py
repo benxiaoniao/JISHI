@@ -1121,8 +1121,20 @@ class VM:
             frame = frames[-1]
             if frame is stop_at:
                 return False      # 到达重入边界，交给调用方处理
-            h = frame.handlers[-1] if frame.handlers else None
             lp = frame.loops[-1] if frame.loops else None
+            # M371：循环信号（中断/继续）**不受没有「最终」块的 try 处理器拦截**。
+            # 以前把「循环体里的 尝试/捕获（无 最终）」当成要借道 finally 的处理器，
+            # 信号被送进捕获入口的 CHECK_SIGNAL/THROW 路径 —— 后续名字绑定被搞坏
+            # （磐石 P0：`当 …：尝试：… 如果 …：中断 … 捕获：…` 之后报「打断不能调用」）。
+            # 这里把「比最近循环更内层、且 finally_ip < 0」的处理器直接弹掉：
+            # 信号不穿捕获、也不用跑收尾（没有收尾可跑），直接交给外层循环。
+            if isinstance(exc, _LOOP_SIGNALS):
+                while frame.handlers and (
+                        lp is None or frame.handlers[-1].seq > lp[3]):
+                    if frame.handlers[-1].finally_ip >= 0:
+                        break
+                    frame.handlers.pop()
+            h = frame.handlers[-1] if frame.handlers else None
             # 循环信号优先看**最近的循环**（就近原则）；调试器的「退出」不是
             # 循环信号，跳过这一段直接找处理器（`最终` 照跑，`捕获` 不接）
             if isinstance(exc, _LOOP_SIGNALS) and lp and (

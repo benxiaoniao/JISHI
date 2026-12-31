@@ -475,31 +475,10 @@ fn run_file(o: &Opts) -> ExitCode {
     }
 
     // M369：可选静态类型检查（默认关；不改默认语义）。有错就按错误报并退 1；
-    // 没错继续正常运行（或 `--check` 只检查）。
-    if o.类型检查 {
+    // 没错继续正常运行（`--check` 走下面的「编译 + 静态检查」统一路径，M371）。
+    if o.类型检查 && !o.check {
         let issues = crate::typecheck::检查(&prog);
         if !issues.is_empty() {
-            if o.check {
-                // 与 Python `--check --json-errors` 同形：全体 error 进 errors 数组
-                if o.json_errors {
-                    let mut s = String::from("{\"ok\": false, \"errors\": [");
-                    for (i, x) in issues.iter().enumerate() {
-                        if i > 0 { s.push_str(", "); }
-                        s.push_str(&format!(
-                            "{{\"code\": {}, \"level\": {}, \"line\": {}, \"col\": {}, \"message\": {}, \"hint\": {}, \"name\": {}}}",
-                            crate::checker::jstr(&x.code), crate::checker::jstr(x.level),
-                            x.line, x.col, crate::checker::jstr(&x.message),
-                            crate::checker::jstr(&x.hint), crate::checker::jstr(&x.name)));
-                    }
-                    s.push_str("]}");
-                    println!("{s}");
-                } else {
-                    for x in &issues {
-                        eprintln!("{}", x.format(&filename));
-                    }
-                }
-                return ExitCode::from(1);
-            }
             if o.json_errors {
                 let mut s = String::from("{\"ok\": false, \"errors\": [");
                 for (i, x) in issues.iter().enumerate() {
@@ -563,6 +542,42 @@ fn run_file(o: &Opts) -> ExitCode {
         // 到这儿说明：分词 / 语法 / 本地包展开 / 编译 / 作用域解析 全过了。
         // 运行期错误（类型、找不到文件）**不在这里报** —— 那要真跑才知道。
         // 与 Python 侧 `oracle/jishi/cli.py` 的 `--check` 同一口径。
+        //
+        // M371：与 Python 侧对齐 —— 编译后再跑一遍静态检查，把 **error 级**问题
+        // 一起报出来（模块级先用后定义 E0301 / 未知模块成员等）；只报 error，
+        // warning 不挡 `--check`。以前 Rust 宿主只编译，同样的文件 Python `--check`
+        // 退 1、Rust 退 0（「同一套名字解析」没做到）。
+        let sym = crate::checker::Symbols::from_host();
+        let empty: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let errs: Vec<crate::checker::Issue> =
+            crate::checker::check_source_extra_typed(
+                &text, &filename, &sym, &empty, o.类型检查)
+            .into_iter()
+            .filter(|x| x.level == crate::checker::LEVEL_ERROR)
+            .collect();
+        if !errs.is_empty() {
+            if o.json_errors {
+                let mut s = String::from("{\"ok\": false, \"errors\": [");
+                for (i, x) in errs.iter().enumerate() {
+                    if i > 0 { s.push_str(", "); }
+                    s.push_str(&format!(
+                        "{{\"code\": {}, \"level\": {}, \"line\": {}, \"col\": {}, \"message\": {}, \"hint\": {}, \"name\": {}}}",
+                        crate::checker::jstr(&x.code), crate::checker::jstr(x.level),
+                        x.line, x.col, crate::checker::jstr(&x.message),
+                        crate::checker::jstr(&x.hint), crate::checker::jstr(&x.name)));
+                }
+                s.push_str("]}");
+                println!("{s}");
+            } else {
+                for x in &errs {
+                    eprintln!("{}", x.format(&filename));
+                }
+            }
+            return ExitCode::from(1);
+        }
+        if o.json_errors {
+            println!("{{\"ok\": true, \"errors\": []}}");
+        }
         return ExitCode::SUCCESS;
     }
     // M359：前端 `Module` 直接装进 VM（不再 `dump_json` → `解析字节码` 往返；

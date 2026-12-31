@@ -33,6 +33,60 @@ fn write_bytes(path: &str, data: &[u8]) -> Result<(), JishiError> {
     fs::write(path, data).map_err(|e| err("文件错误", format!("写文件「{path}」失败：{e}")))
 }
 
+/// 文本写接口只收文本（M371）：字节/其他类型明确报类型错误，绝不静默字符串化。
+fn 要文本值(v: &Val, 谁: &str) -> Result<String, JishiError> {
+    match v {
+        Val::Str(s) => Ok(s.to_string()),
+        other => {
+            let hint = if matches!(other, Val::Bytes(_)) {
+                "写字节请用 文件.写字节 / 追加字节 / 原子写（不要传给文本写接口）"
+            } else {
+                "先用 文本(…) 显式转成文本；基石不做隐式转换"
+            };
+            Err(crate::err_with_hint(
+                "类型错误",
+                format!("「{谁}」要文本，得到的是「{}」", crate::type_label(other)),
+                hint.to_string(),
+            ))
+        }
+    }
+}
+
+/// `原子写` 收文本（UTF-8）或字节（M371）。
+fn 要原子内容(v: &Val) -> Result<Vec<u8>, JishiError> {
+    match v {
+        Val::Str(s) => Ok(s.as_bytes().to_vec()),
+        Val::Bytes(b) => Ok(b.as_ref().clone()),
+        other => Err(crate::err_with_hint(
+            "类型错误",
+            format!("「原子写」的内容要文本或字节，得到的是「{}」", crate::type_label(other)),
+            "文本直接传；字节用 文件.读字节/编码 得到；其他类型先用 文本(…) 转成文本"
+                .to_string(),
+        )),
+    }
+}
+
+fn 要行列表(v: &Val, 谁: &str) -> Result<Vec<Val>, JishiError> {
+    if matches!(v, Val::Bytes(_)) {
+        return Err(crate::err_with_hint(
+            "类型错误",
+            format!("「{谁}」要列表，得到的是「字节」"),
+            "逐行写文本传列表；写字节请用 文件.写字节 / 追加字节".to_string(),
+        ));
+    }
+    let lines = to_vec(v)?;
+    for line in &lines {
+        if matches!(line, Val::Bytes(_)) {
+            return Err(crate::err_with_hint(
+                "类型错误",
+                format!("「{谁}」的每一行不能是字节"),
+                "写字节请用 文件.写字节 / 追加字节".to_string(),
+            ));
+        }
+    }
+    Ok(lines)
+}
+
 /// 「字节」这个参数收什么（M220）。
 ///
 /// 两种都收：**真字节**（`编码.十六进制解码(...)` / `文件.读字节(...)` 给的），
@@ -99,7 +153,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "写文本" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("写文本", args, 2)?;
             let p = as_text(&args[0]);
-            write_bytes(&p, as_text(&args[1]).as_bytes())?;
+            let 内容 = 要文本值(&args[1], "写文本")?;
+            write_bytes(&p, 内容.as_bytes())?;
             Ok(Val::None_)
         },
         "读文本" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
@@ -128,12 +183,13 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "追加文本" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("追加文本", args, 2)?;
             let p = as_text(&args[0]);
+            let 内容 = 要文本值(&args[1], "追加文本")?;
             let mut f = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&p)
                 .map_err(|e| err("文件错误", format!("打开「{p}」准备追加失败：{e}")))?;
-            f.write_all(as_text(&args[1]).as_bytes())
+            f.write_all(内容.as_bytes())
                 .map_err(|e| err("文件错误", format!("往「{p}」追加内容失败：{e}")))?;
             Ok(Val::None_)
         },
@@ -158,7 +214,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "追加行们" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("追加行们", args, 2)?;
             let p = as_text(&args[0]);
-            let lines = to_vec(&args[1])?;
+            let lines = 要行列表(&args[1], "追加行们")?;
             let mut buf = String::new();
             for line in &lines {
                 buf.push_str(&as_text(line));
@@ -176,7 +232,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "写行" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("写行", args, 2)?;
             let p = as_text(&args[0]);
-            let lines = to_vec(&args[1])?;
+            let lines = 要行列表(&args[1], "写行")?;
             let mut buf = String::new();
             for line in &lines {
                 buf.push_str(&as_text(line));
@@ -284,6 +340,8 @@ pub(crate) fn module() -> HashMap<String, Val> {
         "原子写" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need("原子写", args, 2)?;
             let p = as_text(&args[0]);
+            // M371：先校验内容类型（错误不留下空目录/临时文件）
+            let 内容 = 要原子内容(&args[1])?;
             let path = Path::new(&p);
             // 临时文件必须与目标**同目录**（同盘才能 `rename` 成原子操作）
             let dir = match path.parent() {
@@ -297,7 +355,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "临时".to_string());
             let 临时 = dir.join(format!("{本名}.{}.tmp", super::path::唯一名()));
-            fs::write(&临时, as_text(&args[1]).as_bytes())
+            fs::write(&临时, 内容)
                 .map_err(|e| err("文件错误", format!("写「{p}」失败：{e}")))?;
             // 🔴 **Windows 上 `fs::rename` 不能覆盖已存在的文件**（POSIX 可以）。
             //    以前这里直接 `rename` ⇒ 「原子写一个已存在的文件」在 Windows 上

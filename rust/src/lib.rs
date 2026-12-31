@@ -7334,6 +7334,23 @@ impl VM {
                     return Ok(false);
                 }
             }
+            // M371：循环信号不受「没有最终块」的 try 处理器拦截 ——
+            // 比最近循环更内层、且 finally_ip < 0 的处理器直接弹掉（不穿捕获、无收尾可跑），
+            // 否则信号会被送进 catch_ip 的 CHECK_SIGNAL/THROW 路径，破坏后续名字绑定
+            // （磐石 P0：循环里 尝试/捕获 内 中断）。
+            loop {
+                let lp_seq = self.frames[fi].loops.last().map(|l| l.3);
+                let pop = match self.frames[fi].handlers.last() {
+                    Some(h) => h.finally_ip < 0
+                        && lp_seq.map_or(true, |s| h.seq > s),
+                    None => false,
+                };
+                if pop {
+                    self.frames[fi].handlers.pop();
+                } else {
+                    break;
+                }
+            }
             let lp = self.frames[fi].loops.last().cloned();
             let h = self.frames[fi].handlers.last().cloned();
             let loop_wins = match (&lp, &h) {

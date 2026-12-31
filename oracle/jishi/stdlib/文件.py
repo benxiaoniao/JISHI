@@ -9,7 +9,7 @@ import shutil as _py_shutil
 import tempfile as _py_tempfile
 from pathlib import Path as _py_Path, PurePosixPath as _py_PurePosixPath
 
-from ..errors import RunFileError
+from ..errors import RunFileError, RunTypeError
 from ..runtime import jishi_repr, JishiBytes, type_name
 
 __all__ = [
@@ -34,10 +34,40 @@ def _path(路径) -> _py_Path:
 # 所以标准库统一按字节保真来（M31）。`按行读` 用 splitlines，两种换行都认。
 
 
+def _要文本值(值, 谁: str) -> str:
+    """文本写接口只收文本（M371 / 中文字形 B6 同族的静默字符串化治理）。
+
+    以前 `写文本(path, 字节)` 会把字节按显示形式写成 `字节(89 50 …)` —— 内容
+    悄悄坏了还不报错。现在明确 E2002：字节要走 `写字节/追加字节/原子写`；
+    其他类型先用 `文本(…)` 显式转。
+    """
+    if isinstance(值, str):
+        return 值
+    if isinstance(值, JishiBytes):
+        raise RunTypeError(
+            f"「{谁}」要文本，得到的是「字节」",
+            hint="写字节请用 文件.写字节 / 追加字节 / 原子写（不要传给文本写接口）")
+    raise RunTypeError(
+        f"「{谁}」要文本，得到的是「{type_name(值)}」",
+        hint="先用 文本(…) 显式转成文本；基石不做隐式转换")
+
+
+def _要原子内容(值) -> bytes:
+    """`原子写` 收文本（UTF-8）或字节（M371）：别的类型明确 E2002，绝不静默字符串化。"""
+    if isinstance(值, str):
+        return 值.encode("utf-8")
+    if isinstance(值, JishiBytes):
+        return bytes(值.value)
+    raise RunTypeError(
+        f"「原子写」的内容要文本或字节，得到的是「{type_name(值)}」",
+        hint="文本直接传；字节用 文件.读字节/编码 得到；其他类型先用 文本(…) 转成文本")
+
+
 def 写文本(路径, 内容: str) -> None:
-    """把内容写进文件（覆盖原有内容）。"""
+    """把内容写进文件（覆盖原有内容）。只收文本；字节请用 `写字节`/`原子写`。"""
+    值 = _要文本值(内容, "写文本")
     with open(_path(路径), "w", encoding="utf-8", newline="") as f:
-        f.write(jishi_repr(内容, top=True))
+        f.write(值)
 
 
 def 读文本(路径) -> str:
@@ -132,8 +162,9 @@ def 追加文本(路径, 内容: str) -> None:
     📌 这条是 `D://code//基石数据库` 的作者在写日志时实测出来的
     （它的 `语言问题清单.md` 里叫 B1）。不是 bug —— 但**不说清楚就有人踩**。
     """
+    值 = _要文本值(内容, "追加文本")
     with open(_path(路径), "a", encoding="utf-8", newline="") as f:
-        f.write(jishi_repr(内容, top=True))
+        f.write(值)
 
 
 def 追加行们(路径, 行列表: list) -> None:
@@ -146,14 +177,30 @@ def 追加行们(路径, 行列表: list) -> None:
 
     ⚠️ 与 `写行` 一样**不替你补分隔符之外的东西**；行里的换行会被原样写下去。
     """
+    行们 = _要行列表(行列表, "追加行们")
     with open(_path(路径), "a", encoding="utf-8", newline="") as f:
-        f.write("".join(jishi_repr(行, top=True) + "\n" for 行 in 行列表))
+        f.write("".join(jishi_repr(行, top=True) + "\n" for 行 in 行们))
+
+
+def _要行列表(行列表, 谁: str) -> list:
+    if isinstance(行列表, JishiBytes):
+        raise RunTypeError(
+            f"「{谁}」要列表，得到的是「字节」",
+            hint="逐行写文本传列表；写字节请用 文件.写字节 / 追加字节")
+    行们 = list(行列表)
+    for 行 in 行们:
+        if isinstance(行, JishiBytes):
+            raise RunTypeError(
+                f"「{谁}」的每一行不能是字节",
+                hint="写字节请用 文件.写字节 / 追加字节")
+    return 行们
 
 
 def 写行(路径, 行列表: list) -> None:
     """把列表里的每一行写进文件（自动加换行，覆盖原内容）。"""
+    行们 = _要行列表(行列表, "写行")
     with open(_path(路径), "w", encoding="utf-8", newline="") as f:
-        for 行 in 行列表:
+        for 行 in 行们:
             f.write(jishi_repr(行, top=True) + "\n")
 
 
@@ -221,7 +268,7 @@ def 文件大小(路径) -> int:
     return p.stat().st_size
 
 
-def 原子写(路径, 内容: str) -> None:
+def 原子写(路径, 内容) -> None:
     """**原子写入**：先写同目录下的临时文件，再改名覆盖目标。
 
     直接覆盖写有个隐患：写到一半程序崩了（或断电），目标文件就变成半截内容
@@ -230,10 +277,15 @@ def 原子写(路径, 内容: str) -> None:
 
     做法：临时文件与目标**同目录**（保证改名是同盘操作，`os.replace` 才是
     原子的），写完再改名。任何一步出错都会清掉临时文件并把错误抛出来。
+
+    M371：`内容` 收**文本**（按 UTF-8 写）或**字节**（原样写）—— 中文字形项目
+    传 `文件.读字节(...)` 曾被静默字符串化成 `字节(89 50 …)` 写坏 2040 张位图；
+    其他类型明确报 E2002，绝不静默转换。文本写接口（写文本/追加文本/写行）
+    也拒绝字节（字节走 `写字节`/`追加字节`/`原子写`）。
     """
     p = _path(路径)
     目录 = p.parent if str(p.parent) else _py_Path(".")
-    值 = jishi_repr(内容, top=True)
+    数据 = _要原子内容(内容)
     try:
         目录.mkdir(parents=True, exist_ok=True)
         fd, 临时 = _py_tempfile.mkstemp(
@@ -241,8 +293,8 @@ def 原子写(路径, 内容: str) -> None:
     except OSError as e:
         raise RunFileError(f"写「{路径}」失败：建不了临时文件（{e}）")
     try:
-        with _py_os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(值)
+        with _py_os.fdopen(fd, "wb") as f:
+            f.write(数据)
         # 🔴 **`os.replace` 在 Windows 上会偶发 `[WinError 5] Access is denied`**
         #    （M274 实测：`关闭(库)` 里把日志临时文件 rename 成 `.log` 时踩到，
         #    CI 的 windows-latest 上一样）。

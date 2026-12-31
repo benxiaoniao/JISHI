@@ -35,11 +35,11 @@
   "stdlib/托盘.py": "f0dbdc251eddd132",
   "stdlib/操控.py": "1a63807d15f074d5",
   "stdlib/数学.py": "1c8b1297f5eaa509",
-  "stdlib/文件.py": "7030f3455954f443",
-  "stdlib/文本.py": "ffd9d06a16764f82",
+  "stdlib/文件.py": "c11c3b1e41cd807f",
+  "stdlib/文本.py": "132775f768b844d8",
   "stdlib/日志.py": "0a9ac2513501a6bb",
   "stdlib/日期.py": "1e6c35e5d4031ac6",
-  "stdlib/时间.py": "8d511ebe3dfb551f",
+  "stdlib/时间.py": "6a6652a7fa12d602",
   "stdlib/标识.py": "0192f3b6a650d74d",
   "stdlib/正则.py": "072ceafa28c5bfcc",
   "stdlib/测试.py": "627def9217f105e5",
@@ -55,7 +55,7 @@
   "stdlib/统计.py": "a60fc61e5fd79c5e",
   "stdlib/编码.py": "721568c6cbdbd4e7",
   "stdlib/网络.py": "0160e7ad52a85a41",
-  "stdlib/表格.py": "74c4e1c2f81fb7f5",
+  "stdlib/表格.py": "3a895ed45a005fa4",
   "stdlib/资源.py": "688948682c6ed1dd",
   "stdlib/路径.py": "f83ccdd6d04158bf",
   "stdlib/进程.py": "ce6ce2da4b6d0db6",
@@ -2073,7 +2073,7 @@
     {
      "name": "写文本",
      "sig": "写文本(路径, 内容)",
-     "doc": "把内容写进文件（覆盖原有内容）。"
+     "doc": "把内容写进文件（覆盖原有内容）。只收文本；字节请用 `写字节`/`原子写`。"
     },
     {
      "name": "读文本",
@@ -2228,7 +2228,7 @@
     {
      "name": "是数字",
      "sig": "是数字(文本)",
-     "doc": "是否全是数字字符。"
+     "doc": "是否全是数字字符（空文本、带符号/小数点/空白的都是假；Unicode 数字两宿主同口径）。"
     },
     {
      "name": "是字母",
@@ -2488,7 +2488,7 @@
     {
      "name": "睡眠",
      "sig": "睡眠(秒)",
-     "doc": "暂停指定的秒数。"
+     "doc": "暂停指定的**秒数**（单位是秒，不是毫秒；要等毫秒写 `时间.睡眠(毫秒 / 1000)`）。"
     },
     {
      "name": "高精度时间",
@@ -6738,7 +6738,7 @@
      ],
      [
       "内容",
-      "文本",
+      null,
       false
      ]
     ],

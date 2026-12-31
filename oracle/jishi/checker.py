@@ -92,8 +92,9 @@ CHECK_CATALOG: tuple[dict, ...] = (
     # 🔴 **M296 / B1**：`候选.排序按(键)` 丢掉返回值 —— 实测因此拿过 14% 准确率，
     #    没有任何报错。只提醒、不改语义（换个写法代价是零，静默算错代价很大）。
     {"code": "call.discard", "level": LEVEL_WARNING, "name": "丢弃返回值",
-     "doc": "调用了「返回新列表、不就地改」的方法（映射 / 过滤 / 排序按 / "
-            "排序按比较），却没接住返回值：原列表一个元素都不会动"},
+     "doc": "调用了「返回新容器、不就地改」的方法（列表 映射 / 过滤 / 排序按 / "
+            "排序按比较 / 切片；字典 合并；集合 并集 / 交集 / 差集 / 对称差），"
+            "却没接住返回值：原容器一个元素都不会动"},
     # 🔴 **M334 / 磐石 IDE O-20/P-9 · 桌面营造 D26**：块作用域越界引用 / 模块级
     #    「先用后定义」—— 与运行期**同一个码 E0301**、同一个位置与消息。
     {"code": "E0301", "level": LEVEL_ERROR, "name": "找不到这个名字",
@@ -118,7 +119,7 @@ _SELF_COMPARE_OPS = ("==", "!=", "是", "不是")
 #: 也算进来 ⇒ 误报 ⇒ 用户关掉检查。所以名单**人工核定**，并用
 #: `test_m296_missing_decl::test_丢弃返回值名单对得上语言卡` 钉住
 #: 「每一个都真的是列表方法、且说明里确实写着返回新列表」——名单与卡不会各说各的。
-_返回新列表的方法 = ("映射", "过滤", "排序按", "排序按比较")
+_返回新列表的方法 = ("映射", "过滤", "排序按", "排序按比较", "切片")
 
 #: 「遮蔽内建」只对照这两类名字。**标准库模块名故意不在此列**——
 #: `导入 随机` 就是在导入那个模块（正常用法），形参叫「路径」「日志」也太自然了。
@@ -355,8 +356,9 @@ def _遮蔽内建(program: A.Program, lang: LangData) -> list[Issue]:
             hint=(f"两个都要用就**别名导入**：`导入 {name} 为 {name}库`，"
                   f"之后用 `{name}库.…` —— 直接 `{name}()` 会被模块挡住"
                   if kind == "导入名" else
-                  f"这个作用域里原来的「{name}」就被挡住了——换个名字（如"
-                  f"「我的{name}」）能避免后面的人看错。"),
+                  f"这个作用域里原来的内建「{name}」就被挡住了（再写 `{name}(…)` "
+                  f"会调用你的{kind}，可能报「不能调用」或 E0301）——换个名字（如"
+                  f"「我的{name}」）；要用内建就写 `内建.{name}(…)`。"),
             name=name,
         ))
     return out
@@ -414,17 +416,39 @@ def _丢弃返回值(program: A.Program) -> list[Issue]:
             if isinstance(st, A.ExprStmt) and isinstance(st.expr, A.Call):
                 调 = st.expr
                 fn = 调.func
-                if (isinstance(fn, A.Attr) and fn.attr in _返回新列表的方法
-                        and isinstance(fn.obj, A.Name)):
-                    out.append(Issue(
-                        code="call.discard", level=LEVEL_WARNING,
-                        line=st.line, col=getattr(fn, "col", 1),
-                        message=f"`{fn.attr}` 返回的是新列表（原列表不动），"
-                                f"这样丢掉返回值等于什么都没做",
-                        hint=f"接住它：`结果 = {fn.obj.id}.{fn.attr}(…)`；"
-                             f"要就地排就用 `列表.排序(…)`",
-                        name=fn.attr,
-                    ))
+                if (isinstance(fn, A.Attr) and isinstance(fn.obj, A.Name)):
+                    名 = fn.attr
+                    if 名 in _返回新列表的方法:
+                        out.append(Issue(
+                            code="call.discard", level=LEVEL_WARNING,
+                            line=st.line, col=getattr(fn, "col", 1),
+                            message=f"`{名}` 返回的是新列表（原列表不动），"
+                                    f"这样丢掉返回值等于什么都没做",
+                            hint=(f"接住它：`结果 = {fn.obj.id}.{名}(…)`；"
+                                  f"要就地排就用 `列表.排序(…)`"
+                                  if 名 in ("排序按", "排序按比较") else
+                                  f"接住它：`结果 = {fn.obj.id}.{名}(…)`"),
+                            name=名,
+                        ))
+                    elif 名 == "合并":
+                        out.append(Issue(
+                            code="call.discard", level=LEVEL_WARNING,
+                            line=st.line, col=getattr(fn, "col", 1),
+                            message=f"`{名}` 返回的是新字典（原字典不动），"
+                                    f"这样丢掉返回值等于什么都没做",
+                            hint=f"接住它：`结果 = {fn.obj.id}.{名}(…)`；"
+                                 f"要就地改就用 `字典.更新(…)`",
+                            name=名,
+                        ))
+                    elif 名 in ("并集", "交集", "差集", "对称差"):
+                        out.append(Issue(
+                            code="call.discard", level=LEVEL_WARNING,
+                            line=st.line, col=getattr(fn, "col", 1),
+                            message=f"`{名}` 返回的是新集合（原集合不动），"
+                                    f"这样丢掉返回值等于什么都没做",
+                            hint=f"接住它：`结果 = {fn.obj.id}.{名}(…)`",
+                            name=名,
+                        ))
             # 语句体里再往下走（函数体 / 分支 / 循环体 / 尝试体）
             for child in scope.child_nodes(st):
                 走([child])

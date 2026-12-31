@@ -1661,7 +1661,12 @@ _跳转字段 = {
     O.Op.POP_JUMP_IF_TRUE: ("a",),
     O.Op.JUMP_IF_FALSE_OR_POP: ("a",),
     O.Op.FOR_ITER: ("a",),
-    O.Op.LOOP_SETUP: ("a",),
+    # M371：`CHECK_SIGNAL` 的 a 是「信号重抛入口」的代码下标（也是跳转目标）——
+    # 漏了它，窥孔融合把前面指令缩短后信号会被送到**旧下标**（错位 1–2 条）。
+    # 磐石 P0「尝试块里 中断 破坏后续名字绑定」的根因就在这里。
+    O.Op.CHECK_SIGNAL: ("a",),
+    # M371：`LOOP_SETUP` 的 a 是**局部槽号**（不是跳转目标），原来误列在这里：
+    # 融合后槽号会被改写成指令下标，槽号就错了。
     O.Op.SETUP_LOOP: ("a", "b"),
     O.Op.SETUP_TRY: ("a", "b"),
 }

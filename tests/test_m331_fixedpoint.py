@@ -17,7 +17,7 @@
 
 ## 判据
 
-1. 固定种子 sha256 = `b1eb4a87...`（M368 重冻；旧 `32df539a...`/`4b86cfba...`/`18442aca...`）且与清单、自举源、Rust 前端快照一致；
+1. 固定种子 sha256 = `476c1fcf...`（M371 重冻；旧 `b1eb4a87...`/`32df539a...`/`4b86cfba...`/`18442aca...`）且与清单、自举源、Rust 前端快照一致；
 2. S1 == S2 == S3（sha256 写进 CHANGELOG/路径图）；
 3. 种子编译器（S1/S2）对 219 conformance 语料输出 == 冻结基线；
 4. `--前端 自举` 的字节码/诊断/运行与默认 Rust 前端逐字节一致；默认仍 rust；
@@ -51,8 +51,8 @@ RUST = rust_exe_path()
 清单文件 = 种子目录 / "种子.json"
 工具 = ROOT / "tools" / "自举固定点.py"
 #: M330 收工时 Rust 前端 + 宿主编出的自举前端 JBC（固定点哈希；记进 CHANGELOG / 路径图）
-固定种子SHA256 = "b1eb4a873a0f88c4aae83c701739c173140cd426c9712be80cf30e4bb8220918"  # M368 重冻（带载荷枚举）
-固定种子字节 = 1533262
+固定种子SHA256 = "476c1fcf90557987062f7d7d97d39fd05a9dabd24df861df482545be7e971191"  # M368 重冻（带载荷枚举）
+固定种子字节 = 1533430
 
 need_rust = pytest.mark.skipif(
     not RUST.is_file(), reason="M331 固定点链要 rust/target/release/jishi-rs")

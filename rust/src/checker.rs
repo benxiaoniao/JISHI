@@ -334,8 +334,9 @@ fn shadow_builtin(prog: &Node, sym: &Symbols) -> Vec<Issue> {
                 )
             } else {
                 format!(
-                    "这个作用域里原来的「{name}」就被挡住了——换个名字（如\
-                     「我的{name}」）能避免后面的人看错。"
+                    "这个作用域里原来的内建「{name}」就被挡住了（再写 `{name}(…)` \
+                     会调用你的{kind}，可能报「不能调用」或 E0301）——换个名字（如\
+                     「我的{name}」）；要用内建就写 `内建.{name}(…)`。"
                 )
             },
             name,

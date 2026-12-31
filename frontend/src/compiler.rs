@@ -2328,7 +2328,11 @@ const 启用超指令: bool = true;
 fn 跳转字段(op: i64) -> &'static [usize] {
     match op {
         op::JUMP | op::POP_JUMP_IF_FALSE | op::POP_JUMP_IF_TRUE
-        | op::JUMP_IF_FALSE_OR_POP | op::FOR_ITER | op::LOOP_SETUP => &[0],
+        | op::JUMP_IF_FALSE_OR_POP | op::FOR_ITER => &[0],
+        // M371：`CHECK_SIGNAL` 的 a 是信号重抛入口的代码下标（跳转目标）——
+        // 漏了它，窥孔融合缩短前面指令后信号会被送到旧下标。
+        // `LOOP_SETUP` 的 a 是局部槽号（不是跳转目标），原来误列在此。
+        op::CHECK_SIGNAL => &[0],
         op::SETUP_LOOP | op::SETUP_TRY => &[0, 1],
         _ => &[],
     }
