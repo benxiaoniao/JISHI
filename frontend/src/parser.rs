@@ -816,9 +816,11 @@ impl Parser {
             match kw {
                 "令" => {
                     let is_rec = {
-                        let t1 = self.peek(1);
-                        let t2 = self.peek(2);
-                        t1.kind == "NAME" && t2.kind == "OP" && tok_is_str(t2, "(")
+                        let t1 = self.peek(1).clone();
+                        let t2 = self.peek(2).clone();
+                        t1.kind == "NAME" && t2.kind == "OP"
+                            && (tok_is_str(&t2, "(")
+                                || (tok_is_str(&t2, ".") && self.peek(3).kind == "NAME"))
                     };
                     if is_rec {
                         let start = self.advance();
@@ -969,90 +971,135 @@ impl Parser {
     fn parse_record_pattern(&mut self, mode: &str,
                             seen_bindings: &mut Vec<String>) -> R<RecPattern> {
         let type_tok = self.expect_name("记录类型名")?;
-        let type_name = match &type_tok.value {
-            Value::Str(x) => x.clone(), _ => String::new(),
-        };
-        self.expect_op("(")?;
-        let mut fields: Vec<RecField> = Vec::new();
-        let mut seen_fields: Vec<String> = Vec::new();
-        if !self.at_op(")") {
-            loop {
-                let field_tok = self.expect_name("字段名")?;
-                let fname = match &field_tok.value {
-                    Value::Str(x) => x.clone(), _ => String::new(),
-                };
-                if seen_fields.contains(&fname) {
-                    return Err(self.err_tok(
-                        E_UNEXPECTED,
-                        format!("字段「{}」在记录模式里写了两次", fname),
-                        Some("同一记录模式里每个字段只写一次".to_string()),
-                        &field_tok, None));
-                }
-                seen_fields.push(fname.clone());
-                if !self.at_op("=") {
-                    let (msg, hint) = if mode == "bind" {
-                        (format!("「令」的记录解构要按字段名写：「{} = 变量」", fname),
-                         "例如：令 点(横=甲, 纵=乙) = 某点（不按位置绑定）")
-                    } else {
-                        (format!("记录模式要按字段名写：「{} = 值」", fname),
-                         "例如：情形 拆 点(横=0, 纵=乙)：（不按位置匹配）")
-                    };
-                    return Err(self.err_tok(E_UNEXPECTED, msg,
-                                            Some(hint.to_string()), &field_tok, None));
-                }
-                self.advance();                    // =
-                let t = self.cur().clone();
-                if t.kind == "NAME" {
-                    let nxt = self.peek(1).clone();
-                    if nxt.kind == "OP" && tok_is_str(&nxt, "(") {
-                        let sub = self.parse_record_pattern(mode, seen_bindings)?;
-                        fields.push(RecField { name: fname, val: PatVal::Record(sub) });
-                    } else {
-                        self.advance();
-                        let tv = match &t.value {
-                            Value::Str(x) => x.clone(), _ => String::new(),
-                        };
-                        if (mode == "match" && (tv == "_" || tv == "其他")) || tv == "_" {
-                            fields.push(RecField { name: fname, val: PatVal::Wildcard });
-                        } else {
-                            if seen_bindings.contains(&tv) {
-                                return Err(self.err_tok(
-                                    E_UNEXPECTED,
-                                    format!("变量「{}」在记录模式里绑定了两次", tv),
-                                    Some("同一个变量名在一条模式里只能绑定一次；不要的字段写 _"
-                                         .to_string()),
-                                    &t, None));
-                            }
-                            seen_bindings.push(tv.clone());
-                            fields.push(RecField { name: fname, val: PatVal::Bind(tv) });
-                        }
-                    }
-                } else if mode == "match" && self.at_pattern_literal() {
-                    let lit = self.parse_pattern_literal()?;
-                    fields.push(RecField { name: fname, val: PatVal::Literal(lit) });
-                } else {
-                    let (msg, hint) = if mode == "bind" {
-                        ("「令」解构里只能绑定变量、写 _ 丢弃，或嵌套记录模式",
-                         "要比较字段值请用 匹配 的「情形 拆 …」；例如：令 点(横=甲, 纵=_) = 某点")
-                    } else {
-                        ("记录模式里「字段 = 值」只能写变量名（绑定）、_ / 其他（忽略）、字面量（数字/文本/真/假/空）或嵌套记录模式",
-                         "例如：情形 拆 点(横=0, 纵=乙)：")
-                    };
-                    return Err(self.err_tok(E_UNEXPECTED, msg,
-                                            Some(hint.to_string()), &t, None));
-                }
-                if self.at_op(",") {
-                    self.advance();
-                    if self.at_op(")") {
-                        break;
-                    }
-                    continue;
-                }
-                break;
-            }
+        let type_name = tok_text(&type_tok);
+        let mut variant: Option<String> = None;
+        if self.at_op(".") {
+            self.advance();
+            let var_tok = self.expect_name("变体名")?;
+            variant = Some(tok_text(&var_tok));
         }
-        self.expect_op(")")?;
-        Ok(RecPattern { type_name, fields })
+        let is_var = variant.is_some();
+        let label = match &variant {
+            Some(v) => format!("{}.{}", type_name, v),
+            None => type_name.clone(),
+        };
+        let mut fields: Vec<RecField> = Vec::new();
+        if self.at_op("(") {
+            self.advance();
+            let mut seen_fields: Vec<String> = Vec::new();
+            if !self.at_op(")") {
+                loop {
+                    let field_tok = self.expect_name("字段名")?;
+                    let fname = tok_text(&field_tok);
+                    if seen_fields.contains(&fname) {
+                        let where_ = if is_var { "枚举模式" } else { "记录模式" };
+                        let hint = if is_var {
+                            "同一枚举模式里每个字段只写一次"
+                        } else {
+                            "同一记录模式里每个字段只写一次"
+                        };
+                        return Err(self.err_tok(
+                            E_UNEXPECTED,
+                            format!("字段「{}」在{}里写了两次", fname, where_),
+                            Some(hint.to_string()),
+                            &field_tok, None));
+                    }
+                    seen_fields.push(fname.clone());
+                    if !self.at_op("=") {
+                        let (msg, hint): (String, String) = if mode == "bind" {
+                            if is_var {
+                                (format!("「令」的枚举解构要按字段名写：「{} = 变量」", fname),
+                                 format!("例如：令 {}({} = 甲) = 某值", label, fname))
+                            } else {
+                                (format!("「令」的记录解构要按字段名写：「{} = 变量」", fname),
+                                 "例如：令 点(横=甲, 纵=乙) = 某点（不按位置绑定）".to_string())
+                            }
+                        } else if is_var {
+                            (format!("枚举变体模式要按字段名写：「{} = 值」", fname),
+                             format!("例如：情形 拆 {}({} = 甲)：", label, fname))
+                        } else {
+                            (format!("记录模式要按字段名写：「{} = 值」", fname),
+                             "例如：情形 拆 点(横=0, 纵=乙)：（不按位置匹配）".to_string())
+                        };
+                        return Err(self.err_tok(E_UNEXPECTED, msg,
+                                                Some(hint), &field_tok, None));
+                    }
+                    self.advance();                    // =
+                    let t = self.cur().clone();
+                    if t.kind == "NAME" {
+                        let nxt = self.peek(1).clone();
+                        let mut nested = nxt.kind == "OP" && tok_is_str(&nxt, "(");
+                        if !nested && nxt.kind == "OP" && tok_is_str(&nxt, ".") {
+                            nested = self.peek(2).kind == "NAME";
+                        }
+                        if nested {
+                            let sub = self.parse_record_pattern(mode, seen_bindings)?;
+                            fields.push(RecField { name: fname, val: PatVal::Record(sub) });
+                        } else {
+                            self.advance();
+                            let tv = tok_text(&t);
+                            if (mode == "match" && (tv == "_" || tv == "其他")) || tv == "_" {
+                                fields.push(RecField { name: fname, val: PatVal::Wildcard });
+                            } else {
+                                if seen_bindings.contains(&tv) {
+                                    let where_ = if is_var { "枚举模式" } else { "记录模式" };
+                                    return Err(self.err_tok(
+                                        E_UNEXPECTED,
+                                        format!("变量「{}」在{}里绑定了两次", tv, where_),
+                                        Some("同一个变量名在一条模式里只能绑定一次；不要的字段写 _"
+                                             .to_string()),
+                                        &t, None));
+                                }
+                                seen_bindings.push(tv.clone());
+                                fields.push(RecField { name: fname, val: PatVal::Bind(tv) });
+                            }
+                        }
+                    } else if mode == "match" && self.at_pattern_literal() {
+                        let lit = self.parse_pattern_literal()?;
+                        fields.push(RecField { name: fname, val: PatVal::Literal(lit) });
+                    } else {
+                        let (msg, hint): (String, String) = if mode == "bind" {
+                            if is_var {
+                                ("「令」的枚举解构里只能绑定变量、写 _ 丢弃，或嵌套模式".to_string(),
+                                 format!("例如：令 {}(值 = 甲) = 某值", label))
+                            } else {
+                                ("「令」解构里只能绑定变量、写 _ 丢弃，或嵌套记录模式".to_string(),
+                                 "要比较字段值请用 匹配 的「情形 拆 …」；例如：令 点(横=甲, 纵=_) = 某点".to_string())
+                            }
+                        } else if is_var {
+                            ("枚举模式里「字段 = 值」只能写变量名（绑定）、_ / 其他（忽略）、字面量（数字/文本/真/假/空）或嵌套模式".to_string(),
+                             format!("例如：情形 拆 {}(值 = 甲)：", label))
+                        } else {
+                            ("记录模式里「字段 = 值」只能写变量名（绑定）、_ / 其他（忽略）、字面量（数字/文本/真/假/空）或嵌套记录模式".to_string(),
+                             "例如：情形 拆 点(横=0, 纵=乙)：".to_string())
+                        };
+                        return Err(self.err_tok(E_UNEXPECTED, msg,
+                                                Some(hint), &t, None));
+                    }
+                    if self.at_op(",") {
+                        self.advance();
+                        if self.at_op(")") {
+                            break;
+                        }
+                        continue;
+                    }
+                    break;
+                }
+            }
+            self.expect_op(")")?;
+        } else if is_var {
+            if mode == "bind" {
+                return Err(self.err_tok(
+                    E_UNEXPECTED,
+                    format!("「令」的枚举解构要写字段：「{}(字段 = 变量)」", label),
+                    Some(format!("例如：令 {}(值 = 甲) = 某值", label)),
+                    &type_tok, None));
+            }
+            // match 模式允许省略括号：只看变体标签
+        } else {
+            self.expect_op("(")?;
+        }
+        Ok(RecPattern { type_name, variant, fields })
     }
 
     fn at_pattern_literal(&self) -> bool {
@@ -1124,8 +1171,10 @@ impl Parser {
         if op_tok.kind == "OP" {
             if let Value::Str(x) = &op_tok.value {
                 if is_assign_op(x) && x != "=" {
+                    let who = if pat.variant.is_some() { "枚举解构" } else { "记录解构" };
                     return Err(self.err_tok(
-                        E_UNEXPECTED, "记录解构只能用「=」，不能用复合赋值",
+                        E_UNEXPECTED,
+                        format!("{}只能用「=」，不能用复合赋值", who),
                         None, &op_tok, None));
                 }
             }
@@ -2209,22 +2258,58 @@ impl Parser {
                   end_col: start.end_col, record_pattern: None })
     }
 
-    /// `枚举 <名字>：` —— **解析期脱糖**成「类 + 成员实例」
+    /// `枚举 <名字>：` —— **解析期脱糖**（M34.2 旧枚举 / M368 带载荷变体）
     fn parse_enum(&mut self) -> R<Vec<J>> {
         let start = self.advance();          // 枚举
         let name_tok = self.expect_name("枚举名")?;
         self.expect_colon("枚举")?;
-        let members = self.parse_enum_members()?;
-        if members.is_empty() {
+        let entries = self.parse_enum_members()?;
+        if entries.is_empty() {
             return Err(self.err_tok(E_BLOCK, "「枚举」里至少要写一个成员",
                                     Some(ENUM_HINT.to_string()), &start, None));
         }
         let cls_name = match &name_tok.value {
             Value::Str(x) => x.clone(), _ => String::new() };
+        if entries.iter().any(|e| e.kind == 2) {
+            return self.desugar_enum_variants(&cls_name, entries, &start);
+        }
+        // 旧写法：照原来的自动编号展开，AST/诊断逐字节不变
+        let mut members: Vec<(Tok, J)> = Vec::new();
+        let mut next_auto: Option<J> = Some(J::Int(1));
+        for e in entries {
+            if e.kind == 1 {
+                next_auto = int_like(&e.value).map(|v| match v {
+                    J::Int(i) => J::Int(i + 1),
+                    J::Big(b) => J::Big(big_inc(&b)),
+                    _ => J::Int(1),
+                });
+                members.push((e.tok, e.value));
+            } else {
+                match next_auto.clone() {
+                    None => {
+                        return Err(self.err_tok(
+                            E_UNEXPECTED,
+                            format!("成员「{}」要写值", tok_text(&e.tok)),
+                            Some("上一个成员的值不是整数，没法自动编号，所以这里要\
+                                  写成「名字 = 值」".to_string()), &e.tok, None));
+                    }
+                    Some(v) => {
+                        let node = nj("Num", e.tok.line as i64, e.tok.col as i64,
+                                      vec![("value", v.clone())]);
+                        next_auto = match v {
+                            J::Int(i) => Some(J::Int(i + 1)),
+                            J::Big(b) => Some(J::Big(big_inc(&b))),
+                            _ => None,
+                        };
+                        members.push((e.tok, node));
+                    }
+                }
+            }
+        }
         Ok(self.desugar_enum(&cls_name, members, &start, &name_tok))
     }
 
-    fn parse_enum_members(&mut self) -> R<Vec<(Tok, J)>> {
+    fn parse_enum_members(&mut self) -> R<Vec<EnumEntry>> {
         if !self.at("NEWLINE") {
             return Err(self.err_here(E_BLOCK,
                                      "「枚举」后面必须换行，然后缩进写成员",
@@ -2237,9 +2322,7 @@ impl Parser {
                                      Some(ENUM_HINT.to_string())));
         }
         self.advance();                      // INDENT
-        let mut members: Vec<(Tok, J)> = Vec::new();
-        // 自动编号：None 表示没法自动编号（上一个的值不是整数）
-        let mut next_auto: Option<J> = Some(J::Int(1));
+        let mut entries: Vec<EnumEntry> = Vec::new();
         while !self.at("DEDENT") && !self.at("EOF") {
             if self.at("NEWLINE") {
                 self.advance();
@@ -2249,33 +2332,44 @@ impl Parser {
             if self.at_op("=") {
                 self.advance();
                 let value = self.parse_expr(0, true)?;
-                // 值是整数字面量才允许后面的成员自动接着编号
-                next_auto = int_like(&value).map(|v| match v {
-                    J::Int(i) => J::Int(i + 1),
-                    J::Big(b) => J::Big(big_inc(&b)),
-                    _ => J::Int(1),
-                });
-                members.push((mtok, value));
-            } else {
-                match next_auto.clone() {
-                    None => {
-                        return Err(self.err_tok(
-                            E_UNEXPECTED,
-                            format!("成员「{}」要写值", tok_text(&mtok)),
-                            Some("上一个成员的值不是整数，没法自动编号，所以这里要\
-                                  写成「名字 = 值」".to_string()), &mtok, None));
-                    }
-                    Some(v) => {
-                        let node = nj("Num", mtok.line as i64, mtok.col as i64,
-                                      vec![("value", v.clone())]);
-                        next_auto = match v {
-                            J::Int(i) => Some(J::Int(i + 1)),
-                            J::Big(b) => Some(J::Big(big_inc(&b))),
-                            _ => None,
-                        };
-                        members.push((mtok, node));
+                entries.push(EnumEntry { tok: mtok, kind: 1, value, fields: vec![] });
+            } else if self.at_op("(") {
+                self.advance();
+                let mut fields: Vec<String> = Vec::new();
+                let mut seen: Vec<String> = Vec::new();
+                if !self.at_op(")") {
+                    loop {
+                        let ftok = self.expect_name("字段名")?;
+                        let fname = tok_text(&ftok);
+                        if seen.contains(&fname) {
+                            return Err(self.err_tok(
+                                E_UNEXPECTED,
+                                format!("变体「{}」里字段「{}」写了两次",
+                                        tok_text(&mtok), fname),
+                                Some("同一个变体里每个字段只能声明一次".to_string()),
+                                &ftok, None));
+                        }
+                        if self.at_op(":") {
+                            let ct = self.cur().clone();
+                            return Err(self.err_tok(
+                                E_UNEXPECTED,
+                                "枚举成员字段只写字段名，不写类型标注",
+                                Some("例如：数字(值)".to_string()), &ct, None));
+                        }
+                        seen.push(fname.clone());
+                        fields.push(fname);
+                        if self.at_op(",") {
+                            self.advance();
+                            if self.at_op(")") { break; }
+                            continue;
+                        }
+                        break;
                     }
                 }
+                self.expect_op(")")?;
+                entries.push(EnumEntry { tok: mtok, kind: 2, value: J::Null, fields });
+            } else {
+                entries.push(EnumEntry { tok: mtok, kind: 0, value: J::Null, fields: vec![] });
             }
             if self.at("NEWLINE") {
                 self.advance();
@@ -2284,7 +2378,55 @@ impl Parser {
         if self.at("DEDENT") {
             self.advance();
         }
-        Ok(members)
+        Ok(entries)
+    }
+
+    fn desugar_enum_variants(&mut self, name: &str, entries: Vec<EnumEntry>,
+                             start: &Tok) -> R<Vec<J>> {
+        let line = start.line as i64;
+        let col = start.col as i64;
+        let mut seen: Vec<String> = Vec::new();
+        let mut variants: Vec<J> = Vec::new();
+        for e in entries {
+            let vname = tok_text(&e.tok);
+            if e.kind == 1 {
+                return Err(self.err_tok(
+                    E_UNEXPECTED,
+                    "带字段的枚举里成员只写「名字」或「名字(字段…)」，不写「= 值」",
+                    Some("例如：\n枚举 表达式：\n    数字(值)\n    空".to_string()),
+                    &e.tok, None));
+            }
+            if seen.contains(&vname) {
+                return Err(self.err_tok(
+                    E_UNEXPECTED,
+                    format!("「{}」里变体「{}」写重了", name, vname),
+                    Some("同一个枚举里每个变体只能声明一次".to_string()),
+                    &e.tok, None));
+            }
+            seen.push(vname.clone());
+            let fields = if e.kind == 2 { e.fields } else { vec![] };
+            let flist: Vec<J> = fields.iter()
+                .map(|f| nj("Str", line, col, vec![("value", s(f))]))
+                .collect();
+            variants.push(nj("List", line, col, vec![("elements", J::List(vec![
+                nj("Str", line, col, vec![("value", s(&vname))]),
+                nj("List", line, col, vec![("elements", J::List(flist))]),
+            ]))]));
+        }
+        let call = nj("Call", line, col, vec![
+            ("func", nj("Name", line, col, vec![("id", s("$造枚举"))])),
+            ("args", J::List(vec![
+                nj("Str", line, col, vec![("value", s(name))]),
+                nj("List", line, col, vec![("elements", J::List(variants))]),
+            ])),
+            ("keywords", J::List(vec![])),
+        ]);
+        Ok(vec![nj("Assign", line, col, vec![
+            ("target", nj("Name", line, col, vec![("id", s(name))])),
+            ("op", s("=")),
+            ("value", call),
+            ("decl", J::Bool(true)),
+        ])])
     }
 
     fn desugar_enum(&mut self, cls_name: &str, members: Vec<(Tok, J)>,
@@ -2296,7 +2438,8 @@ impl Parser {
         let self_name = nj("Name", mline, mcol, vec![("id", s("自身"))]);
         let field = |name: &str| -> J {
             nj("Attr", mline, mcol, vec![
-                ("obj", self_name.clone()), ("attr", s(name))])
+                ("obj", self_name.clone()), ("attr", s(name)),
+                ("attr_line", J::Null), ("attr_col", J::Null)])
         };
         let init_fn = nj("FuncDef", mline, mcol, vec![
             ("name", s("初始化")),
@@ -2343,7 +2486,8 @@ impl Parser {
             out.push(nj("Assign", kline, kcol, vec![
                 ("target", nj("Attr", kline, kcol, vec![
                     ("obj", nj("Name", line, col, vec![("id", s(cls_name))])),
-                    ("attr", s(&mv))])),
+                    ("attr", s(&mv)),
+                    ("attr_line", J::Null), ("attr_col", J::Null)])),
                 ("op", s("=")),
                 ("value", nj("Call", kline, kcol, vec![
                     ("func", nj("Name", line, col, vec![("id", s(cls_name))])),
@@ -2355,12 +2499,14 @@ impl Parser {
             ]));
             refs.push(nj("Attr", kline, kcol, vec![
                 ("obj", nj("Name", line, col, vec![("id", s(cls_name))])),
-                ("attr", s(&mv))]));
+                ("attr", s(&mv)),
+                ("attr_line", J::Null), ("attr_col", J::Null)]));
         }
         out.push(nj("Assign", line, col, vec![
             ("target", nj("Attr", line, col, vec![
                 ("obj", nj("Name", line, col, vec![("id", s(cls_name))])),
-                ("attr", s("全部"))])),
+                ("attr", s("全部")),
+                ("attr_line", J::Null), ("attr_col", J::Null)])),
             ("op", s("=")),
             ("value", nj("List", line, col, vec![("elements", J::List(refs))])),
             ("decl", J::Bool(true)),
@@ -3019,7 +3165,7 @@ fn collect_record_pattern(expr: &J, pat: &RecPattern, line: i64, col: i64,
         ("func", nj("Name", line, col, vec![("id", s("是实例"))])),
         ("args", J::List(vec![
             expr.clone(),
-            nj("Name", line, col, vec![("id", s(&pat.type_name))]),
+            pat.type_expr(line, col),
         ])),
         ("keywords", J::List(vec![])),
     ]));
@@ -3053,13 +3199,17 @@ fn emit_record_binding(expr: &J, pat: &RecPattern, line: i64, col: i64,
             ("func", nj("Name", line, col, vec![("id", s("是实例"))])),
             ("args", J::List(vec![
                 expr.clone(),
-                nj("Name", line, col, vec![("id", s(&pat.type_name))]),
+                pat.type_expr(line, col),
             ])),
             ("keywords", J::List(vec![])),
         ])),
     ]);
-    let prefix = format!("记录解构「{}」需要类型为「{}」的记录，但拿到「",
-                         pat.type_name, pat.type_name);
+    let label = pat.label();
+    let prefix = if pat.variant.is_some() {
+        format!("枚举解构「{}」需要是「{}」的变体，但拿到「", label, label)
+    } else {
+        format!("记录解构「{}」需要类型为「{}」的记录，但拿到「", label, label)
+    };
     let got = nj("Call", line, col, vec![
         ("func", nj("Name", line, col, vec![("id", s("类型"))])),
         ("args", J::List(vec![expr.clone()])),
@@ -3127,6 +3277,7 @@ fn desugar_match_patterns(subject: &J, cases: Vec<Case>, start: &Tok,
         ]),
     ];
     let mut fallback: Option<Vec<J>> = None;
+    let mut any_variant = false;
     let n = cases.len();
     for (i, c) in cases.into_iter().enumerate() {
         let Case { wildcard, patterns, guard, body, line: cline, col: ccol,
@@ -3151,6 +3302,9 @@ fn desugar_match_patterns(subject: &J, cases: Vec<Case>, start: &Tok,
             ("operand", nj("Name", cline, ccol, vec![("id", s(flag))])),
         ]);
         if let Some(pat) = record_pattern {
+            if pat.has_variant() {
+                any_variant = true;
+            }
             let mut conds: Vec<J> = Vec::new();
             let mut binds: Vec<(String, J)> = Vec::new();
             let subj = nj("Name", cline, ccol, vec![("id", s(tmp))]);
@@ -3233,6 +3387,39 @@ fn desugar_match_patterns(subject: &J, cases: Vec<Case>, start: &Tok,
             ])])),
             ("orelse", J::Null),
         ]));
+    } else if any_variant {
+        // M368：枚举变体匹配漏兜底且一条都没中 ⇒ 运行期「匹配不到」
+        let prefix = nj("Str", line, col, vec![("value", s("匹配不到："))]);
+        let shown = nj("Call", line, col, vec![
+            ("func", nj("Name", line, col, vec![("id", s("$文本"))])),
+            ("args", J::List(vec![nj("Name", line, col, vec![("id", s(tmp))])])),
+            ("keywords", J::List(vec![])),
+        ]);
+        let inner = nj("BinOp", line, col, vec![
+            ("left", prefix), ("op", s("+")), ("right", shown),
+        ]);
+        let msg = nj("BinOp", line, col, vec![
+            ("left", inner), ("op", s("+")),
+            ("right", nj("Str", line, col, vec![
+                ("value", s(" 没有匹配上任何情形，也没有写「情形 其他」兜底"))])),
+        ]);
+        let raise_stmt = nj("Raise", line, col, vec![
+            ("value", nj("Call", line, col, vec![
+                ("func", nj("Name", line, col, vec![("id", s("值错误"))])),
+                ("args", J::List(vec![msg])),
+                ("keywords", J::List(vec![])),
+            ])),
+        ]);
+        out.push(nj("If", line, col, vec![
+            ("branches", J::List(vec![J::List(vec![
+                nj("UnaryOp", line, col, vec![
+                    ("op", s("非")),
+                    ("operand", nj("Name", line, col, vec![("id", s(flag))])),
+                ]),
+                J::List(vec![raise_stmt]),
+            ])])),
+            ("orelse", J::Null),
+        ]));
     }
     out
 }
@@ -3301,8 +3488,53 @@ fn desugar_match(subject: &J, cases: Vec<Case>, start: &Tok, tmp: &str,
 
 #[derive(Clone)]
 struct RecPattern {
+    /// 记录类型名 / 枚举名
     type_name: String,
+    /// Some(变体名) = 枚举变体模式（M368）；None = 记录模式（M367）
+    variant: Option<String>,
     fields: Vec<RecField>,
+}
+
+impl RecPattern {
+    fn label(&self) -> String {
+        match &self.variant {
+            Some(v) => format!("{}.{}", self.type_name, v),
+            None => self.type_name.clone(),
+        }
+    }
+    fn type_expr(&self, line: i64, col: i64) -> J {
+        match &self.variant {
+            Some(v) => nj("Attr", line, col, vec![
+                ("obj", nj("Name", line, col, vec![("id", s(&self.type_name))])),
+                ("attr", s(v)),
+                ("attr_line", J::Null),
+                ("attr_col", J::Null),
+            ]),
+            None => nj("Name", line, col, vec![("id", s(&self.type_name))]),
+        }
+    }
+    fn has_variant(&self) -> bool {
+        if self.variant.is_some() {
+            return true;
+        }
+        for f in &self.fields {
+            if let PatVal::Record(sub) = &f.val {
+                if sub.has_variant() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+#[derive(Clone)]
+struct EnumEntry {
+    tok: Tok,
+    /// 0 裸成员 / 1 `= 值` / 2 `(字段…)`
+    kind: u8,
+    value: J,
+    fields: Vec<String>,
 }
 
 #[derive(Clone)]

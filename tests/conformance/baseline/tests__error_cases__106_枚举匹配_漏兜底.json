@@ -1,0 +1,1075 @@
+{
+  "ast": {
+    "body": [
+      {
+        "col": 1,
+        "decl": true,
+        "line": 2,
+        "op": "=",
+        "target": {
+          "col": 1,
+          "id": "表达式",
+          "line": 2,
+          "类型": "Name"
+        },
+        "value": {
+          "args": [
+            {
+              "col": 1,
+              "line": 2,
+              "value": "表达式",
+              "类型": "Str"
+            },
+            {
+              "col": 1,
+              "elements": [
+                {
+                  "col": 1,
+                  "elements": [
+                    {
+                      "col": 1,
+                      "line": 2,
+                      "value": "数字",
+                      "类型": "Str"
+                    },
+                    {
+                      "col": 1,
+                      "elements": [
+                        {
+                          "col": 1,
+                          "line": 2,
+                          "value": "值",
+                          "类型": "Str"
+                        }
+                      ],
+                      "line": 2,
+                      "类型": "List"
+                    }
+                  ],
+                  "line": 2,
+                  "类型": "List"
+                },
+                {
+                  "col": 1,
+                  "elements": [
+                    {
+                      "col": 1,
+                      "line": 2,
+                      "value": "无",
+                      "类型": "Str"
+                    },
+                    {
+                      "col": 1,
+                      "elements": [],
+                      "line": 2,
+                      "类型": "List"
+                    }
+                  ],
+                  "line": 2,
+                  "类型": "List"
+                }
+              ],
+              "line": 2,
+              "类型": "List"
+            }
+          ],
+          "col": 1,
+          "func": {
+            "col": 1,
+            "id": "$造枚举",
+            "line": 2,
+            "类型": "Name"
+          },
+          "keywords": [],
+          "line": 2,
+          "类型": "Call"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 5,
+        "op": "=",
+        "target": {
+          "col": 1,
+          "id": "__匹配_1__",
+          "line": 5,
+          "类型": "Name"
+        },
+        "value": {
+          "args": [],
+          "col": 9,
+          "func": {
+            "attr": "无",
+            "attr_col": 8,
+            "attr_line": 5,
+            "col": 7,
+            "line": 5,
+            "obj": {
+              "col": 4,
+              "id": "表达式",
+              "line": 5,
+              "类型": "Name"
+            },
+            "类型": "Attr"
+          },
+          "keywords": [],
+          "line": 5,
+          "类型": "Call"
+        },
+        "类型": "Assign"
+      },
+      {
+        "col": 1,
+        "decl": true,
+        "line": 5,
+        "op": "=",
+        "target": {
+          "col": 1,
+          "id": "__匹配已_1__",
+          "line": 5,
+          "类型": "Name"
+        },
+        "value": {
+          "col": 1,
+          "line": 5,
+          "value": false,
+          "类型": "Num"
+        },
+        "类型": "Assign"
+      },
+      {
+        "branches": [
+          [
+            {
+              "col": 5,
+              "line": 6,
+              "op": "与",
+              "values": [
+                {
+                  "col": 5,
+                  "line": 6,
+                  "op": "非",
+                  "operand": {
+                    "col": 5,
+                    "id": "__匹配已_1__",
+                    "line": 6,
+                    "类型": "Name"
+                  },
+                  "类型": "UnaryOp"
+                },
+                {
+                  "args": [
+                    {
+                      "col": 5,
+                      "id": "__匹配_1__",
+                      "line": 6,
+                      "类型": "Name"
+                    },
+                    {
+                      "attr": "数字",
+                      "attr_col": null,
+                      "attr_line": null,
+                      "col": 5,
+                      "line": 6,
+                      "obj": {
+                        "col": 5,
+                        "id": "表达式",
+                        "line": 6,
+                        "类型": "Name"
+                      },
+                      "类型": "Attr"
+                    }
+                  ],
+                  "col": 5,
+                  "func": {
+                    "col": 5,
+                    "id": "是实例",
+                    "line": 6,
+                    "类型": "Name"
+                  },
+                  "keywords": [],
+                  "line": 6,
+                  "类型": "Call"
+                }
+              ],
+              "类型": "BoolOp"
+            },
+            [
+              {
+                "col": 9,
+                "expr": {
+                  "args": [
+                    {
+                      "col": 12,
+                      "line": 7,
+                      "value": 1,
+                      "类型": "Num"
+                    }
+                  ],
+                  "col": 11,
+                  "func": {
+                    "col": 9,
+                    "id": "打印",
+                    "line": 7,
+                    "类型": "Name"
+                  },
+                  "keywords": [],
+                  "line": 7,
+                  "类型": "Call"
+                },
+                "line": 7,
+                "类型": "ExprStmt"
+              },
+              {
+                "col": 5,
+                "decl": true,
+                "line": 6,
+                "op": "=",
+                "target": {
+                  "col": 5,
+                  "id": "__匹配已_1__",
+                  "line": 6,
+                  "类型": "Name"
+                },
+                "value": {
+                  "col": 5,
+                  "line": 6,
+                  "value": true,
+                  "类型": "Num"
+                },
+                "类型": "Assign"
+              }
+            ]
+          ]
+        ],
+        "col": 1,
+        "line": 5,
+        "orelse": null,
+        "类型": "If"
+      },
+      {
+        "branches": [
+          [
+            {
+              "col": 1,
+              "line": 5,
+              "op": "非",
+              "operand": {
+                "col": 1,
+                "id": "__匹配已_1__",
+                "line": 5,
+                "类型": "Name"
+              },
+              "类型": "UnaryOp"
+            },
+            [
+              {
+                "col": 1,
+                "line": 5,
+                "value": {
+                  "args": [
+                    {
+                      "col": 1,
+                      "left": {
+                        "col": 1,
+                        "left": {
+                          "col": 1,
+                          "line": 5,
+                          "value": "匹配不到：",
+                          "类型": "Str"
+                        },
+                        "line": 5,
+                        "op": "+",
+                        "right": {
+                          "args": [
+                            {
+                              "col": 1,
+                              "id": "__匹配_1__",
+                              "line": 5,
+                              "类型": "Name"
+                            }
+                          ],
+                          "col": 1,
+                          "func": {
+                            "col": 1,
+                            "id": "$文本",
+                            "line": 5,
+                            "类型": "Name"
+                          },
+                          "keywords": [],
+                          "line": 5,
+                          "类型": "Call"
+                        },
+                        "类型": "BinOp"
+                      },
+                      "line": 5,
+                      "op": "+",
+                      "right": {
+                        "col": 1,
+                        "line": 5,
+                        "value": " 没有匹配上任何情形，也没有写「情形 其他」兜底",
+                        "类型": "Str"
+                      },
+                      "类型": "BinOp"
+                    }
+                  ],
+                  "col": 1,
+                  "func": {
+                    "col": 1,
+                    "id": "值错误",
+                    "line": 5,
+                    "类型": "Name"
+                  },
+                  "keywords": [],
+                  "line": 5,
+                  "类型": "Call"
+                },
+                "类型": "Raise"
+              }
+            ]
+          ]
+        ],
+        "col": 1,
+        "line": 5,
+        "orelse": null,
+        "类型": "If"
+      }
+    ],
+    "col": 1,
+    "line": 1,
+    "类型": "Program"
+  },
+  "bytecode": {
+    "checksum": "09e737028a838da94597e1303f33d0f2208cc11913a42f658198e694b53a9e38",
+    "format": "jishi-bytecode",
+    "payload": {
+      "codes": [
+        {
+          "cellvars": [],
+          "firstlineno": 1,
+          "freevars": [],
+          "instrs": [
+            2,
+            0,
+            0,
+            0,
+            2,
+            1,
+            1,
+            0,
+            0,
+            0,
+            2,
+            1,
+            1,
+            1,
+            0,
+            0,
+            2,
+            1,
+            1,
+            2,
+            0,
+            0,
+            2,
+            1,
+            23,
+            1,
+            0,
+            0,
+            2,
+            1,
+            23,
+            2,
+            0,
+            0,
+            2,
+            1,
+            1,
+            3,
+            0,
+            0,
+            2,
+            1,
+            23,
+            0,
+            0,
+            0,
+            2,
+            1,
+            23,
+            2,
+            0,
+            0,
+            2,
+            1,
+            23,
+            2,
+            0,
+            0,
+            2,
+            1,
+            20,
+            2,
+            -1,
+            0,
+            2,
+            1,
+            3,
+            1,
+            0,
+            0,
+            2,
+            1,
+            59,
+            1,
+            2,
+            7,
+            5,
+            9,
+            3,
+            3,
+            0,
+            0,
+            5,
+            1,
+            1,
+            4,
+            0,
+            0,
+            5,
+            1,
+            3,
+            4,
+            0,
+            0,
+            5,
+            1,
+            2,
+            4,
+            0,
+            0,
+            6,
+            5,
+            14,
+            1,
+            0,
+            0,
+            6,
+            5,
+            17,
+            27,
+            0,
+            0,
+            6,
+            5,
+            2,
+            5,
+            0,
+            0,
+            6,
+            5,
+            2,
+            3,
+            0,
+            0,
+            6,
+            5,
+            2,
+            1,
+            0,
+            0,
+            6,
+            5,
+            25,
+            6,
+            0,
+            0,
+            6,
+            5,
+            20,
+            2,
+            -1,
+            0,
+            6,
+            5,
+            17,
+            27,
+            0,
+            0,
+            6,
+            5,
+            1,
+            5,
+            0,
+            0,
+            6,
+            5,
+            16,
+            28,
+            0,
+            0,
+            6,
+            5,
+            1,
+            4,
+            0,
+            0,
+            6,
+            5,
+            17,
+            36,
+            0,
+            0,
+            6,
+            5,
+            2,
+            7,
+            0,
+            0,
+            7,
+            9,
+            1,
+            6,
+            0,
+            0,
+            7,
+            12,
+            20,
+            1,
+            -1,
+            0,
+            7,
+            11,
+            38,
+            0,
+            0,
+            0,
+            7,
+            9,
+            1,
+            5,
+            0,
+            0,
+            6,
+            5,
+            3,
+            4,
+            0,
+            0,
+            6,
+            5,
+            16,
+            36,
+            0,
+            0,
+            5,
+            1,
+            2,
+            4,
+            0,
+            0,
+            5,
+            1,
+            14,
+            1,
+            0,
+            0,
+            5,
+            1,
+            17,
+            50,
+            0,
+            0,
+            5,
+            1,
+            2,
+            8,
+            0,
+            0,
+            5,
+            1,
+            1,
+            7,
+            0,
+            0,
+            5,
+            1,
+            2,
+            9,
+            0,
+            0,
+            5,
+            1,
+            2,
+            3,
+            0,
+            0,
+            5,
+            1,
+            20,
+            1,
+            -1,
+            0,
+            5,
+            1,
+            13,
+            0,
+            0,
+            0,
+            5,
+            1,
+            1,
+            8,
+            0,
+            0,
+            5,
+            1,
+            13,
+            0,
+            0,
+            0,
+            5,
+            1,
+            20,
+            1,
+            -1,
+            0,
+            5,
+            1,
+            41,
+            0,
+            0,
+            0,
+            5,
+            1,
+            16,
+            50,
+            0,
+            0,
+            5,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          "local_hints": {},
+          "local_names": [],
+          "name": "<模块>",
+          "nlocals": 0,
+          "param_cell": [],
+          "param_idx": [],
+          "param_kind": [],
+          "param_local": [],
+          "params": [],
+          "src_file": "",
+          "src_start": 0
+        }
+      ],
+      "consts": [
+        {
+          "t": "str",
+          "v": "表达式"
+        },
+        {
+          "t": "str",
+          "v": "数字"
+        },
+        {
+          "t": "str",
+          "v": "值"
+        },
+        {
+          "t": "str",
+          "v": "无"
+        },
+        {
+          "t": "false"
+        },
+        {
+          "t": "true"
+        },
+        {
+          "t": "int",
+          "v": 1
+        },
+        {
+          "t": "str",
+          "v": "匹配不到："
+        },
+        {
+          "t": "str",
+          "v": " 没有匹配上任何情形，也没有写「情形 其他」兜底"
+        }
+      ],
+      "filename": "tests/error_cases/106_枚举匹配_漏兜底.jsh",
+      "kw_names": [],
+      "main": 0,
+      "names": [
+        "$造枚举",
+        "表达式",
+        "无",
+        "__匹配_1__",
+        "__匹配已_1__",
+        "是实例",
+        "数字",
+        "打印",
+        "值错误",
+        "$文本"
+      ]
+    },
+    "version": 4
+  },
+  "diagnostics": null,
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "KEYWORD",
+      "value": "枚举",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 6,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "NAME",
+      "value": "表达式",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    数字(值)",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 3,
+      "source_line": "    数字(值)",
+      "type": "NAME",
+      "value": "数字",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "    数字(值)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "    数字(值)",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 3,
+      "source_line": "    数字(值)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    数字(值)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 5,
+      "line": 4,
+      "source_line": "    无",
+      "type": "NAME",
+      "value": "无",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 4,
+      "source_line": "    无",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "KEYWORD",
+      "value": "匹配",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 6,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "NAME",
+      "value": "表达式",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "NAME",
+      "value": "无",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 11,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 5,
+      "source_line": "匹配 表达式.无()：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "KEYWORD",
+      "value": "情形",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "NAME",
+      "value": "拆",
+      "类型": "Token"
+    },
+    {
+      "col": 10,
+      "end_col": 12,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "NAME",
+      "value": "表达式",
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "OP",
+      "value": ".",
+      "类型": "Token"
+    },
+    {
+      "col": 14,
+      "end_col": 15,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "NAME",
+      "value": "数字",
+      "类型": "Token"
+    },
+    {
+      "col": 16,
+      "end_col": 17,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 6,
+      "source_line": "    情形 拆 表达式.数字：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 7,
+      "source_line": "        打印(1)",
+      "type": "INDENT",
+      "value": 8,
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 7,
+      "source_line": "        打印(1)",
+      "type": "NAME",
+      "value": "打印",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 12,
+      "line": 7,
+      "source_line": "        打印(1)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 12,
+      "line": 7,
+      "source_line": "        打印(1)",
+      "type": "NUMBER",
+      "value": 1,
+      "类型": "Token"
+    },
+    {
+      "col": 13,
+      "end_col": 14,
+      "line": 7,
+      "source_line": "        打印(1)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 1,
+      "line": 7,
+      "source_line": "        打印(1)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 7,
+      "source_line": "",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 7,
+      "source_line": "",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 7,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:90d5be742b9f43c8",
+  "语料": "tests/error_cases/106_枚举匹配_漏兜底.jsh"
+}

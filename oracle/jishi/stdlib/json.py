@@ -6,7 +6,7 @@ from __future__ import annotations
 import json as _py_json
 
 from ..errors import RunTypeError, RunValueError
-from ..runtime import JishiBytes, JishiRecord, jishi_repr
+from ..runtime import JishiBytes, JishiRecord, JishiVariant, jishi_repr
 
 __all__ = ["转文本", "解析", "读文件", "写文件", "有效"]
 
@@ -27,12 +27,21 @@ def _找字节(对象) -> None:
     elif isinstance(对象, JishiRecord):
         for x in 对象.values:
             _找字节(x)
+    elif isinstance(对象, JishiVariant):
+        for x in 对象.values:
+            _找字节(x)
 
 
 def _记录转字典(obj):
-    """M320：记录 → 以字段名为键的字典（按声明顺序，JSON 对象）。"""
+    """M320：记录 → 以字段名为键的字典（按声明顺序，JSON 对象）。
+
+    M368：枚举变体 → `{"变体": "表达式.数字", "字段": {"值": 3}}`（标签 + 字段）。
+    """
     if isinstance(obj, JishiRecord):
         return {name: val for name, val in zip(obj.cls.fields, obj.values)}
+    if isinstance(obj, JishiVariant):
+        return {"变体": obj.label(),
+                "字段": {name: val for name, val in zip(obj.fields(), obj.values)}}
     return str(obj)
 
 

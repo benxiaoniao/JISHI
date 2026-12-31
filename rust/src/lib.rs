@@ -231,6 +231,8 @@ enum DictKey {
     Image(Rc<crate::stdlib::image::Img>),
     /// 记录（M320）：不可变值语义，按内容当键（`RecordKey` 自己实现 Hash/Eq）。
     Record(RecordKey),
+    /// 枚举变体值（M368）：不可变值语义，按内容当键。
+    Variant(VariantKey),
     /// **非整数浮点**（`1.5` / `±inf`）。存 `to_bits()`，`-0.0` 已归一成正零。
     ///
     /// ⚠️ **只有集合用它**（`set_key`）—— 字典**不能**：精确小数可以做字典键，
@@ -707,6 +709,12 @@ pub(crate) enum Val {
     Record(Rc<RecordVal>),
     /// **记录类型**（`记录 点：` 声明出来的对象）：可调用（造记录值）。
     RecordClass(Rc<RecordClass>),
+    /// **带载荷枚举类型**（M368，`枚举 表达式：` 脱糖出的 `$造枚举` 返回值）。
+    EnumClass(Rc<EnumClass>),
+    /// **枚举变体构造器**（`表达式.数字`）：可调用，造变体值；也是 `是实例` 的判据。
+    VariantCtor(Rc<VariantCtor>),
+    /// **枚举变体值**（`表达式.数字(3)`）：不可变、值语义（`==` 按枚举+变体+字段值）。
+    Variant(Rc<VariantVal>),
     // 2026-10-05（D77 §三）：两半都**装箱**（载荷 72 字节）。
     // 📌 保留「两个字段」的形状，pattern 不用改（只是各自多一层 `Box`）。
     // 🔴 **M333：Box → Rc** —— 原来是 `Box`，`Val::clone` 会**深拷贝整张模块表**。
@@ -942,6 +950,8 @@ fn dict_key(v: &Val) -> Option<DictKey> {
         Val::Image(im) => Some(DictKey::Image(Rc::clone(im))),
         // 记录（M320）：不可变值语义，按内容当键
         Val::Record(r) => Some(DictKey::Record(RecordKey(Rc::clone(r)))),
+        // 枚举变体（M368）
+        Val::Variant(v) => Some(DictKey::Variant(VariantKey(Rc::clone(v)))),
         _ => None,
     }
 }
@@ -979,6 +989,8 @@ fn set_key(v: &Val) -> Option<DictKey> {
         Val::Image(im) => Some(DictKey::Image(Rc::clone(im))),
         // 记录（M320）
         Val::Record(r) => Some(DictKey::Record(RecordKey(Rc::clone(r)))),
+        // 枚举变体（M368）
+        Val::Variant(v) => Some(DictKey::Variant(VariantKey(Rc::clone(v)))),
         _ => None,
     }
 }
@@ -1538,6 +1550,7 @@ fn 同一接收(a: &Val, b: &Val) -> bool {
         (Val::File(x), Val::File(y)) => Rc::ptr_eq(x, y),
         (Val::Native(x), Val::Native(y)) => Rc::ptr_eq(x, y),
         (Val::Record(x), Val::Record(y)) => Rc::ptr_eq(x, y),
+        (Val::Variant(x), Val::Variant(y)) => Rc::ptr_eq(x, y),
         (Val::Bytes(x), Val::Bytes(y)) => Rc::ptr_eq(x, y),
         (Val::Image(x), Val::Image(y)) => Rc::ptr_eq(x, y),
         (Val::Str(x), Val::Str(y)) => x == y,
@@ -1685,6 +1698,13 @@ fn hash_field_val<H: std::hash::Hasher>(v: &Val, h: &mut H) {
             for f in r.class.fields.iter() { f.as_ref().hash(h); }
             for x in r.values.iter() { hash_field_val(x, h); }
         }
+        Val::Variant(v) => {
+            6u8.hash(h);
+            v.enum_cls.name.as_ref().hash(h);
+            v.enum_cls.variants[v.idx].name.as_ref().hash(h);
+            for f in v.enum_cls.variants[v.idx].fields.iter() { f.as_ref().hash(h); }
+            for x in v.values.iter() { hash_field_val(x, h); }
+        }
         _ => { 0u8.hash(h); }
     }
 }
@@ -1701,6 +1721,21 @@ impl Eq for RecordKey {}
 impl std::hash::Hash for RecordKey {
     fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
         hash_field_val(&Val::Record(Rc::clone(&self.0)), h);
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct VariantKey(pub(crate) Rc<VariantVal>);
+
+impl PartialEq for VariantKey {
+    fn eq(&self, other: &Self) -> bool {
+        variants_equal(&self.0, &other.0)
+    }
+}
+impl Eq for VariantKey {}
+impl std::hash::Hash for VariantKey {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        hash_field_val(&Val::Variant(Rc::clone(&self.0)), h);
     }
 }
 
@@ -1794,6 +1829,185 @@ pub(crate) fn record_update(rec: &Rc<RecordVal>, args: &[Val],
     }
     Ok(Val::Record(Rc::new(RecordVal {
         class: Rc::clone(rc), values: values.into() })))
+}
+
+// ---------------------------------------------------------------------------
+// 带载荷枚举（M368）
+// ---------------------------------------------------------------------------
+
+/// 枚举的单个变体定义（名字 + 字段名，保持声明顺序）。
+pub(crate) struct VariantDef {
+    pub(crate) name: Rc<str>,
+    pub(crate) fields: Rc<[Rc<str>]>,
+    pub(crate) field_index: std::collections::HashMap<Rc<str>, usize>,
+}
+
+/// 带载荷枚举类型（`枚举 表达式：`）。不可变、共享（`Rc`）。
+pub(crate) struct EnumClass {
+    pub(crate) name: Rc<str>,
+    pub(crate) variants: Rc<[VariantDef]>,
+    pub(crate) index: std::collections::HashMap<Rc<str>, usize>,
+}
+
+impl EnumClass {
+    pub(crate) fn new(name: Rc<str>, raw: Vec<(String, Vec<String>)>) -> Rc<EnumClass> {
+        let mut variants: Vec<VariantDef> = Vec::with_capacity(raw.len());
+        let mut index = std::collections::HashMap::with_capacity(raw.len());
+        for (i, (vname, fnames)) in raw.into_iter().enumerate() {
+            let name_rc: Rc<str> = Rc::from(vname.as_str());
+            index.insert(Rc::clone(&name_rc), i);
+            let fields: Vec<Rc<str>> = fnames.into_iter().map(|f| Rc::from(f.as_str())).collect();
+            let mut field_index = std::collections::HashMap::with_capacity(fields.len());
+            for (j, f) in fields.iter().enumerate() {
+                field_index.insert(Rc::clone(f), j);
+            }
+            variants.push(VariantDef {
+                name: name_rc,
+                fields: fields.into(),
+                field_index,
+            });
+        }
+        Rc::new(EnumClass {
+            name,
+            variants: variants.into(),
+            index,
+        })
+    }
+}
+
+/// 变体构造器（`表达式.数字`）。可调用，也作 `是实例` 判据。
+pub(crate) struct VariantCtor {
+    pub(crate) enum_cls: Rc<EnumClass>,
+    pub(crate) idx: usize,
+}
+
+/// 枚举变体值（`表达式.数字(3)`）。不可变、值语义。
+pub(crate) struct VariantVal {
+    pub(crate) enum_cls: Rc<EnumClass>,
+    pub(crate) idx: usize,
+    pub(crate) values: Rc<[Val]>,
+}
+
+pub(crate) fn variant_label(ec: &EnumClass, idx: usize) -> String {
+    format!("{}.{}", ec.name, ec.variants[idx].name)
+}
+
+fn variant_fields_text(fields: &[Rc<str>]) -> String {
+    fields.iter().map(|f| f.as_ref()).collect::<Vec<_>>().join("、")
+}
+
+fn 变体字段提示(label: &str, fields: &[Rc<str>]) -> String {
+    if fields.is_empty() {
+        format!("「{label}」没有字段（构造写 {label}()）")
+    } else {
+        format!("「{label}」的字段：{}", variant_fields_text(fields))
+    }
+}
+
+pub(crate) fn variant_display(v: &VariantVal) -> String {
+    let label = variant_label(&v.enum_cls, v.idx);
+    if v.values.is_empty() {
+        return format!("{label}()");
+    }
+    let parts: Vec<String> = v.values.iter().map(py_repr).collect();
+    format!("{label}({})", parts.join(", "))
+}
+
+pub(crate) fn variants_equal(a: &VariantVal, b: &VariantVal) -> bool {
+    Rc::ptr_eq(&a.enum_cls, &b.enum_cls) && a.idx == b.idx
+        && a.values.len() == b.values.len()
+        && a.values.iter().zip(b.values.iter()).all(|(x, y)| x == y)
+}
+
+pub(crate) fn make_variant(ctor: &Rc<VariantCtor>, args: &[Val],
+                           knames: &[String], kwvals: &[Val],
+                           line: i64, col: i64) -> Result<Val, JishiError> {
+    let _ = (line, col);
+    let ec = &ctor.enum_cls;
+    let vd = &ec.variants[ctor.idx];
+    let label = variant_label(ec, ctor.idx);
+    let n = vd.fields.len();
+    if args.len() > n {
+        return Err(err_with_hint(
+            "类型错误",
+            format!("枚举变体「{label}」只有 {n} 个字段，但传了 {} 个位置参数", args.len()),
+            variant_fields_text_hint(&label, &vd.fields)));
+    }
+    let mut 有值: Vec<bool> = vec![false; n];
+    let mut values: Vec<Val> = Vec::with_capacity(n);
+    values.resize(n, Val::None_);
+    for (i, a) in args.iter().enumerate() {
+        values[i] = a.clone();
+        有值[i] = true;
+    }
+    for (k, v) in knames.iter().zip(kwvals.iter()) {
+        let Some(i) = vd.field_index.get(k.as_str()).copied() else {
+            return Err(err_with_hint(
+                "类型错误",
+                format!("枚举变体「{label}」没有字段「{k}」"),
+                variant_fields_text_hint(&label, &vd.fields)));
+        };
+        if 有值[i] {
+            return Err(err_with_hint(
+                "类型错误",
+                format!("字段「{k}」传了两次（位置参数和命名参数）"),
+                "每个字段只传一次：按顺序传位置参数，或者写 字段名 = 值".to_string()));
+        }
+        values[i] = v.clone();
+        有值[i] = true;
+    }
+    let mut miss: Vec<String> = Vec::new();
+    for i in 0..n {
+        if !有值[i] { miss.push(vd.fields[i].to_string()); }
+    }
+    if !miss.is_empty() {
+        return Err(err_with_hint(
+            "类型错误",
+            format!("枚举变体「{label}」缺少字段：{}", miss.join("、")),
+            "按声明顺序传值，或者写 字段名 = 值".to_string()));
+    }
+    #[cfg(feature = "vmprofile")]
+    crate::vmprof::记分配(crate::vmprof::类_记录, 0);
+    crate::profiler::记分配(crate::profiler::类_记录);
+    Ok(Val::Variant(Rc::new(VariantVal {
+        enum_cls: Rc::clone(ec), idx: ctor.idx, values: values.into() })))
+}
+
+fn variant_fields_text_hint(label: &str, fields: &[Rc<str>]) -> String {
+    变体字段提示(label, fields)
+}
+
+pub(crate) fn variant_update(v: &Rc<VariantVal>, args: &[Val],
+                             knames: &[String], kwvals: &[Val],
+                             line: i64, col: i64) -> Result<Val, JishiError> {
+    let _ = (line, col);
+    if !args.is_empty() {
+        return Err(err_with_hint(
+            "类型错误",
+            "「改」不收位置参数，要改哪个字段就写 字段名 = 新值",
+            "例如：甲.改(行 = 2)".to_string()));
+    }
+    if knames.is_empty() {
+        return Err(err_with_hint(
+            "类型错误",
+            "「改」至少要写一个字段",
+            "例如：甲.改(行 = 2)".to_string()));
+    }
+    let ec = &v.enum_cls;
+    let vd = &ec.variants[v.idx];
+    let label = variant_label(ec, v.idx);
+    let mut values: Vec<Val> = v.values.to_vec();
+    for (k, val) in knames.iter().zip(kwvals.iter()) {
+        let Some(i) = vd.field_index.get(k.as_str()).copied() else {
+            return Err(err_with_hint(
+                "类型错误",
+                format!("枚举变体「{label}」没有字段「{k}」"),
+                variant_fields_text_hint(&label, &vd.fields)));
+        };
+        values[i] = val.clone();
+    }
+    Ok(Val::Variant(Rc::new(VariantVal {
+        enum_cls: Rc::clone(ec), idx: v.idx, values: values.into() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -2176,6 +2390,9 @@ pub(crate) fn 类型名(v: &Val) -> &'static str {
         Val::Instance(_) => "实例",
         Val::Record(_) => "记录",
         Val::RecordClass(_) => "记录类型",
+        Val::Variant(_) => "实例",
+        Val::EnumClass(_) => "枚举类型",
+        Val::VariantCtor(_) => "变体构造器",
         Val::Builtin(..) => "内建函数",
         Val::Module(..) => "模块",
         Val::ExcType(_) => "异常类型",
@@ -2191,6 +2408,9 @@ pub(crate) fn type_label(v: &Val) -> String {
         Val::Class(c) => format!("类 {}", c.name),
         Val::Instance(inst) => format!("{} 实例", inst.borrow().class.name),
         Val::Record(r) => r.class.name.to_string(),
+        Val::Variant(v) => format!("{} 实例", v.enum_cls.name),
+        Val::EnumClass(ec) => format!("枚举 {}", ec.name),
+        Val::VariantCtor(ctor) => "变体构造器".to_string(),
         // 字节（M113）：显式列出，保持「语义助手类型名都接上了」这条判据
         Val::Bytes(_) => "字节".to_string(),
         _ => 类型名(v).to_string(),
@@ -5781,6 +6001,11 @@ impl VM {
                                                   call_line, call_col);
                             self.stack.push(out?);
                         }
+                        Val::VariantCtor(ctor) => {
+                            let out = make_variant(&ctor, &[], &[], &[],
+                                                   call_line, call_col);
+                            self.stack.push(out?);
+                        }
                         Val::UserMethod { func, instance } => {
                             let 一参 = [Val::Instance(instance)];
                             let r = self.push_func_frame(
@@ -5804,6 +6029,22 @@ impl VM {
                             };
                             if let BoundMethod::Builtin { name, receiver, .. } = bm.as_ref() {
                                 if name == "改" {
+                                    if let Val::Variant(rv) = receiver.as_ref() {
+                                        match variant_update(rv, &[], &[], &[],
+                                                             call_line, call_col) {
+                                            Ok(v) => self.stack.push(v),
+                                            Err(mut e) => {
+                                                if let Some((l, c)) = bm_pos {
+                                                    if e.line.is_none() && l > 0 {
+                                                        e.line = Some(l);
+                                                        e.col = Some(c);
+                                                    }
+                                                }
+                                                return Err(e);
+                                            }
+                                        }
+                                        continue;
+                                    }
                                     if let Val::Record(r) = receiver.as_ref() {
                                         match record_update(r, &[], &[], &[],
                                                             call_line, call_col) {
@@ -5875,6 +6116,11 @@ impl VM {
                                         format!("{} 实例", inst.borrow().class.name).as_str().into()
                                     ),
                                     Val::Record(r) => Val::Str((&*r.class.name).into()),
+                                    Val::Variant(v) => Val::Str(
+                                        format!("{} 实例", v.enum_cls.name).as_str().into()),
+                                    Val::EnumClass(ec) => Val::Str(
+                                        format!("枚举 {}", ec.name).as_str().into()),
+                                    Val::VariantCtor(_) => Val::Str("变体构造器".into()),
                                     v => Val::Str(类型名(v).into()),
                                 }),
                                 "文本" | "$文本" => 标量转文本(&self.stack[fn_idx + 1]),
@@ -6176,6 +6422,13 @@ impl VM {
                             self.arg_buf = 参;
                             self.stack.push(out?);
                         }
+                        // 枚举变体构造（M368）
+                        Val::VariantCtor(ctor) => {
+                            let out = make_variant(&ctor, &参, &knames, &kwvals,
+                                                   ins.line, ins.col);
+                            self.arg_buf = 参;
+                            self.stack.push(out?);
+                        }
                         // 🔴 M215：**用户方法内联**（`Val::UserMethod`），零分配。
                         // 它与下面 `Val::Func` 那条共用同一条压帧路径 —— 方法不过是
                         // 「首参预先绑定的函数」。
@@ -6214,6 +6467,24 @@ impl VM {
                             // M320：记录的「改」收命名参数 ⇒ 不走 reject_kwargs 那条路
                             if let BoundMethod::Builtin { name, receiver, .. } = bm.as_ref() {
                                 if name == "改" {
+                                    if let Val::Variant(rv) = receiver.as_ref() {
+                                        let out = variant_update(rv, &参, &knames, &kwvals,
+                                                                 0, 0);
+                                        self.arg_buf = 参;
+                                        match out {
+                                            Ok(v) => self.stack.push(v),
+                                            Err(mut e) => {
+                                                if let Some((l, c)) = bm_pos {
+                                                    if e.line.is_none() && l > 0 {
+                                                        e.line = Some(l);
+                                                        e.col = Some(c);
+                                                    }
+                                                }
+                                                return Err(e);
+                                            }
+                                        }
+                                        continue;
+                                    }
                                     if let Val::Record(r) = receiver.as_ref() {
                                         let out = record_update(r, &参, &knames, &kwvals,
                                                                 0, 0);
@@ -6461,7 +6732,7 @@ impl VM {
                         &obj,
                         Val::List(_) | Val::Str(_) | Val::Dict(_) | Val::Set(_)
                             | Val::Dec(_) | Val::File(_) | Val::Native(_)
-                            | Val::Record(_) | Val::Bytes(_) | Val::Image(_)
+                            | Val::Record(_) | Val::Variant(_) | Val::Bytes(_) | Val::Image(_)
                             | Val::Module(..)
                     );
                     let 方法槽 = (code_idx.wrapping_mul(0x9E37_79B1) ^ (ip as usize)) & 1023;
@@ -7357,6 +7628,7 @@ impl VM {
                 self.call_frame(&func, args, Some(Val::Instance(instance))),
             Val::BoundMethod(bm) => self.call_bound(bm.as_ref(), &args),
             Val::RecordClass(rc) => make_record(&rc, &args, &[], &[], 0, 0),
+            Val::VariantCtor(ctor) => make_variant(&ctor, &args, &[], &[], 0, 0),
             other => Err(err("类型错误",
                 format!("「{}」不能当函数调用", display(&other)))),
         }
@@ -8011,6 +8283,17 @@ fn 转储文本(v: &Val, 深度: usize, 缩进: usize) -> String {
                 .collect();
             format!("{{\n{}\n{空}}}", 行们.join(",\n"))
         }
+        Val::Variant(v) => {
+            let label = variant_label(&v.enum_cls, v.idx);
+            if v.values.is_empty() { return format!("{label}()") }
+            if 深度 == 0 { return format!("{label}(…)") }
+            let fields = &v.enum_cls.variants[v.idx].fields;
+            let 行们: Vec<String> = fields.iter().zip(v.values.iter())
+                .map(|(name, x)| format!("{内}{}: {}", name,
+                                        转储文本(x, 深度 - 1, 缩进 + 2)))
+                .collect();
+            format!("{label}(\n{}\n{空})", 行们.join(",\n"))
+        }
         Val::Record(r) => {
             if r.values.is_empty() { return format!("{}()", r.class.name) }
             if 深度 == 0 { return format!("{}(…)", r.class.name) }
@@ -8083,6 +8366,9 @@ pub(crate) fn display(v: &Val) -> String {
         Val::Class(c) => format!("<类 {}>", c.name),
         Val::Record(r) => record_display(r),
         Val::RecordClass(c) => format!("<记录类型 {}>", c.name),
+        Val::Variant(v) => variant_display(v),
+        Val::EnumClass(ec) => format!("<枚举 {}>", ec.name),
+        Val::VariantCtor(ctor) => variant_label(&ctor.enum_cls, ctor.idx),
         // 自定义的「文本」方法需要 VM 才能调用，而 display 拿不到 VM——
         // 所以这里仍是落回写法；`打印`/`文本` 在**有 VM** 的地方先问「文本()」
         // （见内建「打印」与 `format_value`）。
@@ -8880,6 +9166,9 @@ fn identity_key(v: &Val) -> Result<IdKey, JishiError> {
         // 记录（M320）：`是` 按对象身份（与 Python `id()` 一致）；`==` 按内容
         Val::Record(r) => Ok(IdKey::Identity(Rc::as_ptr(r) as usize)),
         Val::RecordClass(c) => Ok(IdKey::Identity(Rc::as_ptr(c) as usize)),
+        Val::Variant(v) => Ok(IdKey::Identity(Rc::as_ptr(v) as usize)),
+        Val::EnumClass(c) => Ok(IdKey::Identity(Rc::as_ptr(c) as usize)),
+        Val::VariantCtor(c) => Ok(IdKey::Identity(Rc::as_ptr(c) as usize)),
         // 宿主对象（计时器 / 字节缓冲 / 字体 / 张量…）：按 `Rc<NativeObj>` 的身份
         // （Python 侧是 `id()`）——`a 是 a` 真，两次 `新建` 出来的互不相同。
         //
@@ -8950,6 +9239,12 @@ impl PartialEq for Val {
             // 记录（M320）：按「同一个记录类型 + 字段值全相等」比；`是` 才看身份
             (Val::Record(a), Val::Record(b)) => records_equal(a, b),
             (Val::RecordClass(a), Val::RecordClass(b)) => Rc::ptr_eq(a, b),
+            // 枚举变体（M368）：按「同一个枚举 + 同一变体 + 字段值全相等」比
+            (Val::Variant(a), Val::Variant(b)) => variants_equal(a, b),
+            (Val::EnumClass(a), Val::EnumClass(b)) => Rc::ptr_eq(a, b),
+            (Val::VariantCtor(a), Val::VariantCtor(b)) => {
+                Rc::ptr_eq(&a.enum_cls, &b.enum_cls) && a.idx == b.idx
+            }
             // 🔴 M213b（W17）：**函数值、内建、类、文件、宿主对象都按身份比**。
             // 这几支以前**统统落到 `_ => false`** —— 于是 `f == f` 给「假」，
             // 而 Python / Node 给「真」（函数是同一对象）。语料里没有「函数比函数」
@@ -9177,6 +9472,53 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
         }
         Ok(Val::Str(out.into()))
     }));
+    // M368：带载荷枚举类型定义（解析期脱糖 `枚举` → `$造枚举("名字", [["变体", ["字段"…]], …])`）
+    m.insert("$造枚举".to_string(), crate::builtin("$造枚举", |args, _vm| {
+        need_builtin_args("$造枚举", args, 2, 2)?;
+        let name = match &args[0] {
+            Val::Str(s) => s.to_string(),
+            _ => return Err(err("类型错误", "$造枚举 的第一个参数要是文本")),
+        };
+        let items = match &args[1] {
+            Val::List(l) => l.borrow().clone(),
+            _ => return Err(err("类型错误", "$造枚举 的第二个参数要是列表")),
+        };
+        let mut raw: Vec<(String, Vec<String>)> = Vec::with_capacity(items.len());
+        let mut seen_v: Vec<String> = Vec::new();
+        for item in items.iter() {
+            let pair = match item {
+                Val::List(l) if l.borrow().len() == 2 => l.borrow().clone(),
+                _ => return Err(err("类型错误", "$造枚举 的变体格式不对（内部生成，不该出错）")),
+            };
+            let vname = match &pair[0] {
+                Val::Str(s) => s.to_string(),
+                _ => return Err(err("类型错误", "$造枚举 的变体名不对（内部生成，不该出错）")),
+            };
+            if seen_v.contains(&vname) {
+                return Err(err("类型错误", format!("「{name}」里变体「{vname}」写重了")));
+            }
+            seen_v.push(vname.clone());
+            let fitems = match &pair[1] {
+                Val::List(l) => l.borrow().clone(),
+                _ => return Err(err("类型错误", "$造枚举 的字段表不对（内部生成，不该出错）")),
+            };
+            let mut fnames: Vec<String> = Vec::with_capacity(fitems.len());
+            let mut seen_f: Vec<String> = Vec::new();
+            for fi in fitems.iter() {
+                let fname = match fi {
+                    Val::Str(s) => s.to_string(),
+                    _ => return Err(err("类型错误", "$造枚举 的字段名不对（内部生成，不该出错）")),
+                };
+                if seen_f.contains(&fname) {
+                    return Err(err("类型错误", format!("变体「{vname}」里字段「{fname}」写了两次")));
+                }
+                seen_f.push(fname.clone());
+                fnames.push(fname);
+            }
+            raw.push((vname, fnames));
+        }
+        Ok(Val::EnumClass(EnumClass::new(Rc::from(name.as_str()), raw)))
+    }));
     m.insert("长度".to_string(), crate::builtin("长度", |args, vm| {
         need_builtin_args("长度", args, 1, 1)?;
         match &args[0] {
@@ -9364,6 +9706,11 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
                 Ok(Val::Str(format!("{} 实例", inst.borrow().class.name).as_str().into()))
             }
             Val::Record(r) => Ok(Val::Str((&*r.class.name).into())),
+            Val::Variant(v) => Ok(Val::Str(
+                format!("{} 实例", v.enum_cls.name).as_str().into())),
+            Val::EnumClass(ec) => Ok(Val::Str(
+                format!("枚举 {}", ec.name).as_str().into())),
+            Val::VariantCtor(_) => Ok(Val::Str("变体构造器".into())),
             v => Ok(Val::Str(类型名(v).into())),
         }
     }));
@@ -9652,6 +9999,15 @@ pub(crate) fn new_builtins() -> HashMap<String, Val> {
         if let Val::RecordClass(rc) = &args[1] {
             return Ok(Val::Bool(matches!(&args[0], Val::Record(r)
                 if Rc::ptr_eq(&r.class, rc))));
+        }
+        // M368：枚举类型 / 变体构造器
+        if let Val::EnumClass(ec) = &args[1] {
+            return Ok(Val::Bool(matches!(&args[0], Val::Variant(v)
+                if Rc::ptr_eq(&v.enum_cls, ec))));
+        }
+        if let Val::VariantCtor(ctor) = &args[1] {
+            return Ok(Val::Bool(matches!(&args[0], Val::Variant(v)
+                if Rc::ptr_eq(&v.enum_cls, &ctor.enum_cls) && v.idx == ctor.idx)));
         }
         let cls = match &args[1] {
             Val::Class(c) => c,
@@ -10022,7 +10378,7 @@ pub(crate) fn reject_kwargs(target: &str, knames: &[String]) -> Result<(), Jishi
 /// 查不到 / 映射不了的四种情形与 Node 侧 `R.mapKwargs` 逐条对齐：
 /// 名字对不上、被给两次、缺必填、**跳过了前面的可选参数**（宿主按位置调用，
 /// 中间留空就得补 `空` 顶上，而 `空` 未必等价于「不给」，所以宁可报错也不猜）。
-fn map_kwargs(qualified: &str, args: &[Val], knames: &[String], kwvals: &[Val])
+pub(crate) fn map_kwargs(qualified: &str, args: &[Val], knames: &[String], kwvals: &[Val])
     -> Result<Vec<Val>, JishiError> {
     if knames.is_empty() {
         return Ok(args.to_vec());
@@ -10260,6 +10616,43 @@ pub(crate) fn get_attr(obj: Val, attr: &str, line: i64, col: i64)
             "类型错误",
             format!("记录类型「{}」没有属性「{}」", c.name, attr),
             format!("造一个记录：{}(…)，字段在记录值上读（甲.字段名）", c.name))),
+        Val::EnumClass(ec) => {
+            if let Some(idx) = ec.index.get(attr).copied() {
+                return Ok(Val::VariantCtor(Rc::new(VariantCtor {
+                    enum_cls: Rc::clone(&ec), idx,
+                })));
+            }
+            let names: Vec<&str> = ec.variants.iter().map(|v| v.name.as_ref()).collect();
+            Err(err_with_hint(
+                "类型错误",
+                format!("枚举「{}」没有变体「{}」", ec.name, attr),
+                format!("枚举「{}」的变体：{}", ec.name, names.join("、"))))
+        }
+        Val::Variant(v) => {
+            let vd = &v.enum_cls.variants[v.idx];
+            if let Some(i) = vd.field_index.get(attr).copied() {
+                return Ok(v.values[i].clone());
+            }
+            if attr == "改" {
+                return Ok(Val::BoundMethod(Rc::new(BoundMethod::Builtin {
+                    name: "改".to_string(),
+                    receiver: Box::new(Val::Variant(Rc::clone(&v))),
+                    line, col,
+                })));
+            }
+            let label = variant_label(&v.enum_cls, v.idx);
+            Err(err_with_hint(
+                "类型错误",
+                format!("枚举变体「{label}」没有字段「{attr}」"),
+                variant_fields_text_hint(&label, &vd.fields)))
+        }
+        Val::VariantCtor(ctor) => {
+            let label = variant_label(&ctor.enum_cls, ctor.idx);
+            Err(err_with_hint(
+                "类型错误",
+                format!("变体构造器「{label}」没有属性「{attr}」"),
+                format!("构造变体值：{label}(…)，字段在变体值上读（甲.字段名）")))
+        }
         // `超()`（M56）：从**定义类的基类**起找，方法绑定**原实例**。
         // 与 Python 侧 `get_attr` 同语义（那边看 `obj.defining.base`）。
         Val::Super(sp) => {
@@ -10398,6 +10791,17 @@ pub(crate) fn set_attr(obj: Val, attr: &str, val: Val) -> Result<(), JishiError>
             "类型错误",
             format!("记录「{}」不可变，不能改字段「{}」", r.class.name, attr),
             format!("要改字段用 甲.改({} = 新值) 生成一个新记录", attr))),
+        Val::Variant(v) => {
+            let label = variant_label(&v.enum_cls, v.idx);
+            Err(err_with_hint(
+                "类型错误",
+                format!("枚举值「{label}」不可变，不能改字段「{attr}」"),
+                format!("要改字段用 甲.改({attr} = 新值) 生成一个新值")))
+        }
+        Val::EnumClass(ec) => Err(err_with_hint(
+            "类型错误",
+            format!("枚举类型「{}」不可改，不能给变体「{attr}」赋值", ec.name),
+            "变体由声明固定，构造写 名字.变体(…)".to_string())),
         _ => Err(err("类型错误", "不能给这个对象赋值属性")),
     }
 }
@@ -11638,6 +12042,8 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: &str,
             (Val::Native(o), _) => native_call(&name, o, host, args),
             // -- 精确小数方法（M29）--
             (Val::Dec(d), _) => dec_call(&name, &d, args),
+            // -- 枚举变体的「改」（M368；命名参数走 VM CALL 的分支）--
+            (Val::Variant(v), "改") => variant_update(&v, args, &[], &[], 0, 0),
             _ => Err(err("类型错误", format!("「{name}」方法调用未实现"))),
         }
     }

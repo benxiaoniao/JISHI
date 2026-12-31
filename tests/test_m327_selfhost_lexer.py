@@ -165,7 +165,7 @@ def test_全部跟踪jsh的token流与参考逐项一致(全量产物):
 def test_词法错误语料的诊断与参考逐字一致(全量产物):
     rels, out = 全量产物
     错误们 = [r for r in rels if r.startswith("tests/error_cases/")]
-    assert len(错误们) == 103, f"错误语料应为 103 个，实得 {len(错误们)}"
+    assert len(错误们) == 106, f"错误语料应为 106 个，实得 {len(错误们)}"
     命中 = {}
     for rel in 错误们:
         got = json.loads((out / f"{C.corpus_id(rel)}.json").read_text(encoding="utf-8"))
@@ -201,7 +201,7 @@ def test_conformance比较器认可自举产物_tokens全绿(全量产物):
     r = _跑([sys.executable, str(ROOT / "tools" / "conformance.py"),
             "compare", "--from", str(out), "--stage", "tokens"])
     assert r["rc"] == 0, (r["out"] + r["err"])[-1200:]
-    assert "222/222" in r["out"], r["out"][:500]
+    assert "226/226" in r["out"], r["out"][:500]
     assert "全部一致" in r["out"], r["out"][:500]
 
 

@@ -1507,14 +1507,22 @@ impl Walker {
                 crate::make_record(&rc, &args, &knames, &kwvals,
                                    line.unwrap_or(0), col.unwrap_or(0))
             }
+            // M368：调用枚举变体构造器 = 造变体值
+            Val::VariantCtor(ctor) => {
+                let (line, col) = self.at(n);
+                crate::make_variant(&ctor, &args, &knames, &kwvals,
+                                    line.unwrap_or(0), col.unwrap_or(0))
+            }
             // 内建：走**共用**的那一张表（`new_builtins`）—— 「内建调用接上」这一步的
             // 全部意义就在这里：`长度` / `范围` / `最大` / `打印` … 都只有一份实现，
             // 字节码 VM 与树遍历执行器**不能**各写一套。
             Val::Builtin(bd) => {
-                // 内建（除宿主内部 `map_kwargs` 那几个）不接受关键字实参 ——
-                // 明确报，不静默丢。
+                // 命名参数映射回位置参数（M51/M368）—— 与字节码 VM 同一份
+                // `map_kwargs`（标准库 `json.转文本(x, 缩进=2)` 这类靠它）；
+                // 映射不了的照样明确报错。
                 if !knames.is_empty() {
-                    return Err(self.unimpl("给内建传关键字实参", n));
+                    let mapped = crate::map_kwargs(&bd.name, &args, &knames, &kwvals)?;
+                    return (bd.f)(&mapped, self);
                 }
                 (bd.f)(&args, self)
             }
@@ -1525,6 +1533,19 @@ impl Walker {
                 let BoundMethod::Builtin { name, receiver, line, col } = (*bm).clone();
                 // M320：记录的「改」收命名参数 ⇒ 直接走共用的 record_update
                 if name == "改" {
+                    if let Val::Variant(rv) = receiver.as_ref() {
+                        let out = crate::variant_update(rv, &args, &knames, &kwvals, 0, 0);
+                        return match out {
+                            Ok(v) => Ok(v),
+                            Err(mut e) => {
+                                if e.line.is_none() && line > 0 {
+                                    e.line = Some(line);
+                                    e.col = Some(col);
+                                }
+                                Err(e)
+                            }
+                        };
+                    }
                     if let Val::Record(r) = receiver.as_ref() {
                         let out = crate::record_update(r, &args, &knames, &kwvals, 0, 0);
                         return match out {
@@ -1914,6 +1935,7 @@ impl BuiltinHost for Walker {
             Val::WalkFn(f) => self.call_walk_fn(f, args, &[], &[], None),
             Val::Class(c) => self.make_instance(*c, args),
             Val::RecordClass(rc) => crate::make_record(&rc, &args, &[], &[], 0, 0),
+            Val::VariantCtor(ctor) => crate::make_variant(&ctor, &args, &[], &[], 0, 0),
             Val::BoundMethod(bm) => {
                 let BoundMethod::Builtin { name, receiver, line, col } = (*bm).clone();
                 match call_builtin_method(self, &name, *receiver, &args) {

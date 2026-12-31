@@ -95,6 +95,9 @@ pub fn 值标签(v: &crate::Val) -> &'static str {
         Val::Instance(_) => "实例",
         Val::Record(_) => "记录",
         Val::RecordClass(_) => "记录类",
+        Val::Variant(_) => "枚举值",
+        Val::EnumClass(_) => "枚举类",
+        Val::VariantCtor(_) => "变体构造器",
         Val::Module(..) => "模块",
         Val::Builtin(_) => "内建函数",
         Val::ExcType(_) => "异常类型",
@@ -116,6 +119,8 @@ pub fn 调用目标(v: &crate::Val) -> String {
         Val::Builtin(b) => format!("内建#{}", b.name),
         Val::Class(c) => format!("类#{}", c.name),
         Val::RecordClass(rc) => format!("记录类#{}", rc.name),
+        Val::EnumClass(ec) => format!("枚举类#{}", ec.name),
+        Val::VariantCtor(ctor) => format!("变体#{}", crate::variant_label(&ctor.enum_cls, ctor.idx)),
         Val::UserMethod { func, .. } => format!("代码#{}", func.code_idx),
         Val::BoundMethod(bm) => match bm.as_ref() {
             crate::BoundMethod::Builtin { name, .. } => format!("方法#{}", name),
@@ -137,6 +142,7 @@ pub fn 形状标签(v: &crate::Val) -> Option<String> {
         }
         Val::Record(r) => Some(format!("记录:{}", r.class.name)),
         Val::RecordClass(rc) => Some(format!("记录类:{}", rc.name)),
+        Val::Variant(v) => Some(format!("枚举值:{}", crate::variant_label(&v.enum_cls, v.idx))),
         Val::List(_) => Some("列表".to_string()),
         Val::Dict(_) => Some("字典".to_string()),
         Val::Set(_) => Some("集合".to_string()),

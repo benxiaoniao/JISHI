@@ -113,6 +113,35 @@ class _打印:
     # 各类语句
     # ------------------------------------------------------------------
     def _Assign(self, n: A.Assign, 层级: int, 前: str) -> None:
+        # 🔴 **M368：带载荷枚举的还原** —— `枚举 表达式：` 在 parser 里**脱糖**成
+        #    `表达式 = $造枚举("表达式", [["数字", ["值"]], …])`，`$造枚举` 是
+        #    内部保留名（`$` 词法器判非法）。printer 不还原就会输出带 `$` 的源码，
+        #    重新解析直接 E0105。认法：目标 Name + 值是对 `$造枚举` 的调用、
+        #    恰好两个参数（枚举名、变体表）。变体表每项是 `[变体名, [字段名…]]`。
+        if (isinstance(n.target, A.Name) and isinstance(n.value, A.Call)
+                and isinstance(n.value.func, A.Name)
+                and n.value.func.id == "$造枚举"
+                and len(n.value.args) == 2 and not n.value.keywords
+                and isinstance(n.value.args[0], A.Str)
+                and isinstance(n.value.args[1], A.List)):
+            变体们 = []
+            认得出 = True
+            for 项 in n.value.args[1].elements:
+                if (not isinstance(项, A.List) or len(项.elements) != 2
+                        or not isinstance(项.elements[0], A.Str)
+                        or not isinstance(项.elements[1], A.List)
+                        or not all(isinstance(f, A.Str)
+                                   for f in 项.elements[1].elements)):
+                    认得出 = False
+                    break
+                名 = 项.elements[0].value
+                字段 = [f.value for f in 项.elements[1].elements]
+                变体们.append(名 if not 字段 else f"{名}({', '.join(字段)})")
+            if 认得出:
+                self.行们.append(f"{前}枚举 {n.value.args[0].value}{冒号}")
+                for 行 in 变体们:
+                    self.行们.append(f"{前}{缩进}{行}")
+                return
         # 🔴 **只有「声明新名字」才带 `令`**。
         #    `字典["k"] = 1` / `对象.字段 = 1` 是**对已有东西赋值**，写 `令` 是错的
         #    （解析回来会报「需要赋值符号」—— 闸门第一次跑就撞上了这条）。

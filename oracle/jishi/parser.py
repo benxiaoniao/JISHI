@@ -749,87 +749,170 @@ class Parser:
     # M367：记录解构（令）与记录模式（情形 拆）—— 解析期脱糖
     # ------------------------------------------------------------------
     def _parse_record_pattern(self, mode: str, seen_bindings: Optional[set] = None):
-        """解析一条记录模式：`点(横=甲, 纵=乙)`（只收命名字段，不做位置绑定）。
+        """解析一条记录模式或枚举变体模式（M367 / M368）。
 
-        mode = "bind"（`令` 解构：字段值只能是绑定名 / `_` / 嵌套记录模式）
-             = "match"（`情形 拆`：字段值可以是绑定名 / `_`/`其他` / 字面量 / 嵌套记录模式）
+        记录：`点(横=甲, 纵=乙)`
+        变体：`表达式.数字(值=甲)`（`情形 拆` 里可省略括号 `表达式.数字`，只看标签）
 
-        返回 {"type": 记录类型名, "fields": [(字段名, 种类, 值), …]}，
-        种类 ∈ {"bind", "wildcard", "literal", "record"}。
+        mode = "bind"（`令` 解构）/ "match"（`情形 拆`）。
+        返回 {"kind": "record", "type": …, "fields": …} 或
+             {"kind": "variant", "enum": …, "variant": …, "fields": …}；
+        fields 项 = (字段名, 种类, 值)，种类 ∈ {"bind","wildcard","literal","record"}。
         """
         if seen_bindings is None:
             seen_bindings = set()
         type_tok = self._expect_name("记录类型名")
-        self._expect_op("(")
-        fields = []
+        kind = "record"
+        enum_name = ""
+        variant_name = ""
+        if self._at_op("."):
+            self._next()                               # .
+            var_tok = self._expect_name("变体名")
+            kind = "variant"
+            enum_name = type_tok.value
+            variant_name = var_tok.value
+            label = f"{enum_name}.{variant_name}"
+        else:
+            label = type_tok.value
+        is_var = kind == "variant"
+        fields: list = []
         seen_fields: set = set()
-        if not self._at_op(")"):
-            while True:
-                field_tok = self._expect_name("字段名")
-                fname = field_tok.value
-                if fname in seen_fields:
-                    self._err(ParseUnexpectedError,
-                              f"字段「{fname}」在记录模式里写了两次",
-                              hint="同一记录模式里每个字段只写一次",
-                              tok=field_tok)
-                seen_fields.add(fname)
-                if not self._at_op("="):
-                    if mode == "bind":
-                        msg = f"「令」的记录解构要按字段名写：「{fname} = 变量」"
-                        hint = ("例如：令 点(横=甲, 纵=乙) = 某点"
-                                "（不按位置绑定）")
-                    else:
-                        msg = f"记录模式要按字段名写：「{fname} = 值」"
-                        hint = ("例如：情形 拆 点(横=0, 纵=乙)："
-                                "（不按位置匹配）")
-                    self._err(ParseUnexpectedError, msg, hint=hint,
-                              tok=field_tok)
-                self._next()                       # =
-                t = self._peek()
-                if t.type == "NAME":
-                    if (self._peek(1).type == "OP"
-                            and self._peek(1).value == "("):
-                        sub = self._parse_record_pattern(mode, seen_bindings)
-                        fields.append((fname, "record", sub))
-                    else:
-                        self._next()
-                        if mode == "match" and t.value in ("_", "其他"):
-                            fields.append((fname, "wildcard", None))
-                        elif t.value == "_":
-                            fields.append((fname, "wildcard", None))
+
+        def parse_fields() -> bool:
+            if not self._at_op("("):
+                return False
+            self._next()                               # (
+            if not self._at_op(")"):
+                while True:
+                    field_tok = self._expect_name("字段名")
+                    fname = field_tok.value
+                    if fname in seen_fields:
+                        where = "枚举模式" if is_var else "记录模式"
+                        hint = ("同一枚举模式里每个字段只写一次" if is_var
+                                else "同一记录模式里每个字段只写一次")
+                        self._err(ParseUnexpectedError,
+                                  f"字段「{fname}」在{where}里写了两次",
+                                  hint=hint,
+                                  tok=field_tok)
+                    seen_fields.add(fname)
+                    if not self._at_op("="):
+                        if mode == "bind":
+                            who = "枚举解构" if is_var else "记录解构"
+                            msg = f"「令」的{who}要按字段名写：「{fname} = 变量」"
+                            if is_var:
+                                hint = f"例如：令 {label}({fname} = 甲) = 某值"
+                            else:
+                                hint = ("例如：令 点(横=甲, 纵=乙) = 某点"
+                                        "（不按位置绑定）")
                         else:
-                            if t.value in seen_bindings:
-                                self._err(
-                                    ParseUnexpectedError,
-                                    f"变量「{t.value}」在记录模式里绑定了两次",
-                                    hint="同一个变量名在一条模式里只能绑定一次；"
-                                         "不要的字段写 _",
-                                    tok=t)
-                            seen_bindings.add(t.value)
-                            fields.append((fname, "bind", t.value))
-                elif mode == "match" and self._at_pattern_literal():
-                    lit = self._parse_pattern_literal()
-                    fields.append((fname, "literal", lit))
-                else:
-                    if mode == "bind":
-                        msg = ("「令」解构里只能绑定变量、写 _ 丢弃，"
-                               "或嵌套记录模式")
-                        hint = ("要比较字段值请用 匹配 的「情形 拆 …」；"
-                                "例如：令 点(横=甲, 纵=_) = 某点")
+                            who = "枚举变体模式" if is_var else "记录模式"
+                            msg = f"{who}要按字段名写：「{fname} = 值」"
+                            if is_var:
+                                hint = f"例如：情形 拆 {label}({fname} = 甲)："
+                            else:
+                                hint = ("例如：情形 拆 点(横=0, 纵=乙)："
+                                        "（不按位置匹配）")
+                        self._err(ParseUnexpectedError, msg, hint=hint,
+                                  tok=field_tok)
+                    self._next()                       # =
+                    t = self._peek()
+                    if t.type == "NAME":
+                        nxt = self._peek(1)
+                        nested = (nxt.type == "OP" and nxt.value == "(")
+                        if not nested and nxt.type == "OP" and nxt.value == ".":
+                            nested = self._peek(2).type == "NAME"
+                        if nested:
+                            sub = self._parse_record_pattern(mode, seen_bindings)
+                            fields.append((fname, "record", sub))
+                        else:
+                            self._next()
+                            if mode == "match" and t.value in ("_", "其他"):
+                                fields.append((fname, "wildcard", None))
+                            elif t.value == "_":
+                                fields.append((fname, "wildcard", None))
+                            else:
+                                if t.value in seen_bindings:
+                                    where = "枚举模式" if is_var else "记录模式"
+                                    self._err(
+                                        ParseUnexpectedError,
+                                        f"变量「{t.value}」在{where}里绑定了两次",
+                                        hint="同一个变量名在一条模式里只能绑定一次；"
+                                             "不要的字段写 _",
+                                        tok=t)
+                                seen_bindings.add(t.value)
+                                fields.append((fname, "bind", t.value))
+                    elif mode == "match" and self._at_pattern_literal():
+                        lit = self._parse_pattern_literal()
+                        fields.append((fname, "literal", lit))
                     else:
-                        msg = ("记录模式里「字段 = 值」只能写变量名（绑定）、"
-                               "_ / 其他（忽略）、字面量（数字/文本/真/假/空）"
-                               "或嵌套记录模式")
-                        hint = "例如：情形 拆 点(横=0, 纵=乙)："
-                    self._err(ParseUnexpectedError, msg, hint=hint, tok=t)
-                if self._at_op(","):
-                    self._next()
-                    if self._at_op(")"):
-                        break
-                    continue
-                break
-        self._expect_op(")")
-        return {"type": type_tok.value, "fields": fields}
+                        if mode == "bind":
+                            if is_var:
+                                msg = ("「令」的枚举解构里只能绑定变量、写 _ 丢弃，"
+                                       "或嵌套模式")
+                                hint = f"例如：令 {label}(值 = 甲) = 某值"
+                            else:
+                                msg = ("「令」解构里只能绑定变量、写 _ 丢弃，"
+                                       "或嵌套记录模式")
+                                hint = ("要比较字段值请用 匹配 的「情形 拆 …」；"
+                                        "例如：令 点(横=甲, 纵=_) = 某点")
+                        else:
+                            if is_var:
+                                msg = ("枚举模式里「字段 = 值」只能写变量名（绑定）、"
+                                       "_ / 其他（忽略）、字面量（数字/文本/真/假/空）"
+                                       "或嵌套模式")
+                                hint = f"例如：情形 拆 {label}(值 = 甲)："
+                            else:
+                                msg = ("记录模式里「字段 = 值」只能写变量名（绑定）、"
+                                       "_ / 其他（忽略）、字面量（数字/文本/真/假/空）"
+                                       "或嵌套记录模式")
+                                hint = "例如：情形 拆 点(横=0, 纵=乙)："
+                        self._err(ParseUnexpectedError, msg, hint=hint, tok=t)
+                    if self._at_op(","):
+                        self._next()
+                        if self._at_op(")"):
+                            break
+                        continue
+                    break
+            self._expect_op(")")
+            return True
+
+        if not parse_fields():
+            if is_var:
+                if mode == "bind":
+                    self._err(ParseUnexpectedError,
+                              f"「令」的枚举解构要写字段：「{label}(字段 = 变量)」",
+                              hint=f"例如：令 {label}(值 = 甲) = 某值",
+                              tok=type_tok)
+                # match 模式允许省略括号：只看变体标签（不拆字段）
+            else:
+                self._expect_op("(")
+        if is_var:
+            return {"kind": "variant", "enum": enum_name,
+                    "variant": variant_name, "fields": fields}
+        return {"kind": "record", "type": type_tok.value, "fields": fields}
+
+    def _pattern_type_expr(self, pat, pos):
+        """模式对应的类型表达式：记录 → `点`；变体 → `表达式.数字`。"""
+        if pat.get("kind") == "variant":
+            return A.Attr(obj=A.Name(id=pat["enum"], **pos),
+                          attr=pat["variant"], attr_line=None,
+                          attr_col=None, **pos)
+        return A.Name(id=pat["type"], **pos)
+
+    def _pattern_label(self, pat) -> str:
+        if pat.get("kind") == "variant":
+            return f"{pat['enum']}.{pat['variant']}"
+        return pat["type"]
+
+    def _pattern_has_variant(self, pat) -> bool:
+        if pat is None:
+            return False
+        if pat.get("kind") == "variant":
+            return True
+        for _fname, kind, val in pat.get("fields", []):
+            if kind == "record" and self._pattern_has_variant(val):
+                return True
+        return False
 
     def _at_pattern_literal(self) -> bool:
         t = self._peek()
@@ -868,10 +951,10 @@ class Parser:
         self._err(ParseUnexpectedError, "这里需要一个字面量", tok=t)
 
     def _record_pattern_conditions(self, expr, pat, pos, conds, binds):
-        """收集记录模式的类型/字面量条件与绑定（深度优先、按书写顺序）。"""
+        """收集记录/变体模式的类型/字面量条件与绑定（深度优先、按书写顺序）。"""
         conds.append(A.Call(
             func=A.Name(id="是实例", **pos),
-            args=[expr, A.Name(id=pat["type"], **pos)],
+            args=[expr, self._pattern_type_expr(pat, pos)],
             keywords=[], **pos))
         for fname, kind, val in pat["fields"]:
             fattr = A.Attr(obj=expr, attr=fname, attr_line=None, attr_col=None,
@@ -886,9 +969,14 @@ class Parser:
             elif kind == "record":
                 self._record_pattern_conditions(fattr, val, pos, conds, binds)
 
-    def _record_bind_error_msg(self, type_name: str, expr, pos):
-        prefix = (f"记录解构「{type_name}」需要类型为「{type_name}」的记录，"
-                  f"但拿到「")
+    def _record_bind_error_msg(self, pat, expr, pos):
+        label = self._pattern_label(pat)
+        if pat.get("kind") == "variant":
+            prefix = (f"枚举解构「{label}」需要是「{label}」的变体，"
+                      f"但拿到「")
+        else:
+            prefix = (f"记录解构「{label}」需要类型为「{label}」的记录，"
+                      f"但拿到「")
         left = A.Str(value=prefix, **pos)
         got = A.Call(func=A.Name(id="类型", **pos), args=[expr],
                      keywords=[], **pos)
@@ -896,7 +984,7 @@ class Parser:
         return A.BinOp(left=inner, op="+", right=A.Str(value="」", **pos), **pos)
 
     def _desugar_record_binding(self, pat, rhs, start) -> list:
-        """`令 点(横=甲, 纵=乙) = 某点` 脱糖：
+        """`令 点(横=甲, 纵=乙) = 某点`（或变体 `令 表达式.数字(值=甲) = 某值`）脱糖：
 
             __记录_N__ = <右值>
             如果 非 是实例(__记录_N__, 点):
@@ -915,13 +1003,13 @@ class Parser:
                 op="非",
                 operand=A.Call(
                     func=A.Name(id="是实例", **pos),
-                    args=[expr, A.Name(id=p["type"], **pos)],
+                    args=[expr, self._pattern_type_expr(p, pos)],
                     keywords=[], **pos),
                 **pos)
             raise_stmt = A.Raise(
                 value=A.Call(
                     func=A.Name(id="类型错误", **pos),
-                    args=[self._record_bind_error_msg(p["type"], expr, pos)],
+                    args=[self._record_bind_error_msg(p, expr, pos)],
                     keywords=[], **pos),
                 **pos)
             out.append(A.If(branches=[(check, [raise_stmt])], orelse=None, **pos))
@@ -954,14 +1042,20 @@ class Parser:
                     hint="写成 令 甲, *余 = 列表（星号放中间或末尾），"
                          "或只收集全部：令 余 = 列表")
             # M367：`令 点(横=甲, 纵=乙) = 某点` —— 记录解构（解析期脱糖）
-            if (self._peek().type == "NAME"
-                    and self._peek(1).type == "OP"
-                    and self._peek(1).value == "("):
+            # M368：`令 表达式.数字(值=甲) = 某值` —— 枚举变体解构
+            _p1 = self._peek(1)
+            _is_destr = (self._peek().type == "NAME"
+                         and _p1.type == "OP"
+                         and (_p1.value == "("
+                              or (_p1.value == "."
+                                  and self._peek(2).type == "NAME")))
+            if _is_destr:
                 pat = self._parse_record_pattern("bind")
                 op_tok = self._peek()
                 if op_tok.type == "OP" and op_tok.value in _ASSIGN_OPS and op_tok.value != "=":
+                    who = "枚举解构" if pat.get("kind") == "variant" else "记录解构"
                     self._err(ParseUnexpectedError,
-                              "记录解构只能用「=」，不能用复合赋值", tok=op_tok)
+                              f"{who}只能用「=」，不能用复合赋值", tok=op_tok)
                 if not self._at_op("="):
                     self._err(ParseUnexpectedError,
                               f"这里需要一个赋值符号（=、+= 等），但看到了"
@@ -1876,6 +1970,7 @@ class Parser:
                                       value=A.Num(value=False, **pos), decl=True,
                                       **pos)]
         fallback: Optional[list] = None
+        any_variant = False
         n = len(cases)
         for i, (wildcard, patterns, guard, body, ctok, pat) in enumerate(cases):
             cpos = {"line": ctok.line, "col": ctok.col}
@@ -1893,6 +1988,8 @@ class Parser:
             not_flag = A.UnaryOp(op="非", operand=A.Name(id=flag, **cpos),
                                  **cpos)
             if pat is not None:
+                if self._pattern_has_variant(pat):
+                    any_variant = True
                 conds: list = []
                 binds: list = []
                 self._record_pattern_conditions(A.Name(id=tmp, **cpos), pat,
@@ -1934,50 +2031,83 @@ class Parser:
                 branches=[(A.UnaryOp(op="非", operand=A.Name(id=flag, **pos),
                                      **pos), fallback)],
                 orelse=None, **pos))
+        elif any_variant:
+            # M368：枚举变体匹配漏兜底且一条都没中 ⇒ 运行期「匹配不到」
+            prefix = A.Str(value="匹配不到：", **pos)
+            shown = A.Call(func=A.Name(id="$文本", **pos),
+                           args=[A.Name(id=tmp, **pos)], keywords=[], **pos)
+            suffix = A.Str(
+                value=" 没有匹配上任何情形，也没有写「情形 其他」兜底", **pos)
+            msg = A.BinOp(
+                left=A.BinOp(left=prefix, op="+", right=shown, **pos),
+                op="+", right=suffix, **pos)
+            raise_stmt = A.Raise(
+                value=A.Call(func=A.Name(id="值错误", **pos),
+                             args=[msg], keywords=[], **pos),
+                **pos)
+            out.append(A.If(
+                branches=[(A.UnaryOp(op="非",
+                                     operand=A.Name(id=flag, **pos), **pos),
+                           [raise_stmt])],
+                orelse=None, **pos))
         return out
 
-    # 枚举（M34.2）
+    # 枚举（M34.2；M368 带载荷变体）
     def _parse_enum(self):
-        """`枚举 <名字>：` —— **解析期脱糖**成「类 + 成员实例」，不新增 AST 节点。
+        """`枚举 <名字>：` —— 解析期脱糖，不新增 AST 节点/操作码。
 
-            enum 颜色:
-                红 = 1
-                绿 = 2
+        旧写法（成员 `红 = 1` 或自动编号的裸名字）：照旧脱糖成「类 + 成员实例」，
+        AST 与行为逐字节不变（M34.2）。
 
-        脱糖成：
+        带载荷写法（M368）：只要有一个成员写成 `变体(字段…)`，整个枚举按
+        「变体类型」脱糖成：
 
-            类 颜色：
-                函数 初始化(自身, 名字, 值)：
-                    自身.名字 = 名字
-                    自身.值 = 值
-                函数 文本(自身)：
-                    返回 "颜色." + 自身.名字
-            颜色.红 = 新建 颜色("红", 1)
-            颜色.绿 = 新建 颜色("绿", 2)
-            颜色.全部 = [颜色.红, 颜色.绿]
+            <名字> = $造枚举("<名字>", [["数字", ["值"]], ["加法", ["左", "右"]], ["空", []]])
 
-        为什么成员是**实例**而不是普通值：这样 `打印(颜色.红)` 给
-        `颜色.红`（靠 `文本()` 方法，M27 已支持），还能取 `.名字` / `.值`。
-        若成员直接是 `1`，打印出来就是 `1`，枚举「用名字代替魔法数字」的
-        意义就没了一半。
-
-        `==` 按身份（同一次创建即相等），与 Python 的 Enum 一致：
-        `颜色.红 == 颜色.红` 为真、`颜色.红 == 1` 为假。
-        `颜色.全部` 是给 `遍历` 用的清单——**类对象本身不可遍历**
-        （`迭代()` 是实例方法），所以给一份清单更顺手。
+        `$造枚举` 是内部内建（runtime 里造变体类型对象）；构造写
+        `名字.变体(…)`，匹配写 `情形 拆 名字.变体(字段 = 模式)：`。
         """
         start = self._next()                       # 枚举
         name_tok = self._expect_name("枚举名")
         self._expect_colon("枚举")
-        members = self._parse_enum_members()
-        if not members:
+        entries = self._parse_enum_members()
+        if not entries:
             self._err(ParseBlockError,
                       "「枚举」里至少要写一个成员",
                       hint=_ENUM_HINT, tok=start)
+        if any(kind == "variant" for kind, _tok, _val in entries):
+            return self._desugar_enum_variants(name_tok.value, entries,
+                                               start, name_tok)
+        # 旧写法：照原来的「自动编号」展开与报错，AST/诊断逐字节不变
+        members: list = []
+        next_auto: Optional[int] = 1
+        for kind, mtok, value in entries:
+            if kind == "value":
+                v = getattr(value, "value", None)
+                if (isinstance(value, A.Num) and isinstance(v, int)
+                        and not isinstance(v, bool)):
+                    next_auto = v + 1
+                else:
+                    next_auto = None
+                members.append((mtok, value))
+            else:                                  # 裸成员：自动编号
+                if next_auto is None:
+                    self._err(ParseUnexpectedError,
+                              f"成员「{_tok_text(mtok)}」要写值",
+                              hint="上一个成员的值不是整数，没法自动编号，"
+                                   "所以这里要写成「名字 = 值」",
+                              tok=mtok)
+                members.append((mtok, A.Num(
+                    value=next_auto, line=mtok.line, col=mtok.col)))
+                next_auto += 1
         return self._desugar_enum(name_tok.value, members, start, name_tok)
 
     def _parse_enum_members(self) -> list:
-        """解析枚举体：每行 `成员 = 值`，或只写 `成员` 让值自动编号。"""
+        """解析枚举体：返回 [(种类, 名字 token, 载荷), …]。
+
+        种类 = "value"（`成员 = 值`）/ "unit"（裸成员，旧枚举自动编号）/
+               "variant"（`成员(字段, …)`，M368 带载荷变体）。
+        """
         if not self._at("NEWLINE"):
             self._err(ParseBlockError,
                       "「枚举」后面必须换行，然后缩进写成员",
@@ -1988,8 +2118,7 @@ class Parser:
                       "「枚举」需要一个代码块：换行缩进，写「成员 = 值」",
                       hint=_ENUM_HINT)
         self._next()                               # INDENT
-        members: list = []                         # [(名字 token, 值节点)]
-        next_auto: Optional[int] = 1
+        entries: list = []
         while not self._at("DEDENT") and not self._at("EOF"):
             if self._at("NEWLINE"):
                 self._next()
@@ -1997,30 +2126,75 @@ class Parser:
             mtok = self._expect_name("成员名")
             if self._at_op("="):
                 self._next()
-                value = self._parse_expr()
-                # 值是整数字面量才允许后面的成员自动接着编号
-                v = getattr(value, "value", None)
-                if (isinstance(value, A.Num) and isinstance(v, int)
-                        and not isinstance(v, bool)):
-                    next_auto = v + 1
-                else:
-                    next_auto = None
-                members.append((mtok, value))
+                entries.append(("value", mtok, self._parse_expr()))
+            elif self._at_op("("):
+                self._next()                       # (
+                fields: list = []
+                seen: set = set()
+                if not self._at_op(")"):
+                    while True:
+                        ftok = self._expect_name("字段名")
+                        fname = ftok.value
+                        if fname in seen:
+                            self._err(ParseUnexpectedError,
+                                      f"变体「{mtok.value}」里字段「{fname}」写了两次",
+                                      hint="同一个变体里每个字段只能声明一次",
+                                      tok=ftok)
+                        if self._at_op(":"):
+                            self._err(ParseUnexpectedError,
+                                      "枚举成员字段只写字段名，不写类型标注",
+                                      hint="例如：数字(值)",
+                                      tok=self._peek())
+                        seen.add(fname)
+                        fields.append(fname)
+                        if self._at_op(","):
+                            self._next()
+                            if self._at_op(")"):
+                                break
+                            continue
+                        break
+                self._expect_op(")")
+                entries.append(("variant", mtok, fields))
             else:
-                if next_auto is None:
-                    self._err(ParseUnexpectedError,
-                              f"成员「{_tok_text(mtok)}」要写值",
-                              hint="上一个成员的值不是整数，没法自动编号，"
-                                   "所以这里要写成「名字 = 值」",
-                              tok=mtok)
-                members.append((mtok, A.Num(
-                    value=next_auto, line=mtok.line, col=mtok.col)))
-                next_auto += 1
+                entries.append(("unit", mtok, None))
             if self._at("NEWLINE"):
                 self._next()
         if self._at("DEDENT"):
             self._next()
-        return members
+        return entries
+
+    def _desugar_enum_variants(self, name: str, entries: list,
+                               start, name_tok) -> list:
+        """M368 带载荷枚举脱糖（解析期）：`<名字> = $造枚举("<名字>", [[变体, [字段…]], …])`。"""
+        pos = {"line": start.line, "col": start.col}
+        seen_vars: set = set()
+        variants: list = []
+        for kind, mtok, payload in entries:
+            if kind == "value":
+                self._err(ParseUnexpectedError,
+                          "带字段的枚举里成员只写「名字」或「名字(字段…)」，不写「= 值」",
+                          hint="例如：\n枚举 表达式：\n    数字(值)\n    空",
+                          tok=mtok)
+            vname = mtok.value
+            if vname in seen_vars:
+                self._err(ParseUnexpectedError,
+                          f"「{name}」里变体「{vname}」写重了",
+                          hint="同一个枚举里每个变体只能声明一次",
+                          tok=mtok)
+            seen_vars.add(vname)
+            flist = payload if kind == "variant" else []
+            variants.append(A.List(elements=[
+                A.Str(value=vname, **pos),
+                A.List(elements=[A.Str(value=f, **pos) for f in flist],
+                       **pos),
+            ], **pos))
+        call = A.Call(
+            func=A.Name(id="$造枚举", **pos),
+            args=[A.Str(value=name, **pos),
+                  A.List(elements=variants, **pos)],
+            keywords=[], **pos)
+        return [A.Assign(target=A.Name(id=name, **pos), op="=",
+                         value=call, decl=True, **pos)]
 
     def _desugar_enum(self, cls_name: str, members: list, start, name_tok) -> list:
         pos = {"line": start.line, "col": start.col}
@@ -2068,6 +2242,7 @@ class Parser:
             target=A.Attr(obj=A.Name(id=cls_name, **pos), attr="全部", **pos),
             op="=", value=A.List(elements=refs, **pos), **pos))
         return out
+
 
     # -- 块 ----------------------------------------------------------------
 

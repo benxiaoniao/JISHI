@@ -9,41 +9,41 @@
       "frontend/src/lib.rs": "c6978a0d2c5e8c039a616abc82a516961e126ab7e5070a2b6a2f3c0ae5226053",
       "frontend/src/localpkg.rs": "734c9d3c32f63b31578ebc64a0a15f22dc16de537d4f4833c7a9ec0819c377e6",
       "frontend/src/opcodes.rs": "a35ed81c2fa64609c6d6465568e0432d52f7f577160533d9d50de82dc6740866",
-      "frontend/src/parser.rs": "534b2b00695c8790c2210ba4324a73c98edfcce9dd2470362f42e29aa5475547",
+      "frontend/src/parser.rs": "3fb75d9600302afbf1c86352daea71385f0961f9a0d8a1af3caf782cc2f00407",
       "frontend/src/serialize.rs": "31945c9ac38fbf20a8321eb5e4b4b46ee82ba51b98872d0f4c3bc5fa1acd0eb9",
       "frontend/src/sha256.rs": "bfba955971b66f66a83c5b87038c3668639cd67f137e01c6f62a1466beb897ce",
       "frontend/src/tokenizer.rs": "8241fe2ba41926d2d4db375da6760c74aef4ecb0cc4cec8aa70b45526e59b5b5"
     },
     "目录": "frontend",
-    "聚合sha256": "38a6e3cfb9dfd11752b36e906739dd018302afc108292d876298d803b505c59b"
+    "聚合sha256": "9e4e587e7e83bf8a7e7221f41b1f20f6a3bae6b32af005dbe32a5fad7e975f7a"
   },
   "冻结于": "2026-12-23",
   "格式": "jishi-selfhost-seed",
   "版本": 1,
   "生成宿主": {
-    "sha256": "5d328df47616de909287e98ef315e3c3411911bbee41b8f829fe4cdba77f9b61",
+    "sha256": "aedecb3dcf011af095994eef45405b3bc223f15b98957f6494b7b99df200b2e6",
     "名": "jishi-rs",
     "平台": "win32-AMD64",
     "版本": "基石 jishi 0.4.1",
     "说明": "仅记录生成时本机宿主摘要（跨平台重建不逐字节相同，不作为 CI 闸门）。"
   },
   "种子": {
-    "sha256": "32df539a9d950dca2f3e86e0bb2386ccbeac41a632f91bc59646740277120f3d",
-    "字节": 1493363,
+    "sha256": "b1eb4a873a0f88c4aae83c701739c173140cd426c9712be80cf30e4bb8220918",
+    "字节": 1533262,
     "文件": "编译.jbc"
   },
   "自举源": {
     "selfhost/编译.jsh": {
-      "sha256": "29ce3090b327f103a2bc3e578daaa6c0cc5066ac24f5828cdfe0ede552792875",
-      "字节": 270586
+      "sha256": "46e58712ad8d41a4ca0ac15cdb5e0645d91ac2704b771f228f1af3bfe0249a0e",
+      "字节": 281122
     },
     "selfhost/词法.jsh": {
       "sha256": "bba972f83f99d696e216db3aeaf5f7bdf4a87a029dae0784789815a28dee32a5",
       "字节": 40100
     },
     "selfhost/语法.jsh": {
-      "sha256": "1421a97efe18f4808f08c0737599c04583dc53adf15d6130dc0622ecec83026b",
-      "字节": 149448
+      "sha256": "9b3b9ab2c09f3c36008c6bae4d49edb55d894deb57aa973a6d0f38ea84cf0a24",
+      "字节": 159984
     }
   },
   "说明": "M330 收工时由 Rust 前端 + 宿主编译 selfhost/编译.jsh 得到的 JBC（S1）。固定后不随之后的提交漂移；源码或 Rust 前端变化时须按最终口径重验并重冻。"

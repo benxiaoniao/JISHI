@@ -288,6 +288,21 @@ fn shadow_builtin(prog: &Node, sym: &Symbols) -> Vec<Issue> {
     }
 
     let inside = inside_def_ids(prog);
+    // M368：**类方法不算模块级函数绑定** —— 方法名只在类里、不会遮住模块内建。
+    //   旧枚举 `枚举 颜色：` 脱糖出的类带 `函数 文本(自身)`（显示用），
+    //   不挡掉的话用户一写旧枚举就收到「函数名「文本」遮蔽了内建函数「文本」」。
+    let mut method_ids: HashSet<usize> = HashSet::new();
+    for node in walk_nodes(prog) {
+        if node.kind == "ClassDef" {
+            let mut kids: Vec<&Node> = Vec::new();
+            child_nodes(node, &mut kids);
+            for k in kids {
+                if k.kind == "FuncDef" {
+                    method_ids.insert(pid(k));
+                }
+            }
+        }
+    }
     let mut out: Vec<Issue> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for (name, node, kind) in all_bindings(prog) {
@@ -296,6 +311,9 @@ fn shadow_builtin(prog: &Node, sym: &Symbols) -> Vec<Issue> {
             continue;
         }
         if !RESERVED_KINDS.contains(rk) || SHADOW_SKIP_KINDS.contains(&kind) {
+            continue;
+        }
+        if kind == "函数名" && method_ids.contains(&pid(node)) {
             continue;
         }
         if kind == "变量" && inside.contains(&pid(node)) {

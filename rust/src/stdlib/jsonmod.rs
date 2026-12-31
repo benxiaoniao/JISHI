@@ -34,6 +34,7 @@ fn reject_bytes(v: &Val) -> Result<(), JishiError> {
         }
         Val::Set(s) => { for x in s.borrow().to_items() { reject_bytes(&x)?; } Ok(()) }
         Val::Record(r) => { for x in r.values.iter() { reject_bytes(x)?; } Ok(()) }
+        Val::Variant(v) => { for x in v.values.iter() { reject_bytes(x)?; } Ok(()) }
         _ => Ok(()),
     }
 }
@@ -203,6 +204,65 @@ fn encode(v: &Val, indent: Option<usize>, depth: usize, out: &mut String) {
                 out.push_str(&quote(name));
                 out.push_str(": ");
                 encode(val, indent, inner, out);
+            }
+            if let Some(n) = indent {
+                out.push('\n');
+                out.push_str(&" ".repeat(n * depth));
+            }
+            out.push('}');
+        }
+        // M368：枚举变体 → {"变体": "表达式.数字", "字段": {"值": 3}}
+        Val::Variant(vv) => {
+            let label = crate::variant_label(&vv.enum_cls, vv.idx);
+            let fields = &vv.enum_cls.variants[vv.idx].fields;
+            let inner = depth + 1;
+            out.push('{');
+            if let Some(n) = indent {
+                out.push('\n');
+                out.push_str(&" ".repeat(n * inner));
+            }
+            out.push_str(&quote("变体"));
+            out.push_str(": ");
+            out.push_str(&quote(&label));
+            out.push(',');
+            match indent {
+                Some(n) => {
+                    out.push('\n');
+                    out.push_str(&" ".repeat(n * inner));
+                }
+                None => out.push(' '),
+            }
+            out.push_str(&quote("字段"));
+            out.push_str(": ");
+            if fields.is_empty() {
+                out.push_str("{}");
+            } else {
+                let inner2 = depth + 2;
+                out.push('{');
+                for (i, (name, val)) in fields.iter().zip(vv.values.iter()).enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    match indent {
+                        Some(n) => {
+                            out.push('\n');
+                            out.push_str(&" ".repeat(n * inner2));
+                        }
+                        None => {
+                            if i > 0 {
+                                out.push(' ');
+                            }
+                        }
+                    }
+                    out.push_str(&quote(name));
+                    out.push_str(": ");
+                    encode(val, indent, inner2, out);
+                }
+                if let Some(n) = indent {
+                    out.push('\n');
+                    out.push_str(&" ".repeat(n * inner));
+                }
+                out.push('}');
             }
             if let Some(n) = indent {
                 out.push('\n');

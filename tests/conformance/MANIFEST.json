@@ -69,7 +69,7 @@
   "类别计数": {
     "examples": 45,
     "frontend": 1,
-    "lang": 169,
+    "lang": 173,
     "stdlib": 7
   },
   "语料": [
@@ -900,6 +900,13 @@
       "路径": "tests/cases/66_记录解构与模式.jsh"
     },
     {
+      "id": "tests__cases__67_带载荷枚举",
+      "产物哈希": "sha256:1e63acd38ac7104f",
+      "内容哈希": "sha256:527f664ca653acab",
+      "类别": "lang",
+      "路径": "tests/cases/67_带载荷枚举.jsh"
+    },
+    {
       "id": "tests__error_cases__01_未定义名字",
       "产物哈希": "sha256:9158a8b7ffec53d0",
       "内容哈希": "sha256:68b1a07032a25887",
@@ -996,6 +1003,27 @@
       "内容哈希": "sha256:d04cafc4ecb6ce22",
       "类别": "lang",
       "路径": "tests/error_cases/104_记录解构_类型不对.jsh"
+    },
+    {
+      "id": "tests__error_cases__105_枚举变体_字段写重",
+      "产物哈希": "sha256:6be521d674947c2a",
+      "内容哈希": "sha256:7a74edaa9c025965",
+      "类别": "lang",
+      "路径": "tests/error_cases/105_枚举变体_字段写重.jsh"
+    },
+    {
+      "id": "tests__error_cases__106_枚举匹配_漏兜底",
+      "产物哈希": "sha256:c253c3936f1f4dee",
+      "内容哈希": "sha256:90d5be742b9f43c8",
+      "类别": "lang",
+      "路径": "tests/error_cases/106_枚举匹配_漏兜底.jsh"
+    },
+    {
+      "id": "tests__error_cases__107_枚举解构_类型不对",
+      "产物哈希": "sha256:9ef537501bafc5cc",
+      "内容哈希": "sha256:3c96c1079480a673",
+      "类别": "lang",
+      "路径": "tests/error_cases/107_枚举解构_类型不对.jsh"
     },
     {
       "id": "tests__error_cases__10_函数参数个数",
@@ -1628,5 +1656,5 @@
       "路径": "tests/frontend_cases/01_超范围整数.jsh"
     }
   ],
-  "语料数": 222
+  "语料数": 226
 }

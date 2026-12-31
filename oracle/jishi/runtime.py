@@ -216,6 +216,12 @@ def type_name(v) -> str:
         return v.cls.name
     if isinstance(v, JishiRecordClass):
         return "记录类型"
+    if isinstance(v, JishiEnumClass):
+        return f"枚举 {v.name}"
+    if isinstance(v, JishiVariantCtor):
+        return "变体构造器"
+    if isinstance(v, JishiVariant):
+        return f"{v.enum.name} 实例"
     if isinstance(v, JishiError):
         return "异常"
     # 标准库内部类型可以自带中文名（M33）：`表格._Table` 不然会漏成
@@ -858,6 +864,38 @@ def _b_exit_context(obj):
     return None
 
 
+def _b_make_enum(name, variants):
+    """内部用（M368）：`$造枚举("表达式", [["数字", ["值"]], …])` → 枚举类型对象。
+
+    由解析期脱糖 `枚举`（带载荷变体）发射；用户写不出 `$造枚举`。
+    `variants` 每项是 `[变体名, [字段名…]]`（保持声明顺序）。
+    """
+    if not isinstance(name, str) or not isinstance(variants, list):
+        raise RunTypeError("$造枚举 的参数不对（内部生成，不该出错）")
+    out = []
+    seen_v = set()
+    for item in variants:
+        if (not isinstance(item, list) or len(item) != 2
+                or not isinstance(item[0], str)
+                or not isinstance(item[1], list)):
+            raise RunTypeError("$造枚举 的变体格式不对（内部生成，不该出错）")
+        vname, fields = item
+        if vname in seen_v:
+            raise RunTypeError(f"「{name}」里变体「{vname}」写重了")
+        seen_v.add(vname)
+        seen_f = set()
+        fnames = []
+        for f in fields:
+            if not isinstance(f, str):
+                raise RunTypeError("$造枚举 的字段名不对（内部生成，不该出错）")
+            if f in seen_f:
+                raise RunTypeError(f"变体「{vname}」里字段「{f}」写了两次")
+            seen_f.add(f)
+            fnames.append(f)
+        out.append((vname, tuple(fnames)))
+    return JishiEnumClass(name, out)
+
+
 def _b_make_module(name, attrs):
     """内部用（M52）：`$造模块("统计", {…})` → 模块对象。
 
@@ -1389,6 +1427,18 @@ def _dump_text(v, 深度: int, 缩进: int = 0) -> str:
             for name, x in zip(v.cls.fields, v.values)
         ]
         return (f"{v.cls.name}(\n" + ",\n".join(items) + "\n" + 空 + ")")
+    if isinstance(v, JishiVariant):
+        label = v.label()
+        if not v.values:
+            return f"{label}()"
+        if 深度 <= 0:
+            return f"{label}(…)"
+        fields = v.fields()
+        items = [
+            内 + f"{name}: " + _dump_text(x, 深度 - 1, 缩进 + 2)
+            for name, x in zip(fields, v.values)
+        ]
+        return (f"{label}(\n" + ",\n".join(items) + "\n" + 空 + ")")
     return jishi_repr(v)
 
 
@@ -1546,6 +1596,11 @@ def _b_isinstance(value, cls):
         return type_name(value) == cls
     if isinstance(cls, JishiRecordClass):
         return isinstance(value, JishiRecord) and value.cls is cls
+    if isinstance(cls, JishiEnumClass):
+        return isinstance(value, JishiVariant) and value.enum is cls
+    if isinstance(cls, JishiVariantCtor):
+        return (isinstance(value, JishiVariant)
+                and value.enum is cls.enum and value.idx == cls.idx)
     if not isinstance(cls, JishiClass):
         hint = "用法：是实例(对象, 类名)"
         # 常见误用：第二参数写成内建转换函数（整数/文本…），想判断内建类型。
@@ -1623,6 +1678,9 @@ def new_builtins() -> dict[str, Any]:
         "$造模块": _Builtin(
             "$造模块", _b_make_module,
             "内部用：把「用基石写的标准库」的导出字典包成模块对象（M52）"),
+        "$造枚举": _Builtin(
+            "$造枚举", _b_make_enum,
+            "内部用：解析期脱糖出的带载荷枚举类型定义（M368）"),
         "长度": _Builtin("长度", _b_len, "取列表、文本等的长度"),
         "范围": _Builtin(
             "范围", _b_range,
@@ -2227,6 +2285,8 @@ def _record_field_hash(v) -> int:
     """
     if isinstance(v, JishiRecord):
         return hash(v)
+    if isinstance(v, JishiVariant):
+        return hash(v)
     if v is None:
         return hash(("空",))
     if isinstance(v, bool):
@@ -2341,6 +2401,201 @@ def record_update(rec: JishiRecord, args: list, kwargs: dict, *,
                 hint=f"记录「{cls.name}」的字段：{_记录字段列表(cls)}")
         values[i] = v
     return JishiRecord(cls, values)
+
+
+# ---------------------------------------------------------------------------
+# 带载荷枚举（M368）：枚举类型 / 变体构造器 / 变体值
+# ---------------------------------------------------------------------------
+
+class JishiEnumClass:
+    """带载荷枚举类型（`枚举 表达式：` 脱糖出的 `$造枚举(...)` 返回值）。
+
+    `variants` 是 `[(变体名, (字段名…), {字段名: 下标}), …]`，顺序即声明顺序。
+    `名字.变体` 取到构造器 `JishiVariantCtor`（可调用，造变体值）。
+    """
+
+    __slots__ = ("name", "variants", "index", "_ctors")
+    _jishi_type_name = "枚举类型"
+
+    def __init__(self, name, variants):
+        self.name = name
+        vs = []
+        index = {}
+        for i, (vname, fields) in enumerate(variants):
+            findex = {f: j for j, f in enumerate(fields)}
+            vs.append((vname, tuple(fields), findex))
+            index[vname] = i
+        self.variants = tuple(vs)
+        self.index = index
+        self._ctors = tuple(JishiVariantCtor(self, i) for i in range(len(vs)))
+
+    def __repr__(self):
+        return f"<枚举 {self.name}>"
+
+
+class JishiVariantCtor:
+    """`表达式.数字`：变体构造器（可调用，也是 `是实例(x, 表达式.数字)` 的判据）。"""
+
+    __slots__ = ("enum", "idx")
+    _jishi_type_name = "变体构造器"
+
+    def __init__(self, enum, idx):
+        self.enum = enum
+        self.idx = idx
+
+    @property
+    def vname(self):
+        return self.enum.variants[self.idx][0]
+
+    @property
+    def fields(self):
+        return self.enum.variants[self.idx][1]
+
+    def label(self):
+        return f"{self.enum.name}.{self.vname}"
+
+    def __repr__(self):
+        return self.label()
+
+
+def _变体字段提示(label, fields):
+    if fields:
+        return f"「{label}」的字段：{'、'.join(fields)}"
+    return f"「{label}」没有字段（构造写 {label}()）"
+
+
+class JishiVariant:
+    """带载荷枚举的变体值：不可变、值语义（`==` 按枚举+变体+字段值比）。"""
+
+    __slots__ = ("enum", "idx", "values")
+    _jishi_type_name = "实例"
+
+    def __init__(self, enum, idx, values):
+        self.enum = enum
+        self.idx = idx
+        self.values = tuple(values)
+
+    def label(self):
+        return f"{self.enum.name}.{self.enum.variants[self.idx][0]}"
+
+    def fields(self):
+        return self.enum.variants[self.idx][1]
+
+    def display(self):
+        label = self.label()
+        if not self.values:
+            return f"{label}()"
+        parts = ", ".join(jishi_repr(v) for v in self.values)
+        return f"{label}({parts})"
+
+    def __repr__(self):
+        return self.display()
+
+    __str__ = __repr__
+
+    def __eq__(self, other):
+        if not isinstance(other, JishiVariant):
+            return NotImplemented
+        if self.enum is not other.enum or self.idx != other.idx:
+            return False
+        return all(a == b for a, b in zip(self.values, other.values))
+
+    def __hash__(self):
+        fields = self.enum.variants[self.idx][1]
+        return hash((self.enum.name, self.enum.variants[self.idx][0], fields,
+                     tuple(_record_field_hash(v) for v in self.values)))
+
+
+class _VariantUpdater:
+    """`甲.改(字段 = 新值)` 的绑定结果（M368，与记录同名同风格）。"""
+
+    __slots__ = ("variant", "line", "col", "filename")
+    _jishi_type_name = "方法"
+
+    def __init__(self, variant, line, col, filename):
+        self.variant = variant
+        self.line = line
+        self.col = col
+        self.filename = filename
+
+    def __call__(self, *args, **kwargs):
+        try:
+            return variant_update(self.variant, list(args), kwargs,
+                                  line=self.line, col=self.col,
+                                  filename=self.filename)
+        except JishiError as e:
+            if e.filename == "<输入>" and self.filename:
+                e.filename = self.filename
+            if e.line is None and self.line is not None:
+                e.line, e.col = self.line, self.col
+            raise
+
+    def __repr__(self):
+        return "<方法 改>"
+
+
+def make_variant(ctor: JishiVariantCtor, args: list, kwargs: dict, *,
+                 line=None, col=None, filename="<输入>") -> JishiVariant:
+    """构造枚举变体值（位置参数按声明顺序 + 命名参数，可混用）。"""
+    enum = ctor.enum
+    vname, fields, findex = enum.variants[ctor.idx]
+    label = f"{enum.name}.{vname}"
+    n = len(fields)
+    if len(args) > n:
+        raise RunTypeError(
+            f"枚举变体「{label}」只有 {n} 个字段，但传了 {len(args)} 个位置参数",
+            line=line, col=col, filename=filename,
+            hint=_变体字段提示(label, fields))
+    missing = object()
+    values: list = list(args) + [missing] * (n - len(args))
+    for k, v in kwargs.items():
+        i = findex.get(k)
+        if i is None:
+            raise RunTypeError(
+                f"枚举变体「{label}」没有字段「{k}」",
+                line=line, col=col, filename=filename,
+                hint=_变体字段提示(label, fields))
+        if values[i] is not missing:
+            raise RunTypeError(
+                f"字段「{k}」传了两次（位置参数和命名参数）",
+                line=line, col=col, filename=filename,
+                hint="每个字段只传一次：按顺序传位置参数，或者写 字段名 = 值")
+        values[i] = v
+    miss = [fields[i] for i in range(n) if values[i] is missing]
+    if miss:
+        raise RunTypeError(
+            f"枚举变体「{label}」缺少字段：{'、'.join(miss)}",
+            line=line, col=col, filename=filename,
+            hint="按声明顺序传值，或者写 字段名 = 值")
+    return JishiVariant(enum, ctor.idx, values)
+
+
+def variant_update(var: JishiVariant, args: list, kwargs: dict, *,
+                   line=None, col=None, filename="<输入>") -> JishiVariant:
+    """`甲.改(字段 = 新值)`：返回换了指定字段的新变体值（原值不动）。"""
+    if args:
+        raise RunTypeError(
+            "「改」不收位置参数，要改哪个字段就写 字段名 = 新值",
+            line=line, col=col, filename=filename,
+            hint="例如：甲.改(行 = 2)")
+    if not kwargs:
+        raise RunTypeError(
+            "「改」至少要写一个字段",
+            line=line, col=col, filename=filename,
+            hint="例如：甲.改(行 = 2)")
+    enum = var.enum
+    vname, fields, findex = enum.variants[var.idx]
+    label = f"{enum.name}.{vname}"
+    values = list(var.values)
+    for k, v in kwargs.items():
+        i = findex.get(k)
+        if i is None:
+            raise RunTypeError(
+                f"枚举变体「{label}」没有字段「{k}」",
+                line=line, col=col, filename=filename,
+                hint=_变体字段提示(label, fields))
+        values[i] = v
+    return JishiVariant(enum, var.idx, values)
 
 
 class _BoundUserMethod:
@@ -2537,6 +2792,32 @@ def get_attr(obj, attr, *, line=None, col=None, filename="<输入>"):
             f"记录类型「{obj.name}」没有属性「{attr}」",
             line=line, col=col, filename=filename,
             hint=f"造一个记录：{obj.name}(…)，字段在记录值上读（甲.字段名）")
+    if isinstance(obj, JishiEnumClass):
+        idx = obj.index.get(attr)
+        if idx is not None:
+            return obj._ctors[idx]
+        names = "、".join(v[0] for v in obj.variants)
+        raise RunTypeError(
+            f"枚举「{obj.name}」没有变体「{attr}」",
+            line=line, col=col, filename=filename,
+            hint=f"枚举「{obj.name}」的变体：{names}")
+    if isinstance(obj, JishiVariant):
+        fields = obj.fields()
+        idx = fields.index(attr) if attr in fields else -1
+        if idx >= 0:
+            return obj.values[idx]
+        if attr == "改":
+            return _VariantUpdater(obj, line, col, filename)
+        label = obj.label()
+        raise RunTypeError(
+            f"枚举变体「{label}」没有字段「{attr}」",
+            line=line, col=col, filename=filename,
+            hint=_变体字段提示(label, fields))
+    if isinstance(obj, JishiVariantCtor):
+        raise RunTypeError(
+            f"变体构造器「{obj.label()}」没有属性「{attr}」",
+            line=line, col=col, filename=filename,
+            hint=f"构造变体值：{obj.label()}(…)，字段在变体值上读（甲.字段名）")
     table = method_table(obj)
     if table is not None and attr in table:
         impl = table[attr]
@@ -2601,6 +2882,16 @@ def set_attr(obj, attr, value, *, line=None, col=None,
             f"记录「{obj.cls.name}」不可变，不能改字段「{attr}」",
             line=line, col=col, filename=filename,
             hint=f"要改字段用 甲.改({attr} = 新值) 生成一个新记录")
+    if isinstance(obj, JishiVariant):
+        raise RunTypeError(
+            f"枚举值「{obj.label()}」不可变，不能改字段「{attr}」",
+            line=line, col=col, filename=filename,
+            hint=f"要改字段用 甲.改({attr} = 新值) 生成一个新值")
+    if isinstance(obj, JishiEnumClass):
+        raise RunTypeError(
+            f"枚举类型「{obj.name}」不可改，不能给变体「{attr}」赋值",
+            line=line, col=col, filename=filename,
+            hint=f"变体由声明固定，构造写 名字.变体(…)")
     raise RunTypeError(f"不能给「{obj}」的属性「{attr}」赋值",
                        line=line, col=col, filename=filename)
 
@@ -2792,6 +3083,10 @@ def call_value(fn, args, kwargs=None, *, line=None, col=None,
         # 记录构造（M320）：位置参数按声明顺序 + 命名参数
         return make_record(fn, args, kwargs or {}, line=line, col=col,
                            filename=filename)
+    if isinstance(fn, JishiVariantCtor):
+        # 枚举变体构造（M368）
+        return make_variant(fn, args, kwargs or {}, line=line, col=col,
+                            filename=filename)
     if callable(fn):
         # ⚠️ **标准库函数的参数个数先在这里查**（R6.4）：标准库是真 Python 函数，
         # 光靠 Python 的 `TypeError` 翻不出「一共传了几个」（见 `check_stdlib_arity`）。

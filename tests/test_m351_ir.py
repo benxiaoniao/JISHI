@@ -74,9 +74,9 @@ def test_全语料IR与现VM逐字节相同():
     import conformance as C
 
     conf = {p for _, p in C.collect_corpus()}
-    assert len(conf) == 222, f"conformance 语料数变了：{len(conf)}"
+    assert len(conf) == 226, f"conformance 语料数变了：{len(conf)}"
     corpora = [os.path.relpath(p, ROOT).replace("\\", "/") for p in E._corpora()]
-    assert len(corpora) == 224, f"check_engines 语料数变了：{len(corpora)}"
+    assert len(corpora) == 228, f"check_engines 语料数变了：{len(corpora)}"
     assert conf <= set(corpora), "conformance 语料应是 check_engines 语料的子集"
     # 豁免：时间输出（排序.jsh）与常驻 HTTP 示例（起服务不退出）——两边都不参与逐字比
     skip = set(E.EXEMPT.keys()) | {"examples/projects/排序跑分/排序.jsh"}

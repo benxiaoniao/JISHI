@@ -326,10 +326,21 @@ def _遮蔽内建(program: A.Program, lang: LangData) -> list[Issue]:
         reserved.setdefault(name, "异常类型")
 
     inside = _定义体内的节点(program)
+    # M368：**类方法不算模块级函数绑定** —— 方法名只在类里、不会遮住模块内建。
+    #   旧枚举 `枚举 颜色：` 脱糖出的类就带一个 `函数 文本(自身)`（显示用），
+    #   不挡掉的话用户一写旧枚举就会收到「函数名「文本」遮蔽了内建函数「文本」」。
+    类方法: set[int] = set()
+    for node in scope.walk_nodes(program):
+        if isinstance(node, A.ClassDef):
+            for st in node.body:
+                if isinstance(st, A.FuncDef):
+                    类方法.add(id(st))
     out: list[Issue] = []
     seen: set[str] = set()
     for name, node, kind in _所有绑定(program):
         if name not in reserved or name in seen or _是内部名(name):
+            continue
+        if kind == "函数名" and id(node) in 类方法:
             continue
         if reserved[name] not in _RESERVED_KINDS or kind in _SHADOW_SKIP_KINDS:
             continue

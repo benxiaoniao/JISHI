@@ -41,8 +41,8 @@ EXE = rust_exe_path()
 POS = "tests/cases/66_记录解构与模式.jsh"
 ERR1 = "tests/error_cases/103_记录模式_字段写重.jsh"
 ERR2 = "tests/error_cases/104_记录解构_类型不对.jsh"
-新种子SHA256 = "32df539a9d950dca2f3e86e0bb2386ccbeac41a632f91bc59646740277120f3d"
-新种子字节 = 1493363
+新种子SHA256 = "b1eb4a873a0f88c4aae83c701739c173140cd426c9712be80cf30e4bb8220918"  # M368 重冻（当前种子）
+新种子字节 = 1533262
 
 清环境 = (
     "JISHI_NO_AOT", "JISHI_NO_TIER1", "JISHI_TIER1_THRESHOLD", "JISHI_NO_TIER2",
@@ -484,12 +484,12 @@ def test_格式化高亮语言卡与文档同步():
     # conformance 新基线
     import tools.conformance as C
     rels = [r for _cat, r in C.collect_corpus()]
-    assert len(rels) == 222, f"conformance 语料应为 222，实得 {len(rels)}"
+    assert len(rels) == 226, f"conformance 语料应为 226，实得 {len(rels)}"
     for rel in (POS, ERR1, ERR2):
         assert rel in rels
         assert (C.BASELINE_DIR / f"{C.corpus_id(rel)}.json").is_file()
     errs = [r for r in rels if r.startswith("tests/error_cases/")]
-    assert len(errs) == 103, f"错误语料应为 103，实得 {len(errs)}"
+    assert len(errs) == 106, f"错误语料应为 106，实得 {len(errs)}"
     ch = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
     for 词 in ("M367", "test_m367_destructure.py", "情形 拆", "32df539a", "1,493,363"):

@@ -1,0 +1,149 @@
+{
+  "ast": null,
+  "bytecode": null,
+  "diagnostics": {
+    "下划线": [
+      11,
+      11
+    ],
+    "修正": null,
+    "列": 11,
+    "提示": "同一个变体里每个字段只能声明一次",
+    "标题": "这里出现了意外的内容",
+    "消息": "变体「数字」里字段「值」写了两次",
+    "渲染": "错误 E0201：这里出现了意外的内容（变体「数字」里字段「值」写了两次）\n  ┌─ tests/error_cases/105_枚举变体_字段写重.jsh:3:11\n  │\n  3 │     数字(值, 值)\n    │           ^\n  │\n  提示：同一个变体里每个字段只能声明一次",
+    "码": "E0201",
+    "行": 3,
+    "阶段": "语法"
+  },
+  "tokens": [
+    {
+      "col": 1,
+      "end_col": 2,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "KEYWORD",
+      "value": "枚举",
+      "类型": "Token"
+    },
+    {
+      "col": 4,
+      "end_col": 6,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "NAME",
+      "value": "表达式",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "OP",
+      "value": ":",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 2,
+      "source_line": "枚举 表达式：",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "INDENT",
+      "value": 4,
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 6,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "NAME",
+      "value": "数字",
+      "类型": "Token"
+    },
+    {
+      "col": 7,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "OP",
+      "value": "(",
+      "类型": "Token"
+    },
+    {
+      "col": 8,
+      "end_col": 8,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 9,
+      "end_col": 10,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "OP",
+      "value": ",",
+      "类型": "Token"
+    },
+    {
+      "col": 11,
+      "end_col": 11,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "NAME",
+      "value": "值",
+      "类型": "Token"
+    },
+    {
+      "col": 12,
+      "end_col": 13,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "OP",
+      "value": ")",
+      "类型": "Token"
+    },
+    {
+      "col": 5,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "    数字(值, 值)",
+      "type": "NEWLINE",
+      "value": "\n",
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "",
+      "type": "DEDENT",
+      "value": 0,
+      "类型": "Token"
+    },
+    {
+      "col": 1,
+      "end_col": 1,
+      "line": 3,
+      "source_line": "",
+      "type": "EOF",
+      "value": null,
+      "类型": "Token"
+    }
+  ],
+  "内容哈希": "sha256:7a74edaa9c025965",
+  "语料": "tests/error_cases/105_枚举变体_字段写重.jsh"
+}
