@@ -461,7 +461,15 @@ def test_固定种子与AOT缓存绑定():
         文 = out.decode("utf-8", "replace")
         assert f"固定种子绑定：{AOT绑定}" in 文
         gen = (Path(d) / "编译.jaot").read_bytes()
-        assert len(gen) == 2905 and gen.startswith(b"JSA1")
+        # AOT 产物按后端架构生成机器码（x64 2905 B / arm64 2309 B），不钉死字节数；
+        # 只钉格式、绑定、确定性再生成与产物上限（M360 硬上限 64KiB）。
+        assert gen.startswith(b"JSA1") and 0 < len(gen) <= 64 * 1024
+        再 = Path(d) / "再生成"
+        再.mkdir()
+        rc2, out2, err2 = _跑([sys.executable, "tools/自举固定点.py", "--原生",
+                               "--输出目录", str(再)])
+        assert rc2 == 0, (out2, err2)
+        assert (再 / "编译.jaot").read_bytes() == gen, "同一主机两次 AOT 缓存不一致"
         repo = ROOT / "selfhost" / "固定种子" / "编译.jaot"
         if repo.is_file():
             assert repo.read_bytes() == gen
