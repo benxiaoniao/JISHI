@@ -3,7 +3,7 @@
  "格式": "M212v1",
  "文件": {
   "stdlib/Excel.py": "c637922603fd5935",
-  "stdlib/HTTP服务端.py": "ab5f49c9cea0e04d",
+  "stdlib/HTTP服务端.py": "4b163e2d8f11eee6",
   "stdlib/HTTP路由.py": "49b324da01c3e7a1",
   "stdlib/PDF.py": "8a6e14437ad0d6a6",
   "stdlib/Word.py": "929c190e8fc200ea",
@@ -104,6 +104,16 @@
      "name": "解析请求",
      "sig": "解析请求(请求文本, 正文字节=空)",
      "doc": "把一段**原始 HTTP 请求**文本解析成字典。纯函数，不碰 socket。"
+    },
+    {
+     "name": "文件响应",
+     "sig": "文件响应(文件路径, 内容类型='application/octet-stream', 头=空, 状态=200)",
+     "doc": "**流式文件应答**（M374）：返回一个「文件应答」字典，直接 `返回` 即可。"
+    },
+    {
+     "name": "流响应",
+     "sig": "流响应(下一块, 状态=200, 内容类型='text/plain; charset=utf-8', 头=空)",
+     "doc": "**分块流式应答**（M374，chunked / SSE）：返回 `{\"状态\", \"内容类型\", \"流\"}`。"
     },
     {
      "name": "构造响应",
@@ -4347,6 +4357,31 @@
     ],
     "returns": null
    },
+   "文件响应": {
+    "params": [
+     [
+      "文件路径",
+      null,
+      false
+     ],
+     [
+      "内容类型",
+      "文本",
+      false
+     ],
+     [
+      "头",
+      null,
+      true
+     ],
+     [
+      "状态",
+      "整数",
+      false
+     ]
+    ],
+    "returns": "字典"
+   },
    "构造响应": {
     "params": [
      [
@@ -4371,6 +4406,31 @@
      ]
     ],
     "returns": null
+   },
+   "流响应": {
+    "params": [
+     [
+      "下一块",
+      null,
+      false
+     ],
+     [
+      "状态",
+      "整数",
+      false
+     ],
+     [
+      "内容类型",
+      "文本",
+      false
+     ],
+     [
+      "头",
+      null,
+      true
+     ]
+    ],
+    "returns": "字典"
    },
    "空闲端口": {
     "params": [],

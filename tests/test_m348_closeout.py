@@ -81,7 +81,7 @@ def test_README按版本事实更新():
     s = _读("README.md")
     assert f"**当前版本：{版本}**（2026-12-26）" in s
     assert "## 0.4.1 这一版有什么" in s
-    assert "64 模块 / 767 函数" in s
+    assert "64 模块 / 769 函数" in s
     assert "759 函数" not in s
     assert "配套扩展 **0.4.24**" in s
     assert "0.4.1 已收口" in s and "M318–M348" in s
@@ -94,7 +94,7 @@ def test_README按版本事实更新():
 
 def test_语言规格规模数字同步():
     s = _读("docs/语言规格.md")
-    assert "64 模块 / 767 函数" in s
+    assert "64 模块 / 769 函数" in s
     assert "759 函数" not in s
 
 

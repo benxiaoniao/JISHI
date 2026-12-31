@@ -301,8 +301,8 @@ def test_独立判据_lang_spec结构与关键事实():
     # M311：`字体.载入` +1、`图形` +3（字库/设字库/设字体）⇒ 64 模块 / 759 函数。
     # M339：`窗口` +3（强制关闭 / 还原 / 评估JS）⇒ 762。
     # M344：`文本.去空白` + `时间.时间戳毫秒` + `路径.修改时间戳` + `进程.可执行文件` ⇒ 766。
-    # M373：`系统.退出` +1 ⇒ **767**。
-    assert sum(len(m["functions"]) for m in d["stdlib"]) == 767
+    # M373：`系统.退出` +1 ⇒ 767；M374：`文件响应` / `流响应` +2 ⇒ **769**。
+    assert sum(len(m["functions"]) for m in d["stdlib"]) == 769
     assert d["exceptions"] == _EXCEPTIONS
     assert [c["code"] for c in d["check_codes"]] == _CHECK_CODES
     # M131：包管理加了 E4000–E4009 共 10 个码 ⇒ 35 → 45。

@@ -114,7 +114,8 @@ def test_纯函数不给字节保持老行为(tmp_path):
         assert 码 == 0, f"[{引擎}] 退出码 {码}：{文[:600]}"
         出[引擎] = 文
     assert 出["py"] == 出["rs"], f"两宿主不一致：\n{出}"
-    assert "有键=假" in 出["py"] and "键数=7" in 出["py"] and "正文=你好" in 出["py"], 出["py"]
+    # M374：多了 `原始方法` ⇒ 键数 7→8（老键行为不变）
+    assert "有键=假" in 出["py"] and "键数=8" in 出["py"] and "正文=你好" in 出["py"], 出["py"]
 
 
 def test_纯函数请求行非ASCII报错_两宿主一致(tmp_path):

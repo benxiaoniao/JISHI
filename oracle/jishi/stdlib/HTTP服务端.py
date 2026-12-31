@@ -44,16 +44,19 @@ from urllib.parse import unquote_to_bytes
 from ..errors import RunTypeError, RunValueError
 from ..runtime import type_name, JishiBytes
 
-__all__ = ["解析请求", "构造响应", "启动", "启动非阻塞", "空闲端口", "服务句柄"]
+__all__ = ["解析请求", "构造响应", "启动", "启动非阻塞", "空闲端口", "服务句柄",
+           "文件响应", "流响应"]
 
 #: 状态码 → 原因短语。**认不得的状态码就留空**（不硬编一个假的英文短语）。
 _原因 = {
     200: "OK", 201: "Created", 202: "Accepted", 204: "No Content",
+    206: "Partial Content",
     301: "Moved Permanently", 302: "Found", 303: "See Other",
     304: "Not Modified", 307: "Temporary Redirect", 308: "Permanent Redirect",
     400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
     404: "Not Found", 405: "Method Not Allowed", 408: "Request Timeout",
     409: "Conflict", 413: "Content Too Large", 415: "Unsupported Media Type",
+    416: "Range Not Satisfiable",
     429: "Too Many Requests",
     500: "Internal Server Error", 501: "Not Implemented",
     502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout",
@@ -147,6 +150,13 @@ def 解析请求(请求文本, 正文字节=None) -> dict:
             "请求行里有非 ASCII 字节（HTTP 请求行只认 ASCII）",
             hint="路径里的中文先做百分号编码（编码.url编码）再拼请求行；浏览器会自动编码",
         )
+    # M374：请求行有控制字符 / 格式不对 / 方法或版本不合法 → 一律值错误
+    # （服务端回 400 并关连接，不拖住单线程服务）。与 Rust 侧同一套句文案。
+    if any((ord(c) < 0x20 and c != "\t") or ord(c) == 0x7F for c in 行们[0]):
+        raise RunValueError(
+            "请求行里有控制字符（不是合法的 HTTP 请求行）",
+            hint="第一行该是「方法 路径 版本」，用空格分隔，以回车换行结束",
+        )
     # M340（D195）：**`正文` / `正文字节` 两路统一**（与 Rust 侧同口径）：
     # - 给了 `正文字节`（真实 socket 恒给；纯函数给了第二参）：`正文字节` = 原样字节，
     #   `正文` = **能按严格 UTF-8 解码时给文本，否则给空串**（不把二进制替换成 U+FFFD
@@ -171,12 +181,21 @@ def 解析请求(请求文本, 正文字节=None) -> dict:
     else:
         正文 = 文本正文
     首行 = _切段(行们[0])
-    if len(首行) < 2:
+    if len(首行) < 2 or len(首行) > 3:
         raise RunValueError(
             f"这不是一个 HTTP 请求：第一行该是「方法 路径 版本」，现在是「{行们[0]}」")
     方法 = 首行[0]
+    if not _是头名(方法):
+        raise RunValueError(
+            "请求方法「" + 方法 + "」不合法（只能是 ASCII 字母数字与 `!#$%&'*+-.^_`|~`）")
     目标 = 首行[1]
+    if not (目标.startswith("/") or 目标 == "*"
+            or 目标.startswith("http://") or 目标.startswith("https://")):
+        raise RunValueError(
+            "请求目标「" + 目标 + "」不合法（路径要以 / 开头，像 GET /路径 HTTP/1.1）")
     版本 = 首行[2] if len(首行) > 2 else "HTTP/1.1"
+    if len(首行) > 2 and not _合法版本(版本):
+        raise RunValueError(f"HTTP 版本「{版本}」不合法（要像 HTTP/1.1）")
     if "?" in 目标:
         路径, 查询串 = 目标.split("?", 1)
     else:
@@ -207,6 +226,8 @@ def 解析请求(请求文本, 正文字节=None) -> dict:
         请求头[_去空白(名字).lower()] = _去空白(值)
     结果 = {
         "方法": 方法,
+        # M374：原始 HTTP 方法（框架可能把 HEAD 改成 GET 去匹配路由——要看真正的方法读这个）
+        "原始方法": 方法,
         "路径": _解百分号(路径),
         "查询": 查询,
         # 🔴 M268：同名键的**全部**值（`查询` 是「后值覆盖」的老行为）。
@@ -218,6 +239,80 @@ def 解析请求(请求文本, 正文字节=None) -> dict:
     # 🔴 M263：**只在调用方给了字节时才加这个键** —— 老调用方的返回逐字节不变。
     if 体值 is not None:
         结果["正文字节"] = JishiBytes(体值)
+    return 结果
+
+
+def 文件响应(文件路径, 内容类型: str = "application/octet-stream",
+             头=None, 状态: int = 200) -> dict:
+    """**流式文件应答**（M374）：返回一个「文件应答」字典，直接 `返回` 即可。
+
+    服务端拿到它以后**按 64 KiB 块从磁盘读出来发**（不把整文件读进内存），并且
+    自动处理这几件事（两宿主同口径）：
+
+    - **HEAD**：保留 `Content-Length` / `ETag` / `Content-Type` 等头，**不发正文**；
+    - **Range**：`Range: bytes=起-止` / `bytes=起-` / `bytes=-后N字节` → `206` +
+      `Content-Range` + `Accept-Ranges: bytes`（只发那一段；多段 Range 暂按整文件 `200` 回）；
+      范围不可满足 → `416` + `Content-Range: bytes */大小`；
+    - **ETag / 304**：自动按「大小-修改秒」生成 `ETag`（`头` 里自己给了就用你的）；
+      `If-None-Match` 命中 → `304`（无正文）；
+    - 文件不存在 / 不是普通文件 → `404`（正文 `文件不存在：<路径>`）。
+
+    `文件路径` 要给文本；`内容类型` 默认 `application/octet-stream`；`头` 与
+    `构造响应` 同口径（字典或 `[名字, 值]` 对列表，不许写 Content-Length /
+    Content-Type / Connection）；`状态` 默认 200（100–599）。
+
+    例：`返回 HTTP服务端.文件响应(路径.连接("发布包", 名), "application/octet-stream")`。
+    """
+    路径文本 = _要文本(文件路径, "「文件响应」的文件路径")
+    if not 路径文本:
+        raise RunValueError("「文件响应」的文件路径不能是空串")
+    类型文本 = _要文本(内容类型, "「文件响应」的内容类型")
+    _头对们(头)                                   # 当场校验（与 构造响应 同口径）
+    码 = _要整数(状态, "状态码")
+    if not 100 <= 码 <= 599:
+        raise RunValueError(f"状态码要在 100–599 之间，现在是 {码}")
+    结果 = {"文件": 路径文本, "内容类型": 类型文本, "状态": 码}
+    if 头 is not None:
+        结果["头"] = 头
+    return 结果
+
+
+def 流响应(下一块, 状态: int = 200,
+           内容类型: str = "text/plain; charset=utf-8", 头=None) -> dict:
+    """**分块流式应答**（M374，chunked / SSE）：返回 `{"状态", "内容类型", "流"}`。
+
+    `下一块` 要给一个**函数**：服务端反复调它，每次要一块（文本或字节）；
+    返回 `空`（或空块）表示结束。服务端用 `Transfer-Encoding: chunked` 边到边发
+    （没有 `Content-Length`），两宿主（Rust / Python，阻塞与非阻塞）一致。
+    `HEAD` 请求保留响应头但不调 `下一块`、不发正文。
+
+    等价于手写 `{"状态": …, "内容类型": …, "流": 下一块}`；用这个函数能**当场**
+    校验参数（`下一块` 不是函数、状态码越界、头不合法都会立刻报中文错）。
+
+    例：
+
+    ```jishi
+    令 i = 0
+    函数 下一块():
+        全局 i
+        i += 1
+        如果 i > 3：返回 空
+        返回 "data: 第" + 文本(i) + "条\n\n"
+    返回 HTTP服务端.流响应(下一块, 200, "text/event-stream")
+    ```
+    """
+    if not callable(下一块):
+        raise RunTypeError(
+            "「流响应」的 `下一块` 要给一个**函数**：每次调它产一块，返回 空 表示结束")
+    码 = _要整数(状态, "状态码")
+    if not 100 <= 码 <= 599:
+        raise RunValueError(f"状态码要在 100–599 之间，现在是 {码}")
+    类型文本 = _要文本(内容类型, "「流响应」的内容类型")
+    _头对们(头)
+    结果 = {"状态": 码, "内容类型": 类型文本}
+    if 头 is not None:
+        结果["头"] = 头
+    结果["流"] = 下一块
     return 结果
 
 
@@ -291,6 +386,18 @@ def _是头名(s: str) -> bool:
 def _是头值(s: str) -> bool:
     """头值是否安全：允许任意 UTF-8，但**不许控制字符**（`\\t` 除外）。"""
     return all(c == "\t" or (ord(c) >= 0x20 and ord(c) != 0x7F) for c in s)
+
+
+def _合法版本(s: str) -> bool:
+    """HTTP 版本号：`HTTP/主.次`（主次都是 ASCII 数字，如 `HTTP/1.1`）。"""
+    if not s.startswith("HTTP/"):
+        return False
+    余 = s[5:]
+    if "." not in 余:
+        return False
+    大, 小 = 余.split(".", 1)
+    return (bool(大) and bool(小)
+            and 大.isascii() and 大.isdigit() and 小.isascii() and 小.isdigit())
 
 
 def 构造响应(状态: int = 200, 正文="",
@@ -412,6 +519,10 @@ def _把应答变成字节(应答):
     ⚠️ 为什么不「字节自动当正文包一层」：那会让**同一个返回值位置按类型换意思**
     （文本=完整响应、字节=正文），正是 D89 禁的那种。想发正文就用字典
     `{"正文": 字节, "内容类型": "…"}` 或 `构造响应(…)`。
+
+    ⚠️ **M374**：流式应答（`{"流": …}` / `流响应(...)`）与文件应答
+    （`{"文件": …}` / `文件响应(...)`）**不走这里** —— 它们由服务端循环直接写
+    socket（chunked / 按块读文件）。直接调这个函数会报错说明。
     """
     出 = _把应答变成字节_内(应答)
     # ⚠️ `_内` 可能给 `str`（`构造响应` 就是给文本）—— 检查前统一成字节。
@@ -434,19 +545,12 @@ def _把应答变成字节_内(应答):
         return bytes(应答)
     if isinstance(应答, str):
         return 应答.encode("utf-8")
-    if isinstance(应答, dict) and "流" in 应答:
-        # 🔴 **M266：流式应答（chunked / SSE）目前只在 Rust 宿主上实现了。**
-        #
-        # 为什么这里做不了：Python 侧走 `http.server`，它**要 `Content-Length`**
-        # 才能结束一个响应；chunked 得自己写裸 socket 的收发循环（像 Rust 那样）。
-        # 那是**另一份实现**，不是顺手能加的。
-        #
-        # ⚠️ 但**绝不能静默**：不说的话，用户在树遍历/ C VM 上跑同一个脚本会
-        # 得到「响应缺正文」或者干脆断连 —— 那正是 M264 刚消灭的那种坑。
-        # 所以明确报错，并把可用路径说出来。
+    if isinstance(应答, dict) and ("流" in 应答 or "文件" in 应答):
+        # M374：流式 / 文件应答要交给服务端发送（chunked / 按块读文件），
+        # 不能当普通字节响应一次性变成字节。走到这里说明有人绕过了服务端直接调。
         raise RunValueError(
-            "`{\"流\": …}`（chunked / SSE）目前只在 **Rust 宿主**上支持 —— "
-            "用它跑（`jishi-rs` / 发行版），或者在树遍历/ C VM 上改用普通响应")
+            "流式 / 文件应答（`流` / `文件` 字典）要交给 `HTTP服务端.启动` / `启动非阻塞` 发送，"
+            "不能直接变成一段字节")
     if isinstance(应答, dict):
         return 构造响应(
             状态=应答.get("状态", 200),
@@ -458,6 +562,328 @@ def _把应答变成字节_内(应答):
         return 构造响应()
     raise RunTypeError(
         f"处理函数要返回文本、字节或字典，得到了「{type_name(应答)}」")
+
+
+def _为字节(值) -> bytes:
+    if isinstance(值, (bytes, bytearray)):
+        return bytes(值)
+    if isinstance(值, str):
+        return 值.encode("utf-8")
+    return str(值).encode("utf-8")
+
+
+def _请求方法(请求字典) -> str:
+    """请求字典里的「方法」（不是 HEAD 就按普通请求发正文）。"""
+    if isinstance(请求字典, dict):
+        v = 请求字典.get("方法")
+        if isinstance(v, str):
+            return v
+    return ""
+
+
+def _去正文_若HEAD(字节: bytes, 请求字典) -> bytes:
+    """**HEAD 语义**（M374）：保留 GET 那套响应头（含 `Content-Length`），但不发正文。"""
+    if _请求方法(请求字典) != "HEAD":
+        return 字节
+    if 字节.startswith(b"HTTP/"):
+        i = 字节.find(b"\r\n\r\n")
+        if i >= 0:
+            return 字节[: i + 4]
+    return 字节
+
+
+def _是流式应答(应答) -> bool:
+    return isinstance(应答, dict) and "流" in 应答
+
+
+def _是文件应答(应答) -> bool:
+    return isinstance(应答, dict) and "文件" in 应答
+
+
+def _写头字节(行们: list) -> bytes:
+    return ("\r\n".join(行们) + "\r\n\r\n").encode("utf-8")
+
+
+def _试发(发送, 数据: bytes) -> bool:
+    try:
+        发送(数据)
+        return True
+    except OSError:
+        return False
+
+
+#: 文件应答按块读出来发的块大小（64 KiB）—— 大文件下载内存有界（不整文件进内存）。
+_文件块大小 = 65536
+
+
+def _解析范围(值: str, 大小: int):
+    """解析单段 `Range: bytes=…`。
+
+    返回：`None` = 忽略（不是单段 bytes= 或语法不对，按整文件 200 回）；
+    `"416"` = 语法合法但不可满足；`(起, 止)` = 可满足（闭区间）。
+    """
+    v = 值.strip()
+    if not v.lower().startswith("bytes="):
+        return None
+    段 = v[6:].strip()
+    if not 段 or "," in 段 or "-" not in 段:
+        return None
+    甲, _, 乙 = 段.partition("-")
+    甲 = 甲.strip()
+    乙 = 乙.strip()
+    if 甲 == "":
+        if not (乙 and 乙.isascii() and 乙.isdigit()):
+            return None
+        n = int(乙)
+        if n == 0 or 大小 == 0:
+            return "416"
+        n = min(n, 大小)
+        return (大小 - n, 大小 - 1)
+    if not (甲.isascii() and 甲.isdigit()):
+        return None
+    start = int(甲)
+    if 乙 == "":
+        end = 大小 - 1
+    else:
+        if not (乙.isascii() and 乙.isdigit()):
+            return None
+        end = int(乙)
+        if end < start:
+            return None
+    if 大小 == 0 or start >= 大小:
+        return "416"
+    if end >= 大小:
+        end = 大小 - 1
+    return (start, end)
+
+
+def _写流式(发送, 应答, 请求字典):
+    """chunked / SSE：边到边发（M374 起 Python 侧也支持）。
+
+    验证阶段（流不是函数 / 状态码越界 / 头不合法）抛 `JishiError` —— 还没写头，
+    调用方能回 500；写头之后出错（生成函数抛错 / 客户端断开）自己收尾不抛。
+    """
+    生成 = 应答.get("流")
+    if not callable(生成):
+        raise RunTypeError(
+            "「流」要给一个**函数**：每次调它产一块，返回 空 表示结束")
+    码 = _要整数(应答.get("状态", 200), "状态码")
+    if not 100 <= 码 <= 599:
+        raise RunValueError(f"状态码要在 100–599 之间，现在是 {码}")
+    类型 = _要文本(应答.get("内容类型", _默认内容类型), "「内容类型」")
+    额外 = _头对们(应答.get("头"))
+    短语 = _原因.get(码, "")
+    行们 = [f"HTTP/1.1 {码} {短语}"]
+    行们.append(f"Content-Type: {类型}")
+    行们.append("Transfer-Encoding: chunked")
+    行们.append("Cache-Control: no-cache")
+    行们.append("Connection: close")
+    行们.extend(f"{名}: {值}" for 名, 值 in 额外)
+    if not _试发(发送, _写头字节(行们)):
+        return
+    if _请求方法(请求字典) == "HEAD":
+        return                                # HEAD：保留头，不调生成函数、不发正文
+    for _ in range(100000):
+        try:
+            块 = 生成()
+        except Exception:                     # noqa: BLE001 — 生成函数抛错：头已发，只能收尾
+            break
+        if 块 is None:
+            break
+        if isinstance(块, JishiBytes):
+            内容 = 块.value
+        elif isinstance(块, (bytes, bytearray)):
+            内容 = bytes(块)
+        elif isinstance(块, str):
+            内容 = 块.encode("utf-8")
+        else:
+            break
+        if not 内容:
+            break
+        if not _试发(发送, f"{len(内容):x}\r\n".encode("ascii")):
+            return
+        if not _试发(发送, 内容):
+            return
+        if not _试发(发送, b"\r\n"):
+            return
+    _试发(发送, b"0\r\n\r\n")
+
+
+def _写文件(发送, 应答, 请求字典):
+    """文件应答：按块流式发送 + ETag/304 + Range 206/416 + HEAD（M374，两宿主同口径）。"""
+    路径 = _要文本(应答.get("文件"), "「文件响应」的文件路径")
+    if not 路径:
+        raise RunValueError("「文件响应」的文件路径不能是空串")
+    码 = _要整数(应答.get("状态", 200), "状态码")
+    if not 100 <= 码 <= 599:
+        raise RunValueError(f"状态码要在 100–599 之间，现在是 {码}")
+    类型 = _要文本(应答.get("内容类型", "application/octet-stream"),
+                   "「文件响应」的内容类型")
+    用户头 = _头对们(应答.get("头"))
+
+    def 发缺文件():
+        响 = _为字节(构造响应(404, "文件不存在：" + 路径))
+        _试发(发送, 响)
+
+    try:
+        import stat as _stat
+        st = _os.stat(路径)
+        if not _stat.S_ISREG(st.st_mode):
+            发缺文件()
+            return
+    except OSError:
+        发缺文件()
+        return
+    try:
+        文件 = open(路径, "rb")
+    except OSError:
+        发缺文件()
+        return
+    try:
+        大小 = int(st.st_size)
+        修改秒 = int(st.st_mtime)
+        用户名 = {名.lower(): 值 for 名, 值 in 用户头}
+        有用户etag = "etag" in 用户名
+        有用户ar = "accept-ranges" in 用户名
+        etag = 用户名.get("etag") or ('"' + f"{大小}-{修改秒}" + '"')
+        方法 = _请求方法(请求字典)
+        请求头 = 请求字典.get("请求头") if isinstance(请求字典, dict) else None
+        if not isinstance(请求头, dict):
+            请求头 = {}
+        是读写方法 = 方法 in ("GET", "HEAD")
+        状态码 = 码
+        起始 = 0
+        结束 = 大小 - 1
+        总长 = 大小
+        体 = b""
+        附加头 = []
+        若304 = False
+        if 码 == 200 and 是读写方法:
+            inm = 请求头.get("if-none-match")
+            if isinstance(inm, str) and inm.strip():
+                v = inm.strip()
+                if v == "*" or v == etag or etag in [x.strip() for x in v.split(",")]:
+                    若304 = True
+        if 若304:
+            状态码 = 304
+            总长 = 0
+        elif 码 == 200 and 是读写方法:
+            rng = 请求头.get("range")
+            if isinstance(rng, str):
+                范围 = _解析范围(rng, 大小)
+                if 范围 == "416":
+                    状态码 = 416
+                    体 = f"请求范围不可满足（文件大小 {大小} 字节）".encode("utf-8")
+                    总长 = len(体)
+                    附加头.append(("Content-Range", f"bytes */{大小}"))
+                elif 范围 is not None:
+                    状态码 = 206
+                    起始, 结束 = 范围
+                    总长 = 结束 - 起始 + 1
+                    附加头.append(("Content-Range", f"bytes {起始}-{结束}/{大小}"))
+        短语 = _原因.get(状态码, "")
+        行们 = [f"HTTP/1.1 {状态码}" + (f" {短语}" if 短语 else "")]
+        类型输出 = _默认内容类型 if 状态码 == 416 else 类型
+        行们.append(f"Content-Type: {类型输出}")
+        行们.extend(f"{名}: {值}" for 名, 值 in 用户头)
+        if not 有用户etag:
+            行们.append(f"ETag: {etag}")
+        if not 有用户ar:
+            行们.append("Accept-Ranges: bytes")
+        行们.extend(f"{名}: {值}" for 名, 值 in 附加头)
+        行们.append(f"Content-Length: {总长}")
+        行们.append("Connection: close")
+        if not _试发(发送, _写头字节(行们)):
+            return
+        if 方法 == "HEAD" or 状态码 == 304:
+            return
+        if 状态码 == 416:
+            _试发(发送, 体)
+            return
+        要发 = 总长
+        已 = 0
+        try:
+            if 起始:
+                文件.seek(起始)
+            while 已 < 要发:
+                块 = 文件.read(min(_文件块大小, 要发 - 已))
+                if not 块:
+                    break
+                if not _试发(发送, 块):
+                    return
+                已 += len(块)
+        except OSError:
+            return
+    finally:
+        try:
+            文件.close()
+        except OSError:
+            pass
+
+
+def _回500(连接, 错) -> None:
+    from ..errors import JishiError
+    文 = _错误首行(错) if isinstance(错, JishiError) else str(错)
+    _试发(连接.sendall, _为字节(构造响应(500, 文)))
+
+
+def _服务一条(处理函数, 连接) -> bool:
+    """处理**一个**连接：读请求 → 调处理函数 → 写回响应。
+
+    返回 `True` = **算一个请求**（含回 400 的坏请求）；`False` = 空连接（连上就断 /
+    半个字节都没发就超时）**不算**。阻塞 `启动` 与非阻塞句柄的 `处理一轮` 都走这一条
+    （M374 起 Python 阻塞版也走裸 socket 循环，不再借 `http.server`）。
+    """
+    from ..errors import JishiError
+
+    try:
+        连接.settimeout(2.0)                 # 半个连接不许把整轮拖住
+    except OSError:
+        return False
+    try:
+        头文本, 体字节 = _读一条原始请求(连接)
+    except JishiError as 错:
+        _试发(连接.sendall, _为字节(构造响应(400, str(错.message))))
+        return True
+    except OSError:
+        return False
+    if not 头文本:
+        return False
+    try:
+        请求 = 解析请求(头文本, 体字节)
+        try:
+            请求["远端"] = 连接.getpeername()[0]
+        except OSError:
+            请求["远端"] = "未知"
+    except JishiError as 错:
+        _试发(连接.sendall, _为字节(构造响应(400, str(错.message))))
+        return True
+    try:
+        应答 = 处理函数(请求)
+    except JishiError as 错:
+        应答 = 构造响应(500, _错误首行(错))
+    except Exception as 错:                      # noqa: BLE001
+        应答 = 构造响应(500, str(错))
+    try:
+        if _是流式应答(应答):
+            try:
+                _写流式(连接.sendall, 应答, 请求)
+            except JishiError as 错:
+                _回500(连接, 错)
+        elif _是文件应答(应答):
+            try:
+                _写文件(连接.sendall, 应答, 请求)
+            except JishiError as 错:
+                _回500(连接, 错)
+        else:
+            字节 = _把应答变成字节(应答)
+            字节 = _去正文_若HEAD(字节, 请求)
+            _试发(连接.sendall, 字节)
+    except JishiError as 错:
+        _回500(连接, 错)
+    except OSError:
+        pass
+    return True
 
 
 _排除端口范围缓存 = None
@@ -531,28 +957,30 @@ def 空闲端口() -> int:
     raise RunError("问不到空闲端口：试了很多候选端口都绑不上")
 
 
-def _读原始请求(处理) -> str:
-    """把 http.server **已经拆开**的请求重拼回**原始请求文本**。
+def _新建监听(端口号: int, 主机: str, 非阻塞: bool = False):
+    """建一个本地监听 socket（`SO_REUSEADDR`：刚关掉又起同一端口不报占用）。"""
+    import socket as _socket
 
-    ⚠️ 两个坑（都踩过）：
-    ① `BaseHTTPRequestHandler.handle_one_request()` 在你被调到之前，
-       **已经把请求行读进 `self.raw_requestline`、把头读进 `self.headers`** ——
-       所以这条路是**重拼**，不是再从 `self.rfile` 读一遍（那样读到的是正文，
-       解析会报「第一行是空的」）。`headers` 保留了原始大小写，
-       小写归一仍然由 `解析请求` 做（只有一份实现）。
-    ② `self.rfile` 现在停在**正文**处 ⇒ 只按 `Content-Length` 读那么多。
-    """
-    首行 = 处理.raw_requestline.decode("latin-1").rstrip("\r\n")
-    头行们 = [f"{名}: {值}" for 名, 值 in 处理.headers.items()]
+    监听 = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+    # Windows 上 `SO_REUSEADDR` 的语义与 POSIX 不同（会允许抢占），但本地小服务
+    # 反复起停很常见 —— 不设它的话「刚关掉又起」会报端口被占用。只监听 127.0.0.1，
+    # 抢占风险可以接受。
     try:
-        长度 = int(处理.headers.get("Content-Length") or "0")
-    except ValueError:
-        长度 = 0
-    # 🔴 M263：**正文原样留字节**。以前这里 `decode("utf-8", "replace")`，
-    #    二进制（上传的图片/压缩包）在第一道关就被替换成 U+FFFD 了。
-    体 = 处理.rfile.read(长度) if 长度 > 0 else b""
-    头文本 = "\r\n".join([首行] + 头行们)
-    return 头文本, 体
+        监听.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+    except OSError:
+        pass
+    try:
+        监听.bind((主机, 端口号))
+        监听.listen(64)
+    except OSError as 错:
+        try:
+            监听.close()
+        except OSError:
+            pass
+        raise RunValueError(f"起不了服务：{错}")
+    if 非阻塞:
+        监听.setblocking(False)
+    return 监听
 
 
 def 启动(端口: int = 8000, 处理函数=None, 最多请求数: int = 0,
@@ -566,9 +994,12 @@ def 启动(端口: int = 8000, 处理函数=None, 最多请求数: int = 0,
       给个正数 ⇒ **处理够那么多请求**就干净退出（判据与自测靠它）。
       ⚠️ 数的是**真正被 `处理函数` 处理过的**请求 —— 连上就断的空连接
       （端口探测、健康检查）**不算**。
-    """
-    import http.server
+    - `非阻塞 = 真` ⇒ 等价于 `启动非阻塞(...)`，返回服务句柄。
 
+    **M374**：阻塞版与 Rust 侧一样走裸 socket 循环（不再借 `http.server`）——
+    `HEAD` 自动去正文、畸形请求行回 400 并关连接、读请求 2 秒超时（半个连接
+    拖不死整台服务）、`文件响应` / `流响应` 两宿主同一条发送路径。
+    """
     处理函数 = _要可调用(处理函数)
     端口号 = _要整数(端口, "端口")
     if not 0 <= 端口号 <= 65535:
@@ -576,82 +1007,36 @@ def 启动(端口: int = 8000, 处理函数=None, 最多请求数: int = 0,
     上限 = _要整数(最多请求数, "最多请求数")
     if 上限 < 0:
         raise RunValueError(f"最多请求数不能是负数，现在是 {上限}")
+    主机文本 = _主机(主机)
     if 非阻塞:
-        return _起非阻塞(端口号, 处理函数, 上限, _主机(主机))
+        return _起非阻塞(端口号, 处理函数, 上限, 主机文本)
 
-    记录 = {"请求数": 0}
-
-    class 处理器(http.server.BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.0"      # 一问一答就关（约定 ②）
-
-        def log_message(self, *args):      # 别往 stderr 打 —— stderr 是对拍的一部分
-            pass
-
-        def _写(self, 应答):
-            if isinstance(应答, str):
-                应答 = 应答.encode("utf-8")
-            self.wfile.write(应答)
-            记录["请求数"] += 1
-
-        def _服务(self):
-            from ..errors import JishiError
-            try:
-                头文本, 体字节 = _读原始请求(self)
-                # M340：正文由第二参（原始字节）统一决定 —— 不再拼一份替换解码的文本
-                请求 = 解析请求(头文本, 体字节)
-                # 🔴 M268：补 `远端`（客户端 IP）—— 直连时 `X-Forwarded-For` 不存在，
-                # 以前「谁在访问我的服务」对本地小服务来说是空的。
-                请求["远端"] = self.client_address[0] if self.client_address else "未知"
-            except JishiError as 错:
-                # 请求本身不合法 ⇒ 400（与 Rust 侧同：解析失败给 400）
-                self._写(构造响应(400, str(错.message)))
-                return
-            try:
-                应答 = _把应答变成字节(处理函数(请求))
-            except JishiError as 错:
-                # ⚠️ 处理函数出错 ⇒ 回 500，**服务继续** ——
-                # 一条坏请求不该让整个本地服务挂掉，浏览器里还直接看得见错在哪。
-                # 正文只用**第一行**（`错误 E2001：不能除以零`）：整段渲染带位置与
-                # `^`，那是终端看的，而且各宿主会各说各话。
-                #
-                # 🔴 M158 修：以前正文只取 `.message` —— 可「除零错误」这类错误
-                # 的**消息是空的**（话都写在标题里），于是浏览器里是一片空白 500，
-                # 用户根本不知道发生了什么。
-                应答 = 构造响应(500, _错误首行(错))
-            except Exception as 错:                      # noqa: BLE001
-                应答 = 构造响应(500, str(错))
-            self._写(应答)
-
-        do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = do_PATCH = _服务
-
-    # 🔴 **不用 `http.server.HTTPServer` 的 `server_bind`**（M116 发版在 macOS 上炸出来的）：
-    #    它在 bind 之后会调 `socket.getfqdn(host)` 做**反向 DNS**，而我们**根本不用**
-    #    `server_name`。macOS 的 CI runner 上这一步能卡 30 秒往上（mDNSResponder 超时），
-    #    于是「服务起不来」—— 而 ubuntu / windows 上它快得看不出来，**只在 mac 上红**。
-    #    `--sandbox` 之外没有人依赖 `server_name`，跳过它不改变任何可观测行为。
-    class _本地服务(http.server.HTTPServer):
-        def server_bind(self):
-            import socketserver
-            socketserver.TCPServer.server_bind(self)     # 只 bind，不做 getfqdn
-            self.server_port = self.server_address[1]
-
-    服务 = _本地服务((_主机(主机), 端口号), 处理器)
-    实际 = int(服务.server_address[1])
+    监听 = _新建监听(端口号, 主机文本)
+    实际 = int(监听.getsockname()[1])
+    收到 = 0
     try:
         # ⚠️ **按「处理过的请求数」判停，不是按「接受过的连接数」**：
-        #    `handle_request()` 每接受**一个连接**就返回一次 —— 连上就断
-        #    （端口探测、健康检查）也算一次，那样配额会被白白吃掉
-        #    （M115 自己踩到：测试的端口探测把「最多请求数=1」用掉了，
-        #      真实请求反而被拒）。计数只在 `_写` 里加，这里按它判停。
-        if 上限 == 0:
-            while True:
-                服务.handle_request()
-        else:
-            while 记录["请求数"] < 上限:
-                服务.handle_request()
+        #    连上就断（端口探测、健康检查）不算请求，否则配额会被白白吃掉
+        #    （M115 自己踩到）。计数只在 `_服务一条` 返回真时加。
+        while 上限 == 0 or 收到 < 上限:
+            try:
+                连接, _ = 监听.accept()
+            except OSError:
+                continue
+            try:
+                if _服务一条(处理函数, 连接):
+                    收到 += 1
+            finally:
+                try:
+                    连接.close()
+                except OSError:
+                    pass
     finally:
-        服务.server_close()
-    return {"端口": 实际, "请求数": 记录["请求数"]}
+        try:
+            监听.close()
+        except OSError:
+            pass
+    return {"端口": 实际, "请求数": 收到}
 
 
 # ---------------------------------------------------------------------------
@@ -692,34 +1077,6 @@ class 服务句柄:
 
     def __repr__(self):                      # pragma: no cover - 显示用
         return "<服务 对象>"
-
-    # -- 内部：一个连接 --
-    def _一条(self, 连接):
-        from ..errors import JishiError
-
-        连接.settimeout(2.0)                 # 半个连接不许把整轮拖住
-        try:
-            头文本, 体字节 = _读一条原始请求(连接)
-        except OSError:
-            return None                      # 空连接 / 超时：**不算请求**
-        if not 头文本:
-            return None
-        try:
-            # M340：同阻塞版 —— 只传头文本 + 原始字节，正文口径由 `解析请求` 一处决定
-            请求 = 解析请求(头文本, 体字节)
-            # 🔴 M268：补 `远端`（同阻塞版口径）
-            try:
-                请求["远端"] = 连接.getpeername()[0]
-            except OSError:
-                请求["远端"] = "未知"
-        except JishiError as 错:
-            return 构造响应(400, str(错.message))
-        try:
-            return _把应答变成字节(self._处理函数(请求))
-        except JishiError as 错:
-            return 构造响应(500, _错误首行(错))
-        except Exception as 错:              # noqa: BLE001
-            return 构造响应(500, str(错))
 
     def 处理一轮(self, 最多: int = 1, 等待毫秒: int = 0) -> int:
         """收几个请求就回来（默认 1 个）。返回**这一轮真处理了几个**。
@@ -769,15 +1126,9 @@ class 服务句柄:
             except OSError:
                 break
             try:
-                应答 = self._一条(连接)
-                if 应答 is None:
+                # M374：与阻塞版共用 `_服务一条`（HEAD / 畸形请求行 400 / 流式 / 文件应答）
+                if not _服务一条(self._处理函数, 连接):
                     continue
-                try:
-                    if isinstance(应答, str):
-                        应答 = 应答.encode("utf-8")
-                    连接.sendall(应答)
-                except OSError:
-                    pass
                 self._收到 += 1
                 做了 += 1
             finally:
@@ -847,40 +1198,36 @@ def 启动非阻塞(端口: int = 8000, 处理函数=None, 最多请求数: int 
 
 
 def _起非阻塞(端口号: int, 处理函数, 上限: int, 主机: str = "127.0.0.1") -> 服务句柄:
-    import socket as _socket
-
-    监听 = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-    # Windows 上 `SO_REUSEADDR` 的语义与 POSIX 不同（会允许抢占），但本地小服务
-    # 反复起停很常见 —— 不设它的话「刚关掉又起」会报端口被占用。只监听 127.0.0.1，
-    # 抢占风险可以接受。
-    监听.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
-    try:
-        监听.bind((主机, 端口号))
-        监听.listen(64)
-    except OSError as 错:
-        try:
-            监听.close()
-        except OSError:
-            pass
-        raise RunValueError(f"起不了服务：{错}")
+    监听 = _新建监听(端口号, 主机, 非阻塞=True)
     return 服务句柄(监听, 处理函数, 上限)
 
 
-def _读一条原始请求(连接) -> str:
+def _读一条原始请求(连接):
     """从**裸 socket** 读一条完整请求（读到头结束，再按 Content-Length 读正文）。
 
-    与 `_读原始请求`（给 http.server 用的那个）是同一件事的两条入口 ——
-    那边是「http.server 已经拆好了、我们重拼」，这边是「原样读字节」。
-    最后都交给 `解析请求`（**只有一份解析实现**）。
+    M374：读超时 / 不完整头 / 不完整正文都明确报错（上层回 400 并关连接）——
+    空连接（一个字节没发就断 / 超时）返回 `("", b"")` 不算请求。
+    返回值是 `(头文本, 体字节)`；最后都交给 `解析请求`（**只有一份解析实现**）。
     """
     缓冲 = b""
     while b"\r\n\r\n" not in 缓冲:
-        块 = 连接.recv(4096)
+        try:
+            块 = 连接.recv(4096)
+        except TimeoutError:
+            if not 缓冲:
+                return "", b""               # 空连接 / 超时：不算请求
+            raise RunValueError("请求头不完整：2 秒内没收到空行结束（\\r\\n\\r\\n）")
+        except OSError:
+            if not 缓冲:
+                return "", b""
+            raise
         if not 块:
-            return ""                        # 连上就断：空连接
+            if not 缓冲:
+                return "", b""               # 连上就断：空连接
+            raise RunValueError("请求头不完整：连接提前关闭（没有空行结束 \\r\\n\\r\\n）")
         缓冲 += 块
-        if len(缓冲) > 8 * 1024 * 1024:      # 防御：头不许超过 8 MB
-            return ""
+        if len(缓冲) > 1024 * 1024:          # 防御：头不许超过 1 MB（与 Rust 侧同）
+            raise RunValueError("请求头超过 1 MB —— 这不是本地小服务的用法")
     头, 体 = 缓冲.split(b"\r\n\r\n", 1)
     长度 = 0
     for 行 in 头.split(b"\r\n")[1:]:
@@ -891,10 +1238,17 @@ def _读一条原始请求(连接) -> str:
             except ValueError:
                 长度 = 0
     while len(体) < 长度:
-        块 = 连接.recv(65536)
+        try:
+            块 = 连接.recv(65536)
+        except TimeoutError:
+            raise RunValueError(
+                f"请求正文不完整（2 秒内没收齐 Content-Length 要的 {长度} 字节）")
+        except OSError:
+            raise
         if not 块:
-            break
+            raise RunValueError(
+                f"请求正文不完整（Content-Length 说要 {长度} 字节，实际收到 {len(体)} 字节）")
         体 += 块
-    # 🔴 M263：**正文留字节**（同 `_读原始请求`）。头部还是解成文本 ——
-    #    头一定是 ASCII/latin-1，不存在「二进制头」这种东西。
+    # 🔴 M263：**正文留字节**。头部按 UTF-8 解（非法字节变 U+FFFD —— 解析请求
+    #    看到非 ASCII 会按「请求行只认 ASCII」回 400，与 Rust 的 lossy 同口径）。
     return 头.decode("utf-8", "replace"), 体[:长度]

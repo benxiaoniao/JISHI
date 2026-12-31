@@ -11,8 +11,8 @@
  },
  "节": {
   "第 1 节（并行）": {
-   "用例": 5963,
-   "通过": 5878,
+   "用例": 5971,
+   "通过": 5886,
    "跳过": 85,
    "失败": 0,
    "墙钟": 371.4,
@@ -98,12 +98,16 @@
     "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Python_SIGINT与SIGTERM :: Windows 上 Python 的 SIGTERM 走 TerminateProcess 不可捕获；Ctrl+C 需真控制台（手工验）",
     "tests/test_m343_crash_signal.py::test_真实信号_POSIX_Rust_SIGINT与SIGTERM :: Windows 自动判据环境没有可定向发 Ctrl+C/Break 的控制台；控制台事件用 JISHI_TEST_SIGNAL 模拟（真控制台手工验）",
     "tests/test_m354_aot.py::test_非x64平台_编译明确报不支持 :: 仅在不支持的后端平台验证「不支持本平台」提示",
-    "tests/test_m355_arm64_tier1.py::test_arm64真机差分与AOT :: 仅 AArch64 真机执行（x86-64 不做机器码执行）"
+    "tests/test_m355_arm64_tier1.py::test_arm64真机差分与AOT :: 仅 AArch64 真机执行（x86-64 不做机器码执行）",
+    "tests/test_m373_window_host.py::test_真窗口_在运行立刻假与打开xy :: 真开原生窗口要桌面环境（CI/全量设 JISHI_NO_GUI=1 跳过；手工清单第九节）",
+    "tests/test_m373_window_host.py::test_真窗口_常驻阻塞处理一轮时评估JS调用页面与关窗不饿死 :: 真开原生窗口要桌面环境（CI/全量设 JISHI_NO_GUI=1 跳过；手工清单第九节）",
+    "tests/test_m373_window_host.py::test_真窗口_系统退出码从常驻回调生效 :: 真开原生窗口要桌面环境（CI/全量设 JISHI_NO_GUI=1 跳过；手工清单第九节）",
+    "tests/test_m373_window_host.py::test_真窗口_调用页面无handler回调假且stderr警告 :: 真开原生窗口要桌面环境（CI/全量设 JISHI_NO_GUI=1 跳过；手工清单第九节）"
    ]
   },
   "第 2 节（串行·墙钟）": {
-   "用例": 73,
-   "通过": 72,
+   "用例": 77,
+   "通过": 76,
    "跳过": 1,
    "失败": 0,
    "墙钟": 234.9,
@@ -454,8 +458,8 @@
  },
  "合计": {
   "墙钟": 625.3,
-  "用例": 6062,
-  "通过": 5975,
+  "用例": 6074,
+  "通过": 5987,
   "跳过": 87,
   "失败": 0,
   "用例耗时和": 3739.84,

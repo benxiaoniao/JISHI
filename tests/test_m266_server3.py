@@ -30,6 +30,7 @@
 """
 
 import http.client
+import os
 import re
 import socket
 import subprocess
@@ -203,23 +204,92 @@ def test_SSE_走chunked(tmp_path):
         进程.communicate(timeout=30)
 
 
-def test_Python侧对流派明确报错(tmp_path):
-    """⚠️ **流式只在 Rust 宿主实现**（Python 走 `http.server`，它要 Content-Length）。
+def test_Python侧也支持chunked流式(tmp_path):
+    """M374：Python 侧补齐 chunked / SSE（阻塞与非阻塞同 Rust 一致）——
+    以前「只在 Rust 宿主实现」的边界已经消掉。
 
-    这条钉的是「**不许静默**」：在树遍历 / 字节码 VM 上跑同一个脚本，必须立刻报错
-    并说清用哪个宿主 —— 而不是给一个缺正文的响应。
-
-    ⚠️ **为什么直接调内部函数而不是起服务**：`启动(…)` 是**阻塞**的，报错发生在
-    「处理函数被调」那一刻 —— 没有请求进来就永远等在那里（第一版就是这么超时的）。
-    直接测 `_把应答变成字节` 更准：那正是**唯一的判定点**。
+    这里用非阻塞服务 + 裸 socket 验**协议形状**：每块 `{长度:x}\r\n{内容}\r\n`，
+    最后 `0\r\n\r\n`，没有 `Content-Length`；`HEAD` 只有头没有块。
     """
-    r = subprocess.run(
-        [sys.executable, "-c",
-         "import sys; sys.path.insert(0,'.')\n"
-         "from oracle.jishi.stdlib.HTTP服务端 import _把应答变成字节\n"
-         "_把应答变成字节({'流': lambda: None})\n"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=60, cwd=str(ROOT))
-    文 = r.stdout + r.stderr
-    assert r.returncode != 0, f"没报错（静默了）：{文[:400]}"
-    assert "Rust 宿主" in 文, f"报错要指出用哪个宿主：{文[:500]}"
+    def 跑(引擎):
+        if 引擎 == "rust":
+            命令 = [str(RUST)]
+            cwd = str(tmp_path)
+        else:
+            命令 = [sys.executable, "-m", "oracle.jishi.cli"]
+            cwd = str(ROOT)
+        源 = '''\
+导入 HTTP服务端
+导入 时间
+导入 文件
+
+令 计数 = 0
+函数 下一块():
+    全局 计数
+    计数 += 1
+    如果 计数 > 3：
+        返回 空
+    返回 "data: 第" + 文本(计数) + "条\\n\\n"
+
+函数 处理(请求):
+    返回 HTTP服务端.流响应(下一块, 200, "text/event-stream")
+
+令 句柄 = HTTP服务端.启动非阻塞(0, 处理, 5)
+文件.写文本("__端口__", 文本(句柄.端口()))
+令 右 = 0
+当 右 < 300：
+    句柄.处理一轮(1, 50)
+    右 += 1
+'''
+        端口文件 = tmp_path / f"port_{os.getpid()}_{引擎}.txt"
+        if 端口文件.exists():
+            端口文件.unlink()
+        脚本 = tmp_path / f"sse-{os.getpid()}-{引擎}.jsh"
+        脚本.write_text(源.replace("__端口__", str(端口文件).replace("\\", "/")),
+                        encoding="utf-8", newline="\n")
+        进程 = subprocess.Popen(命令 + [str(脚本)], cwd=cwd, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+        try:
+            import time as _t
+            截 = _t.time() + 15
+            while _t.time() < 截:
+                if 端口文件.is_file() and 端口文件.read_text(encoding="utf-8").strip():
+                    break
+                _t.sleep(0.05)
+            端口 = int(端口文件.read_text(encoding="utf-8").strip())
+            with socket.create_connection(("127.0.0.1", 端口), timeout=15) as s:
+                s.sendall(b"GET /sse HTTP/1.1\r\nHost: x\r\n\r\n")
+                原 = b""
+                while True:
+                    b = s.recv(4096)
+                    if not b:
+                        break
+                    原 += b
+            with socket.create_connection(("127.0.0.1", 端口), timeout=15) as s:
+                s.sendall(b"HEAD /sse HTTP/1.1\r\nHost: x\r\n\r\n")
+                头 = b""
+                while True:
+                    b = s.recv(4096)
+                    if not b:
+                        break
+                    头 += b
+            return 原.decode("utf-8", "replace"), 头.decode("utf-8", "replace")
+        finally:
+            if 进程.poll() is None:
+                进程.kill()
+                进程.communicate(timeout=30)
+
+    出 = {}
+    for 引擎 in ("rust", "python"):
+        出[引擎] = 跑(引擎)
+    for 引擎, (文, 头) in 出.items():
+        assert "Transfer-Encoding: chunked" in 文, (引擎, 文[:400])
+        assert "Content-Length" not in 文, (引擎, 文[:400])
+        assert "text/event-stream" in 文, (引擎, 文[:400])
+        assert 文.count("data: 第") == 3, (引擎, 文[:600])
+        assert 文.rstrip().endswith("0"), (引擎, 文[-80:])
+        # HEAD：有响应头（含 chunked 标记）但没有正文、没有块
+        assert "Transfer-Encoding: chunked" in 头, (引擎, 头[:300])
+        assert "data: 第" not in 头 and not 头.rstrip().endswith("0"), (引擎, 头[-120:])
+    # 两宿主同一个响应头形状（ETag 之类没有；纯文本状态行比对）
+    assert 出["rust"][0].split("\r\n\r\n", 1)[1] == 出["python"][0].split("\r\n\r\n", 1)[1]

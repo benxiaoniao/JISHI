@@ -37,6 +37,7 @@ fn 原因(码: i128) -> &'static str {
         201 => "Created",
         202 => "Accepted",
         204 => "No Content",
+        206 => "Partial Content",
         301 => "Moved Permanently",
         302 => "Found",
         303 => "See Other",
@@ -52,6 +53,7 @@ fn 原因(码: i128) -> &'static str {
         409 => "Conflict",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
+        416 => "Range Not Satisfiable",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
         501 => "Not Implemented",
@@ -196,9 +198,324 @@ fn 主机参数(v: Option<&Val>) -> Result<String, JishiError> {
 ///
 /// ⚠️ **写失败就停**（客户端关了页面）—— 不要把它当错误往上报，
 /// 那是 SSE 最常见的正常收场（用户关标签页）。
+/// M374：一次请求的上下文（分派文件应答 / 流式 / HEAD 去正文要用）。
+#[derive(Clone)]
+struct 请求上下文 {
+    方法: String,
+    请求头: HashMap<String, String>,
+}
+
+impl 请求上下文 {
+    fn 自请求(请求: &Val) -> 请求上下文 {
+        let mut 上下文 = 请求上下文 {
+            方法: String::new(),
+            请求头: HashMap::new(),
+        };
+        if let Val::Dict(d) = 请求 {
+            let d = d.borrow();
+            if let Some(v) = crate::dict_get(&d, &Val::Str("方法".into())) {
+                上下文.方法 = as_text(&v);
+            }
+            if let Some(Val::Dict(头)) = crate::dict_get(&d, &Val::Str("请求头".into())) {
+                for (k, v) in crate::dict_items(&头.borrow()) {
+                    上下文.请求头.insert(as_text(&k).to_ascii_lowercase(), as_text(&v));
+                }
+            }
+        }
+        上下文
+    }
+
+    fn 是HEAD(&self) -> bool {
+        self.方法 == "HEAD"
+    }
+
+    fn 是读写方法(&self) -> bool {
+        self.方法 == "GET" || self.方法 == "HEAD"
+    }
+}
+
+/// **HEAD 语义**（M374）：保留 GET 那套响应头（含 `Content-Length`），但不发正文。
+fn 去正文(mut 文: Vec<u8>) -> Vec<u8> {
+    if 文.starts_with(b"HTTP/") {
+        if let Some(i) = 文.windows(4).position(|w| w == b"\r\n\r\n") {
+            文.truncate(i + 4);
+        }
+    }
+    文
+}
+
+/// 单段 `Range: bytes=…` 的解析结果。
+enum 范围结果 {
+    /// 不是单段 bytes= 或语法不对：忽略 Range（按整文件 200 回）。
+    忽略,
+    /// 语法合法但不可满足（416）。
+    不可满足,
+    /// 可满足的闭区间（起, 止）。
+    可满足(u64, u64),
+}
+
+/// 解析单段 Range（与 Python 侧 `_解析范围` 同逻辑）。
+fn 解析范围(值: &str, 大小: u64) -> 范围结果 {
+    let v = 值.trim();
+    if v.len() < 6 || !v.as_bytes()[..6].eq_ignore_ascii_case(b"bytes=") {
+        return 范围结果::忽略;
+    }
+    let 段 = v[6..].trim();
+    if 段.is_empty() || 段.contains(',') || !段.contains('-') {
+        return 范围结果::忽略;
+    }
+    let (甲, 乙) = match 段.split_once('-') {
+        Some((a, b)) => (a.trim(), b.trim()),
+        None => return 范围结果::忽略,
+    };
+    if 甲.is_empty() {
+        if 乙.is_empty() || !乙.bytes().all(|b| b.is_ascii_digit()) {
+            return 范围结果::忽略;
+        }
+        let n: u64 = match 乙.parse() {
+            Ok(n) => n,
+            Err(_) => return 范围结果::忽略,
+        };
+        if n == 0 || 大小 == 0 {
+            return 范围结果::不可满足;
+        }
+        let n = n.min(大小);
+        return 范围结果::可满足(大小 - n, 大小 - 1);
+    }
+    if !甲.bytes().all(|b| b.is_ascii_digit()) {
+        return 范围结果::忽略;
+    }
+    let 起: u64 = match 甲.parse() {
+        Ok(n) => n,
+        Err(_) => return 范围结果::忽略,
+    };
+    let 止 = if 乙.is_empty() {
+        大小.saturating_sub(1)
+    } else {
+        if !乙.bytes().all(|b| b.is_ascii_digit()) {
+            return 范围结果::忽略;
+        }
+        let e: u64 = match 乙.parse() {
+            Ok(n) => n,
+            Err(_) => return 范围结果::忽略,
+        };
+        if e < 起 {
+            return 范围结果::忽略;
+        }
+        e
+    };
+    if 大小 == 0 || 起 >= 大小 {
+        return 范围结果::不可满足;
+    }
+    let 止 = 止.min(大小 - 1);
+    范围结果::可满足(起, 止)
+}
+
+/// 文件应答：文件不存在 / 不是普通文件 → 404（正文 `文件不存在：<路径>`）。
+#[cfg(not(target_arch = "wasm32"))]
+fn 写缺文件应答(路径: &str, 流: &mut std::net::TcpStream) -> Result<bool, JishiError> {
+    use std::io::Write;
+    let 文 = format!("文件不存在：{路径}");
+    let 字节 = 构造响应字节(404, 文.as_bytes(), 默认内容类型, None)?;
+    let _ = 流.write_all(&字节);
+    let _ = 流.flush();
+    Ok(true)
+}
+
+/// 文件应答（M374）：按 64 KiB 块流式发送 + ETag/304 + Range 206/416 + HEAD。
+/// 与 Python 侧 `_写文件` 逐字节同口径。
+#[cfg(not(target_arch = "wasm32"))]
+fn 尝试文件(
+    应答: &Val,
+    上下文: &请求上下文,
+    流: &mut std::net::TcpStream,
+) -> Result<bool, JishiError> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let d = match 应答 {
+        Val::Dict(d) => d.clone(),
+        _ => return Ok(false),
+    };
+    let (路径, 码, 类型, 用户头) = {
+        let d = d.borrow();
+        let 路径 = match crate::dict_get(&d, &Val::Str("文件".into())) {
+            Some(v) => 要文本(&v, "「文件响应」的文件路径")?,
+            None => return Ok(false),
+        };
+        if 路径.is_empty() {
+            return Err(err("值错误", "「文件响应」的文件路径不能是空串"));
+        }
+        let 码 = match crate::dict_get(&d, &Val::Str("状态".into())) {
+            Some(v) => 要整数(&v, "状态码")?,
+            None => 200i128,
+        };
+        let 类型 = match crate::dict_get(&d, &Val::Str("内容类型".into())) {
+            Some(v) => 要文本(&v, "「文件响应」的内容类型")?,
+            None => "application/octet-stream".to_string(),
+        };
+        let 用户头 = match crate::dict_get(&d, &Val::Str("头".into())) {
+            Some(v) => 头们(Some(&v))?,
+            None => Vec::new(),
+        };
+        (路径, 码, 类型, 用户头)
+    };
+    if !(100..=599).contains(&码) {
+        return Err(err("值错误", format!("状态码要在 100–599 之间，现在是 {码}")));
+    }
+    let 元 = match std::fs::metadata(&路径) {
+        Ok(m) if m.is_file() => m,
+        _ => return 写缺文件应答(&路径, 流),
+    };
+    let 大小 = 元.len();
+    let 修改秒 = 元
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut 文件 = match std::fs::File::open(&路径) {
+        Ok(f) => f,
+        Err(_) => return 写缺文件应答(&路径, 流),
+    };
+    let 有用户etag = 用户头.iter().any(|(n, _)| n.eq_ignore_ascii_case("etag"));
+    let 有用户ar = 用户头
+        .iter()
+        .any(|(n, _)| n.eq_ignore_ascii_case("accept-ranges"));
+    let etag = 用户头
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("etag"))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_else(|| format!("\"{大小}-{修改秒}\""));
+    let mut 状态码 = 码;
+    let mut 起始: u64 = 0;
+    let mut 结束: u64 = 大小.saturating_sub(1);
+    let mut 总长: u64 = 大小;
+    let mut 体: Vec<u8> = Vec::new();
+    let mut 附加头: Vec<(String, String)> = Vec::new();
+    let mut 若304 = false;
+    if 码 == 200 && 上下文.是读写方法() {
+        if let Some(inm) = 上下文.请求头.get("if-none-match") {
+            let v = inm.trim();
+            if v == "*"
+                || v == etag
+                || v.split(',').any(|x| x.trim() == etag)
+            {
+                若304 = true;
+            }
+        }
+    }
+    if 若304 {
+        状态码 = 304;
+        总长 = 0;
+    } else if 码 == 200 && 上下文.是读写方法() {
+        if let Some(rng) = 上下文.请求头.get("range") {
+            match 解析范围(rng, 大小) {
+                范围结果::忽略 => {}
+                范围结果::不可满足 => {
+                    状态码 = 416;
+                    体 = format!("请求范围不可满足（文件大小 {大小} 字节）").into_bytes();
+                    总长 = 体.len() as u64;
+                    附加头.push(("Content-Range".into(), format!("bytes */{大小}")));
+                }
+                范围结果::可满足(甲, 乙) => {
+                    状态码 = 206;
+                    起始 = 甲;
+                    结束 = 乙;
+                    总长 = 乙 - 甲 + 1;
+                    附加头.push((
+                        "Content-Range".into(),
+                        format!("bytes {甲}-{乙}/{大小}"),
+                    ));
+                }
+            }
+        }
+    }
+    let 短语 = 原因(状态码);
+    let mut 头文本 = String::new();
+    头文本.push_str(&if 短语.is_empty() {
+        format!("HTTP/1.1 {状态码}\r\n")
+    } else {
+        format!("HTTP/1.1 {状态码} {短语}\r\n")
+    });
+    let 类型输出 = if 状态码 == 416 { 默认内容类型 } else { 类型.as_str() };
+    头文本.push_str(&format!("Content-Type: {类型输出}\r\n"));
+    for (名, 值) in &用户头 {
+        头文本.push_str(&format!("{名}: {值}\r\n"));
+    }
+    if !有用户etag {
+        头文本.push_str(&format!("ETag: {etag}\r\n"));
+    }
+    if !有用户ar {
+        头文本.push_str("Accept-Ranges: bytes\r\n");
+    }
+    for (名, 值) in &附加头 {
+        头文本.push_str(&format!("{名}: {值}\r\n"));
+    }
+    头文本.push_str(&format!("Content-Length: {总长}\r\n"));
+    头文本.push_str("Connection: close\r\n\r\n");
+    if 流.write_all(头文本.as_bytes()).is_err() {
+        return Ok(true);
+    }
+    if 上下文.是HEAD() || 状态码 == 304 {
+        let _ = 流.flush();
+        return Ok(true);
+    }
+    if 状态码 == 416 {
+        let _ = 流.write_all(&体);
+        let _ = 流.flush();
+        return Ok(true);
+    }
+    if 起始 > 0 && 文件.seek(SeekFrom::Start(起始)).is_err() {
+        return Ok(true);
+    }
+    let mut 剩 = 总长;
+    let mut 缓 = vec![0u8; 65536];
+    while 剩 > 0 {
+        let 要读 = (剩 as usize).min(缓.len());
+        let n = match 文件.read(&mut 缓[..要读]) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(_) => break,
+        };
+        if 流.write_all(&缓[..n]).is_err() {
+            return Ok(true);
+        }
+        剩 -= n as u64;
+    }
+    let _ = 流.flush();
+    Ok(true)
+}
+
+/// 流式 / 文件应答分派：返回 `Ok(true)` = 已由这里写完（调用方别再写普通字节）。
+#[cfg(not(target_arch = "wasm32"))]
+fn 尝试特殊应答(
+    应答: &Val,
+    上下文: &请求上下文,
+    流: &mut std::net::TcpStream,
+    vm: &mut dyn BuiltinHost,
+) -> Result<bool, JishiError> {
+    if let Val::Dict(d) = 应答 {
+        let 是流 = {
+            let d = d.borrow();
+            crate::dict_get(&d, &Val::Str("流".into())).is_some()
+        };
+        if 是流 {
+            return 尝试流式(应答, 上下文, 流, vm).map(|_| true);
+        }
+        let 是文件 = {
+            let d = d.borrow();
+            crate::dict_get(&d, &Val::Str("文件".into())).is_some()
+        };
+        if 是文件 {
+            return 尝试文件(应答, 上下文, 流);
+        }
+    }
+    Ok(false)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn 尝试流式(
     应答: &Val,
+    上下文: &请求上下文,
     流: &mut std::net::TcpStream,
     vm: &mut dyn BuiltinHost,
 ) -> Result<bool, JishiError> {
@@ -251,6 +568,12 @@ fn 尝试流式(
     }
     头.push_str("\r\n");
     流.write_all(头.as_bytes()).map_err(|e| err("运行期错误", format!("写响应头失败：{e}")))?;
+
+    // M374：HEAD 请求保留响应头但不调生成函数、不发正文（chunked 的正文也算正文）。
+    if 上下文.是HEAD() {
+        let _ = 流.flush();
+        return Ok(true);
+    }
 
     // 循环拉块，最多 100000 块（防「生成函数永远不返回空」把服务卡死）
     for _ in 0..100_000 {
@@ -314,6 +637,15 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
             "路径里的中文先做百分号编码（编码.url编码）再拼请求行；浏览器会自动编码".into(),
         ));
     }
+    // M374：请求行有控制字符 / 格式不对 / 方法或版本不合法 → 一律值错误
+    // （服务端回 400 并关连接，不拖住单线程服务）。与 Python 侧同一套句文案。
+    if 首行.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f) {
+        return Err(err_with_hint(
+            "值错误",
+            "请求行里有控制字符（不是合法的 HTTP 请求行）",
+            "第一行该是「方法 路径 版本」，用空格分隔，以回车换行结束".into(),
+        ));
+    }
     // M340（D195）：**`正文` / `正文字节` 两路统一**。
     //
     // - 给了 `正文字节`（真实 socket 恒给；纯函数给了第二参）：`正文字节` = 原样字节，
@@ -327,15 +659,34 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
         None => 文本正文.to_string(),
     };
     let 片段 = 切段(首行);
-    if 片段.len() < 2 {
+    if 片段.len() < 2 || 片段.len() > 3 {
         return Err(err(
             "值错误",
             format!("这不是一个 HTTP 请求：第一行该是「方法 路径 版本」，现在是「{首行}」"),
         ));
     }
     let 方法 = 片段[0].to_string();
+    if !是头名(&方法) {
+        return Err(err(
+            "值错误",
+            format!("请求方法「{方法}」不合法（只能是 ASCII 字母数字与 `!#$%&'*+-.^_`|~`）"),
+        ));
+    }
     let 目标 = 片段[1];
+    if !(目标.starts_with('/')
+        || 目标 == "*"
+        || 目标.starts_with("http://")
+        || 目标.starts_with("https://"))
+    {
+        return Err(err(
+            "值错误",
+            format!("请求目标「{目标}」不合法（路径要以 / 开头，像 GET /路径 HTTP/1.1）"),
+        ));
+    }
     let 版本 = if 片段.len() > 2 { 片段[2].to_string() } else { "HTTP/1.1".to_string() };
+    if 片段.len() > 2 && !合法版本(&版本) {
+        return Err(err("值错误", format!("HTTP 版本「{版本}」不合法（要像 HTTP/1.1）")));
+    }
     let (路径, 查询串) = match 目标.find('?') {
         Some(i) => (&目标[..i], &目标[i + 1..]),
         None => (目标, ""),
@@ -395,7 +746,9 @@ pub(crate) fn 解析请求字典(原始: &str, 正文字节: Option<&[u8]>) -> R
         ));
     }
     let mut 对们 = vec![
-        (Val::Str("方法".into()), Val::Str(方法.into())),
+        (Val::Str("方法".into()), Val::Str(方法.clone().into())),
+        // M374：原始 HTTP 方法（框架可能把 HEAD 改成 GET 去匹配路由——要看真正的方法读这个）
+        (Val::Str("原始方法".into()), Val::Str(方法.into())),
         (Val::Str("路径".into()), Val::Str(百分号解码(路径).into())),
         (Val::Str("查询".into()), dict_new(查询对)),
         // 🔴 M268：同名键的**全部**值。`查询` 是「后值覆盖」的老行为，这个是完整的。
@@ -540,6 +893,20 @@ fn 头们(v: Option<&Val>) -> Result<Vec<(String, String)>, JishiError> {
     Ok(出)
 }
 
+/// HTTP 版本号：`HTTP/主.次`（主次都是 ASCII 数字，如 `HTTP/1.1`）。
+fn 合法版本(s: &str) -> bool {
+    let Some(余) = s.strip_prefix("HTTP/") else {
+        return false;
+    };
+    let Some((大, 小)) = 余.split_once('.') else {
+        return false;
+    };
+    !大.is_empty()
+        && !小.is_empty()
+        && 大.bytes().all(|b| b.is_ascii_digit())
+        && 小.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// 头名是不是合法的 RFC 7230 token（`tchar`）。
 fn 是头名(s: &str) -> bool {
     !s.is_empty()
@@ -658,6 +1025,9 @@ fn 把应答变字节_内(应答: &Val) -> Result<Vec<u8>, JishiError> {
 }
 
 /// 从流里读出**原始请求文本**（头 + 正文）。
+///
+/// M374：读超时 / 不完整请求头 / 不完整正文都明确报错（上层回 400 并关连接）——
+/// 一个字节都没收到就断 / 超时 ⇒ 返回空串（**空连接，不算请求**）。
 #[cfg(not(target_arch = "wasm32"))]
 fn 读原始请求(流: &mut std::net::TcpStream) -> Result<(String, Vec<u8>), JishiError> {
     let mut 缓冲: Vec<u8> = Vec::new();
@@ -666,11 +1036,33 @@ fn 读原始请求(流: &mut std::net::TcpStream) -> Result<(String, Vec<u8>), J
         if let Some(i) = 缓冲.windows(4).position(|w| w == b"\r\n\r\n") {
             break i + 4;
         }
-        let n = 流
-            .read(&mut 块)
-            .map_err(|e| err("运行期错误", format!("读请求失败：{e}")))?;
+        let n = match 流.read(&mut 块) {
+            Ok(n) => n,
+            Err(e) => {
+                let 超时 = matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                );
+                if 超时 {
+                    if 缓冲.is_empty() {
+                        return Ok((String::new(), Vec::new()));
+                    }
+                    return Err(err(
+                        "值错误",
+                        "请求头不完整：2 秒内没收到空行结束（\\r\\n\\r\\n）",
+                    ));
+                }
+                return Err(err("运行期错误", format!("读请求失败：{e}")));
+            }
+        };
         if n == 0 {
-            break 缓冲.len();
+            if 缓冲.is_empty() {
+                return Ok((String::new(), Vec::new()));
+            }
+            return Err(err(
+                "值错误",
+                "请求头不完整：连接提前关闭（没有空行结束 \\r\\n\\r\\n）",
+            ));
         }
         缓冲.extend_from_slice(&块[..n]);
         if 缓冲.len() > 1_048_576 {
@@ -685,19 +1077,85 @@ fn 读原始请求(流: &mut std::net::TcpStream) -> Result<(String, Vec<u8>), J
         }
     }
     while 缓冲.len() < 头末 + 要 {
-        let n = 流
-            .read(&mut 块)
-            .map_err(|e| err("运行期错误", format!("读正文失败：{e}")))?;
+        let n = match 流.read(&mut 块) {
+            Ok(n) => n,
+            Err(e) => {
+                let 超时 = matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                );
+                if 超时 {
+                    return Err(err(
+                        "值错误",
+                        format!("请求正文不完整（2 秒内没收齐 Content-Length 要的 {要} 字节）"),
+                    ));
+                }
+                return Err(err("运行期错误", format!("读正文失败：{e}")));
+            }
+        };
         if n == 0 {
-            break;
+            return Err(err(
+                "值错误",
+                format!(
+                    "请求正文不完整（Content-Length 说要 {要} 字节，实际收到 {} 字节）",
+                    缓冲.len() - 头末
+                ),
+            ));
         }
         缓冲.extend_from_slice(&块[..n]);
     }
     // 🔴 M263：**头与正文分开返回** —— 以前整段 `from_utf8_lossy`，
     //    二进制正文（上传的图片/压缩包）在这一行被替换成 U+FFFD。
     let 头 = String::from_utf8_lossy(&缓冲[..头末]).to_string();
-    let 体 = 缓冲[头末..].to_vec();
+    let 体 = 缓冲[头末..头末 + 要].to_vec();
     Ok((头, 体))
+}
+
+/// M374：调处理函数并把响应写回流（HEAD 去正文 / 流式 chunked / 文件应答）。
+///
+/// 阻塞 `起服务` 与非阻塞 `处理一条` 共用这一条发送路径（两宿主同口径）。
+#[cfg(not(target_arch = "wasm32"))]
+fn 发送一个请求(
+    处理函数: &Val,
+    请求: Val,
+    流: &mut std::net::TcpStream,
+    vm: &mut dyn BuiltinHost,
+) {
+    use std::io::Write;
+    let 上下文 = 请求上下文::自请求(&请求);
+    let 应答 = match vm.call_value(处理函数.clone(), vec![请求]) {
+        Ok(v) => v,
+        Err(e) => {
+            // 处理函数出错 ⇒ 回 500，**服务继续**：一条坏请求不该让整个本地服务挂掉。
+            let 文 = 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
+                .unwrap_or_default();
+            let _ = 流.write_all(&文);
+            let _ = 流.flush();
+            return;
+        }
+    };
+    match 尝试特殊应答(&应答, &上下文, 流, vm) {
+        Ok(true) => {}
+        Ok(false) => {
+            let mut 文 = match 把应答变字节(&应答) {
+                Ok(v) => v,
+                Err(e) => 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
+                    .unwrap_or_default(),
+            };
+            if 上下文.是HEAD() {
+                文 = 去正文(文);
+            }
+            let _ = 流.write_all(&文);
+            let _ = 流.flush();
+        }
+        Err(e) => {
+            // 流式 / 文件应答在**还没写头**时校验失败 ⇒ 可以回 500
+            let 文 = 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
+                .unwrap_or_default();
+            let _ = 流.write_all(&文);
+            let _ = 流.flush();
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -708,6 +1166,7 @@ fn 起服务(
     vm: &mut dyn BuiltinHost,
     主机: &str,
 ) -> Result<Val, JishiError> {
+    use std::io::Write;
     use std::net::TcpListener;
     if !(0..=65535).contains(&端口) {
         return Err(err("值错误", format!("端口要在 0–65535 之间，现在是 {端口}")));
@@ -727,46 +1186,43 @@ fn 起服务(
             Err(_) => continue,
         };
         // ⚠️ 返回 `None` = **空连接**（连上就断：端口探测 / 健康检查）——
-        //    **不算一个请求**。为什么在意：`最多请求数` 数的是「处理过的请求」，
-        //    不是「接受过的连接」；混起来的话探测连接会把配额吃掉，
-        //    真实请求反而被拒（M115 自己踩到）。
-        let 结果 = (|| -> Result<Option<Vec<u8>>, JishiError> {
-            let (头文本, 体字节) = 读原始请求(&mut 流)?;
-            if 头文本.is_empty() {
-                return Ok(None);
+        //    **不算一个请求**（M115 的坑）。
+        //
+        // M374：读请求 2 秒超时 —— 半个连接 / 慢速乱发的字节不能把整台单线程服务
+        //      永久占住（磐石 O-25 的「连 /ready 都不答」）。
+        let _ = 流.set_nonblocking(false);
+        let _ = 流.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+        let mut 算请求 = true;
+        match 读原始请求(&mut 流) {
+            Err(e) => {
+                let 文 = 构造响应字节(400, e.message.as_bytes(), 默认内容类型, None)
+                    .unwrap_or_default();
+                let _ = 流.write_all(&文);
+                let _ = 流.flush();
             }
-            // 🔴 M263：正文取**字节**（`正文` 那个字段仍是文本，兼容老代码）。
-            let 请求 = 解析请求字典(&头文本, Some(&体字节))?;
-            // 🔴 M268：补 `远端`（客户端 IP）—— 直连时 `X-Forwarded-For` 不存在
-            let 请求 = 补远端(&请求, &流);
-            Ok(Some(match vm.call_value(处理函数.clone(), vec![请求]) {
-                Ok(应答) => {
-                    // 🔴 M266：流式应答（`{"流": 函数}`）走 chunked —— 它**自己把响应发完**，
-                    // 这里只回一个空 Vec（外层的 write_all 写空字节，无害）。
-                    if 尝试流式(&应答, &mut 流, vm)? {
-                        Vec::new()
-                    } else {
-                        把应答变字节(&应答)?
+            Ok((头文本, 体字节)) => {
+                if 头文本.is_empty() {
+                    算请求 = false;
+                } else {
+                    match 解析请求字典(&头文本, Some(&体字节)) {
+                        Ok(请求) => {
+                            // 🔴 M268：补 `远端`（客户端 IP）
+                            let 请求 = 补远端(&请求, &流);
+                            发送一个请求(&处理函数, 请求, &mut 流, vm);
+                        }
+                        Err(e) => {
+                            let 文 = 构造响应字节(400, e.message.as_bytes(), 默认内容类型, None)
+                                .unwrap_or_default();
+                            let _ = 流.write_all(&文);
+                            let _ = 流.flush();
+                        }
                     }
                 }
-                // 处理函数出错 ⇒ 回 500，**服务继续**：
-                // 一条坏请求不该让整个本地服务挂掉，而且浏览器里直接看得见错在哪。
-                // ⚠️ 正文只用**第一行**（`错误 E2001：不能除以零`）——整段渲染带
-                //    位置与 `^` 指示，那是终端看的，而且各宿主会各说各话。
-                // 🔴 M158 修：以前只取 `message`，而「除零错误」这类错误的消息是
-                //    **空的**（话都写在标题里）⇒ 浏览器里一片空白 500。
-                Err(e) => 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)?,
-            }))
-        })();
-        let 文本 = match 结果 {
-            Ok(None) => continue,          // 空连接：不算请求、不判停
-            Ok(Some(t)) => t,
-            // 请求本身不合法 ⇒ 400（**算**一个请求：人家确实发了东西过来）
-            Err(e) => 构造响应字节(400, e.message.as_bytes(), 默认内容类型, None)
-                .unwrap_or_default(),
-        };
-        let _ = 流.write_all(&文本);
-        let _ = 流.flush();
+            }
+        }
+        if !算请求 {
+            continue;
+        }
         收到 += 1;
         if 上限 > 0 && 收到 >= 上限 {
             break;
@@ -907,6 +1363,81 @@ pub(crate) fn module() -> HashMap<String, Val> {
             } else {
                 Ok(Val::Str(String::from_utf8_lossy(&出).to_string().into()))
             }
+        },
+        "文件响应" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            // M374：流式文件应答 —— 返回 {"文件", "内容类型", "状态", 头?}，
+            // 服务端按 64 KiB 块读出来发 + Range/206/304/416/HEAD（不整文件进内存）。
+            need_range("文件响应", args, 1, 4)?;
+            let 路径 = 要文本(&args[0], "「文件响应」的文件路径")?;
+            if 路径.is_empty() {
+                return Err(err("值错误", "「文件响应」的文件路径不能是空串"));
+            }
+            let 类型 = match args.get(1) {
+                None | Some(Val::None_) => "application/octet-stream".to_string(),
+                Some(v) => 要文本(v, "「文件响应」的内容类型")?,
+            };
+            let 头 = args.get(2).filter(|v| !matches!(v, Val::None_));
+            if let Some(h) = 头 {
+                头们(Some(h))?;
+            }
+            let 码 = match args.get(3) {
+                None | Some(Val::None_) => 200i128,
+                Some(v) => 要整数(v, "状态码")?,
+            };
+            if !(100..=599).contains(&码) {
+                return Err(err("值错误", format!("状态码要在 100–599 之间，现在是 {码}")));
+            }
+            let mut 对们 = vec![
+                (Val::Str("文件".into()), Val::Str(路径.into())),
+                (Val::Str("内容类型".into()), Val::Str(类型.into())),
+                (Val::Str("状态".into()), Val::Int(crate::jint::JInt::new(码))),
+            ];
+            if let Some(h) = 头 {
+                对们.push((Val::Str("头".into()), h.clone()));
+            }
+            Ok(dict_new(对们))
+        },
+        "流响应" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            // M374：chunked / SSE 应答构造器（等价手写 {"流": 下一块}，当场校验参数）。
+            need_range("流响应", args, 1, 4)?;
+            let 生成 = args[0].clone();
+            if !matches!(
+                生成,
+                Val::Func(_)
+                    | Val::WalkFn(_)
+                    | Val::Builtin(_)
+                    | Val::BoundMethod(_)
+                    | Val::UserMethod { .. }
+            ) {
+                return Err(err(
+                    "类型错误",
+                    "「流响应」的 `下一块` 要给一个**函数**：每次调它产一块，返回 空 表示结束",
+                ));
+            }
+            let 码 = match args.get(1) {
+                None | Some(Val::None_) => 200i128,
+                Some(v) => 要整数(v, "状态码")?,
+            };
+            if !(100..=599).contains(&码) {
+                return Err(err("值错误", format!("状态码要在 100–599 之间，现在是 {码}")));
+            }
+            let 类型 = match args.get(2) {
+                None | Some(Val::None_) => 默认内容类型.to_string(),
+                Some(v) => 要文本(v, "「流响应」的内容类型")?,
+            };
+            let 头 = args.get(3).filter(|v| !matches!(v, Val::None_));
+            if let Some(h) = 头 {
+                头们(Some(h))?;
+            }
+            let mut 对们 = vec![
+                (Val::Str("状态".into()), Val::Int(crate::jint::JInt::new(码))),
+                (Val::Str("内容类型".into()), Val::Str(类型.into())),
+            ];
+            if let Some(h) = 头 {
+                对们.push((Val::Str("头".into()), h.clone()));
+            }
+            对们.push((Val::Str("流".into()), 生成));
+            Ok(dict_new(对们))
         },
         "空闲端口" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("空闲端口", args, 0, 0)?;
@@ -1194,33 +1725,31 @@ fn 处理一条(
     let mut 流 = 流;
     let (头文本, 体字节) = match 读原始请求(&mut 流) {
         Ok(t) => t,
-        Err(_) => return None,
+        Err(e) => {
+            // M374：不完整头 / 超时 / 头太大 → 400 并关连接（与阻塞版同口径）
+            let 文 = 构造响应字节(400, e.message.as_bytes(), 默认内容类型, None)
+                .unwrap_or_default();
+            let _ = 流.write_all(&文);
+            let _ = 流.flush();
+            return Some(());
+        }
     };
     if 头文本.is_empty() {
         return None;
     }
-    let 文本 = match 解析请求字典(&头文本, Some(&体字节)) {
+    match 解析请求字典(&头文本, Some(&体字节)) {
         // 🔴 M268：补 `远端`
-        Ok(请求) => match vm.call_value(处理函数.clone(), vec![补远端(&请求, &流)]) {
-            Ok(应答) => match 尝试流式(&应答, &mut 流, vm) {
-                // 🔴 M266：流式应答自己把响应发完 ⇒ 这里回空（下面 write_all 写空，无害）
-                Ok(true) => Vec::new(),
-                Ok(false) => 把应答变字节(&应答).unwrap_or_else(|e| {
-                    构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
-                        .unwrap_or_default()
-                }),
-                // 流式本身出错（比如「流」不是函数）⇒ 还没发头，可以回 500
-                Err(e) => 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
-                    .unwrap_or_default(),
-            },
-            Err(e) => 构造响应字节(500, 错误首行(&e).as_bytes(), 默认内容类型, None)
-                .unwrap_or_default(),
-        },
-        Err(e) => 构造响应字节(400, e.message.as_bytes(), 默认内容类型, None)
-            .unwrap_or_default(),
-    };
-    let _ = 流.write_all(&文本);
-    let _ = 流.flush();
+        Ok(请求) => {
+            let 请求 = 补远端(&请求, &流);
+            发送一个请求(处理函数, 请求, &mut 流, vm);
+        }
+        Err(e) => {
+            let 文 = 构造响应字节(400, e.message.as_bytes(), 默认内容类型, None)
+                .unwrap_or_default();
+            let _ = 流.write_all(&文);
+            let _ = 流.flush();
+        }
+    }
     Some(())
 }
 
