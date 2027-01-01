@@ -73,7 +73,7 @@ def test_两宿主版本自报与wasm清单一致():
     assert f'"语言版本": "{版本}"'.encode("utf-8") in r1.stdout
 
 
-def test_固定种子重冻与AOT缓存重生成():
+def test_固定种子重冻与AOT缓存重生成(tmp_path):
     import hashlib
     种子 = (ROOT / "selfhost" / "固定种子" / "编译.jbc").read_bytes()
     assert len(种子) == 1535429
@@ -83,13 +83,32 @@ def test_固定种子重冻与AOT缓存重生成():
     # 版本号进了固定种子的 Rust 前端哈希：清单里的 frontend/Cargo.toml 哈希必须与当前文件一致
     h = hashlib.sha256((ROOT / "frontend" / "Cargo.toml").read_bytes()).hexdigest()
     assert 清单["Rust前端"]["文件"]["frontend/Cargo.toml"] == h, "固定种子清单没随版本重冻"
-    # AOT 缓存三份都在（编译绑定种子 2905 B；词法/语法 145 B）
-    编译 = ROOT / "selfhost" / "固定种子" / "编译.jaot"
-    词法 = ROOT / "selfhost" / "词法.jaot"
-    语法 = ROOT / "selfhost" / "语法.jaot"
-    assert 编译.is_file() and 编译.stat().st_size == 2905
-    assert 词法.is_file() and 词法.stat().st_size == 145
-    assert 语法.is_file() and 语法.stat().st_size == 145
+    # AOT 缓存三份：本机 `--原生` 生成（.gitignore 忽略，发行包不内置），干净检出（CI）没有。
+    # 本机三份都在就验大小（编译绑定种子 2905 B；词法/语法 145 B）；没有就**临时生成一份**验三产物齐
+    # （固定种子绑定与可重复由 m363 另判；这里验的是「干净检出也能重生成出三份合法缓存」）。
+    缓存们 = [("编译.jaot", ROOT / "selfhost" / "固定种子" / "编译.jaot"),
+              ("词法.jaot", ROOT / "selfhost" / "词法.jaot"),
+              ("语法.jaot", ROOT / "selfhost" / "语法.jaot")]
+    if all(p.is_file() for _, p in 缓存们):
+        目录 = None
+        for 名, p in 缓存们:
+            b = p.read_bytes()
+            assert b.startswith(b"JSA1"), 名
+            assert len(b) == (2905 if 名 == "编译.jaot" else 145), (名, len(b))
+    else:
+        目录 = tmp_path / "aot"
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "自举固定点.py"),
+                            "--原生", "--输出目录", str(目录)],
+                           cwd=str(ROOT), capture_output=True, timeout=300)
+        assert r.returncode == 0, (r.stdout[-800:], r.stderr[-800:])
+        for 名, _ in 缓存们:
+            p = 目录 / 名
+            assert p.is_file(), f"干净检出重生成缺 {名}"
+            b = p.read_bytes()
+            assert b.startswith(b"JSA1"), 名
+            assert len(b) > (145 if 名 == "编译.jaot" else 0), (名, len(b))
+            if 名 != "编译.jaot":
+                assert len(b) == 145, (名, len(b))
 
 
 # ---------------------------------------------------------------------------
