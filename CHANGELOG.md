@@ -63,7 +63,12 @@
   `tests/test_m376_meta_docs.py` 最新元数据 0.4.2；0.4.2 各站判据的 CHANGELOG 断言由 `[未发布]` 改为 `[0.4.2]` 定版段。
 - **全量三节**：6119 项：6031 通过 / 88 跳过 / 0 失败；单轮 826.5 s
   （并行 475.2 + 串行·墙钟 329.9 + 重活 21.4；**≤660 s 闸门 未达如实记录**）；`bench/test_all_baseline.json`
-  按 `--写基线` 重写（三节齐全）。三平台 CI + `v0.4.2` Release（含 linux-x64-headless）+ CNB 同步。
+  按 `--写基线` 重写（三节齐全）。**发布与收口修复**：首轮 tag `f980bb9` 的 Release 失败（`test_m379_closeout`
+  要求本机 `.jaot` 缓存、干净检出没有 → 改为缺失时临时 `--原生 --输出目录` 重生成验三产物；`test_m350`
+  隐私断言字面串被发布终检扫中 → 改拼接写法，`7a6fda1`），CI `53150097703` 四任务 success 后重推 tag，
+  Release `53153050550` success（windows-x64 / linux-x64 / macos-arm64 / linux-x64-headless + 7 资产）；
+  CNB 手动 dispatch `53155911217` success，CNB `jishi-release.json` 0.4.2 与 GitHub 逐字节同
+  （`cd37a0941408…`）；`check_mirrors.py` 官网 `HTTP 522` 取不到（待作者部署站点后复核，如实记）。
 
 ### 联动回归 · M378 六项目联动回归 + 性能 / 测试闸门复核（E 段第八站，无语法变更）（D235，2027-01-01）
 
