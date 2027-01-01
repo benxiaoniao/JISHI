@@ -125,7 +125,7 @@
    （Node 退役前 / C VM 退役前）—— 那是历史记录，不改写。
    📌 「Rust `Walker`」是判据基准里的树遍历实现，用户不跑，
    它的能力缺口（如 `包.加载`）如实登记、不冒充一致。
-3. **测试命令**：`python -m pytest tests/`（当前 **6104 项**：并行节 6001 + 串行墙钟节 77 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
+3. **测试命令**：`python -m pytest tests/`（当前 **6109 项**：并行节 6006 + 串行墙钟节 77 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
    其中 137 条语料用例已搬到 `tools/自测.jsh`，CI 上跑 —— 见 M138）。
    ✅ **并行**（2026-10-04 实测）：配方两条都要跑：
    ```bash
@@ -915,7 +915,13 @@
 
 ### 3.1 现在在哪
 
-> 📌 **最新一行（2027-01-01）**：**M377 ✅ 已交付（D234）**：Linux headless / server 构建 + 安装器 / 打包复核（E 段第七站，无语法变更）：
+> 📌 **最新一行（2027-01-01）**：**M378 ✅ 已交付（D235）**：六项目联动回归 + 性能 / 测试闸门复核（E 段第八站，无语法变更）：
+> ① **下游回归六项目**：`tools/下游回归.py` 扩 `local_path` / `copy_local` / `default` / 引擎垫片（`build/下游/_engine/jishi(.exe)` + PATH + `JISHI_BIN`/`JISHI_ENGINE`）/ `env` / `env_skip`；清单六项目 20 步 + `tools/六项目联动检查.py`；不设 `JISHI_EXTERNAL_TESTS=1` 只跑默认 基石数据库（CI 口径不变）。**实跑 20/20 步通过 372.5s**：新官网 45/45 + 迁移 3/0 + HEAD 真长度/Range 206/登录；数据库 445/445·139/139·29/29·基准；磐石 6/6 + 静态检查；营造 30/30；中文字形 构建/校验 93.3%/训练且 8 产物逐字节同；桌面营造 4 套（窗口 151/151）。
+> ② **G11 框架层尾巴修掉**：营造框架 `119f605`（`仅头` 保留真实 Content-Length + 透传文件应答）+ 新官网 `9ff7614`（下载走 `HTTP服务端.文件响应`）/`357b09c`/`05bc014`（`JISHI_BIN`）；HEAD 真长度 14459/444/26601、Range 206 一致；语言仓零语义改动。边界：`冒烟_发布` 31/32（本机沙箱拦 `reg.exe` 环境受限）、真窗项待人工。
+> ③ **三把尺子复测**（`bench/arch_m378.json`）：19 场景 3.24×（≥3.0、逐项 ≥M349）· vs Rust 5.03×（-45.7% ≥40%）· 启动 +2.3%/+8.7% ≤+10% ✅；前端编译 +19.4/+22.0/+43.5%（自举 14984.23ms）与对拍/批跑 +21.7/+26.7% 比 M349 退化如实记；`docs/0.4.2闸门复验.md` §33 22 条（#1/#14 待 M379；≤660s、自举速度、真窗、尺子未达如实）。
+> ④ **判据/全量**：`tests/test_m378_regression_gate.py` 5 项（4 常驻 + 1 外部 opt-in 默认 skip）；m348 跳过 88、计数 6104→**6109**（并行 6006 = 5920+86、通过 6021）；conformance 226/种子/AOT 零变化；三审计过；全量三节 **6109 项：6021 通过 / 88 跳过 / 0 失败**（墙钟 835.4s，≤660s 未达如实）；文档 D235 / 路径图 v67 / §30.8 ✅ / 总表 / 真实项目 §五 / 闸门复验 / 工具链 B16 / 测试跳过说明。**下一站** **M379**（0.4.2 收口 / 发布，§31 / §33）。
+>
+> 📌 **前一行（2027-01-01）**：**M377 ✅ 已交付（D234）**：Linux headless / server 构建 + 安装器 / 打包复核（E 段第七站，无语法变更）：
 > ① **headless 构建**：`cargo build --release --locked --no-default-features --features jit` 不编 native-window（wry/tao/gtk 不进；不链 WebKit/GTK），修 `packstub` 无窗口编不过（`人类大小`/`概况`）；CLI/脚本/HTTP服务端/数据库/并发齐全；`窗口.打开`（含 原生:假）入口即 E2000「这个构建没有窗口能力（headless…）」+ hint，`窗口.*`「这个构建没有原生窗口能力」，`图形.准备`「这个平台没有画布」；`build_release.py --headless` → `jishi-<版本>-<平台>-headless`（不带 wasm 素材/桌面项/WebView2Loader/stub/安装器；Windows 实测可执行 8.49 vs 9.25 MiB，解压 10.29 MB/zip 5.37 MB）。
 > ② **CI/Release**：ci.yml 新 `headless` 任务（ubuntu 不装桌面库编 + ldd 无 webkit/gtk + 冒烟 + 包解压冒烟）；release.yml 新 `headless` 任务出 `linux-x64-headless`（`release` needs `[build, headless]`）；`jishi-release.json` 不匹配 `-headless`（不进自更新，手动解压替换）。
 > ③ **安装器复核（D19/D23/D24/D25）**：M337 已修，本站用 0.4.2 引擎真装真启复核 —— `--自带运行时`+单文件两条启动路、自定义目录升级不给 `--目标` 装回原处（不装第二份）、卸载后目录/`运行时.json`/卸载项全清；`docs/打包指南.md` 单列 PATH 策略（默认不加；每用户 HKCU / 所有用户 HKLM / Linux shell rc + `JISHI_NO_PATH`）；`docs/安装与升级.md` §1.4 headless 能力对照+体积账（1.4 环境变量→1.5）；README 安装段；`docs/打包手工清单.md` 第十节。
