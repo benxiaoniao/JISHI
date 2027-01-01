@@ -264,7 +264,7 @@
     },
     {
       "id": "examples__tutorial__11_记账数据库",
-      "产物哈希": "sha256:29634be4dff9f31d",
+      "产物哈希": "sha256:a73093f4eea20f52",
       "内容哈希": "sha256:9a3dec651199dfce",
       "类别": "examples",
       "路径": "examples/tutorial/11_记账数据库.jsh"
@@ -376,14 +376,14 @@
     },
     {
       "id": "examples__绕道探针__记账本__记账",
-      "产物哈希": "sha256:5ea4a434c9285d6a",
+      "产物哈希": "sha256:c078f43427d91f13",
       "内容哈希": "sha256:96fb1a1281612f4e",
       "类别": "examples",
       "路径": "examples/绕道探针/记账本/记账.jsh"
     },
     {
       "id": "examples__绕道探针__记账本__迁移",
-      "产物哈希": "sha256:3600567619b47f8b",
+      "产物哈希": "sha256:8b5e0ab8ff051cd2",
       "内容哈希": "sha256:12a659ad50e2a080",
       "类别": "examples",
       "路径": "examples/绕道探针/记账本/迁移.jsh"
@@ -411,8 +411,8 @@
     },
     {
       "id": "oracle__jishi__stdlib-jishi__数据库",
-      "产物哈希": "sha256:392fb9c29f69e288",
-      "内容哈希": "sha256:ca2bb20523fe115e",
+      "产物哈希": "sha256:2a7b71cde177a5ae",
+      "内容哈希": "sha256:df84b027367fd55f",
       "类别": "stdlib",
       "路径": "oracle/jishi/stdlib-jishi/数据库.jsh"
     },
@@ -656,14 +656,14 @@
     },
     {
       "id": "tests__cases__31_标准库_M112",
-      "产物哈希": "sha256:a467ff4f71f0d872",
+      "产物哈希": "sha256:e2f3b94d48ecbb1a",
       "内容哈希": "sha256:c3937f905e988468",
       "类别": "lang",
       "路径": "tests/cases/31_标准库_M112.jsh"
     },
     {
       "id": "tests__cases__32_标准库_M113",
-      "产物哈希": "sha256:9dfaebe40cfe4121",
+      "产物哈希": "sha256:4529d5b34c8b716c",
       "内容哈希": "sha256:89dedf32cee56818",
       "类别": "lang",
       "路径": "tests/cases/32_标准库_M113.jsh"
@@ -768,7 +768,7 @@
     },
     {
       "id": "tests__cases__47_数据库_报错文案",
-      "产物哈希": "sha256:c05f1e3369c352c3",
+      "产物哈希": "sha256:f97105b5653c424a",
       "内容哈希": "sha256:6d0e6b452d9c394f",
       "类别": "lang",
       "路径": "tests/cases/47_数据库_报错文案.jsh"

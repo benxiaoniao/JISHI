@@ -334,8 +334,9 @@ def test_语言卡与规格写明M344各项():
 
     规格 = build_lang_spec()
     模块 = {m["module"]: [f["name"] for f in m["functions"]] for m in 规格["stdlib"]}
-    # M373：系统.退出 +1 ⇒ 767；M374：HTTP服务端.文件响应/流响应 +2 ⇒ 769
-    assert sum(len(v) for v in 模块.values()) == 769
+    # M373：系统.退出 +1 ⇒ 767；M374：HTTP服务端.文件响应/流响应 +2 ⇒ 769；
+    # M375：数据库.能打开 +1、日志 结构化日志 +8 ⇒ 778
+    assert sum(len(v) for v in 模块.values()) == 778
     assert "去空白" in 模块["文本"]
     assert "时间戳毫秒" in 模块["时间"]
     assert "修改时间戳" in 模块["路径"]

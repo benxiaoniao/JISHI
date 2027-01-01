@@ -28,6 +28,7 @@ python tools/gen_db_from_package.py --源 D:/code/基石数据库/基石数据�
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 
@@ -42,8 +43,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 头 = '''# 基石标准库 · 数据库（**用基石自己写的库**）
 #
-# 实现来自 <https://github.com/benxiaoniao/jishi-db>，**版本 0.7.0**
-# （此前内置的是它的 0.1.0，落后 6 个版本 —— 见 CHANGELOG M274）。
+# 实现来自 <https://github.com/benxiaoniao/jishi-db>，**版本 __版本__**
+# （M274 把 0.1.0 换成 0.7.0；M375 起随包同步到 __版本__，快照格式 2、仍读 v1）。
 #
 # 纯基石实现 ⇒ **本项目没有任何第三方依赖**；`rusqlite` 早在 M202b 就删了。
 #
@@ -178,7 +179,16 @@ def 拼(源目录: Path) -> str:
     # ⇒ 从备份的 0.1.0 里**按函数名继承**：同名同参（0.7.0 承诺过），
     #    所以旧文档说的仍然是同一件事。谁哪天在包里写了新文档，那**优先**（不覆盖）。
     正文 = _继承旧文档(正文)
-    return 头 + "\n".join(导入集) + "\n\n\n" + 正文 + "\n"
+    # 版本号从包的 包.json 读（源目录或它上一级）
+    版本 = "?"
+    for 候选 in (源目录 / "包.json", 源目录.parent / "包.json"):
+        if 候选.is_file():
+            try:
+                版本 = json.loads(候选.read_text(encoding="utf-8")).get("版本", "?")
+            except Exception:                        # noqa: BLE001
+                版本 = "?"
+            break
+    return 头.replace("__版本__", 版本) + "\n".join(导入集) + "\n\n\n" + 正文 + "\n"
 
 
 def main() -> int:
