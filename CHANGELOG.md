@@ -21,6 +21,9 @@
     包内 README 写明能力边界；本机 Windows x64 实测：`bin/jishi.exe` 8,904,704 B（8.49 MiB）vs 桌面
     9,701,888 B（9.25 MiB，-0.76 MiB / -7.8%）；headless 解压 10.29 MB / 12 文件、zip 5,371,082 B
     （省 wasm 4.89 MB + dll 165,336 B + stub 1,652,224 B + 桌面项）；
+  - Linux x64 CI `headless` 任务实测：`bin/jishi` 9,139,440 B（8.72 MiB），`jishi-0.4.1-linux-x64-headless.tar.gz`
+    5,342,836 B；`ldd` 仅 `libgcc_s.so.1` / `libm.so.6` / `libc.so.6`（无 webkit/gtk/glib）；
+    headless 任务真跑 `test_m377` 4 项（安装器项由 `-k` 排除，且 shell 断言至少 1 项 passed 防全跳过）；
   - `jishi-release.json` 的平台正则不匹配 `-headless` ⇒ headless 包**不进自更新清单**（`jishi 升级`
     不会把服务器换成桌面包）；`release.yml` 的 `SHA256SUMS` 会列入 headless 包；文档写明手动解压替换。
 - **CI / Release**：`.github/workflows/ci.yml` 新任务 `headless`（ubuntu-latest，**故意不装**

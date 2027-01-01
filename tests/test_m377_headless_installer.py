@@ -50,7 +50,8 @@ STUB = ROOT / "rust" / "target" / "release" / (
     "jishi-pack-stub.exe" if os.name == "nt" else "jishi-pack-stub")
 只有win = pytest.mark.skipif(not sys.platform.startswith("win"),
                              reason="安装器真装/注册表/快捷方式只有 Windows 有")
-pytestmark = pytest.mark.skipif(not RS.is_file(), reason="没有 Rust 宿主（先 cargo build --release）")
+# ⚠️ 不能全模块 skipif(not RS)：CI 的 headless 任务**不构建桌面版**（无桌面库），只编 headless；
+#    前 4 项只依赖 headless 二进制（由 `_需headless` 找 JISHI_HEADLESS_BIN），必须真跑。
 
 
 def _找headless() -> Path | None:
@@ -271,6 +272,8 @@ def test_自带运行时真装真启_自定义目录升级单实例_卸载无残
     - 装到自定义目录 → 升级**不给 `--目标`** 装回原处（默认目录不出现第二份），`--查看`/向导预填原处；
     - 卸载后 `运行时.json` 不残留、安装目录与卸载项清干净。
     """
+    if not RS.is_file():
+        pytest.skip("没有 Rust 宿主（先 cargo build --release）")
     if not (ROOT / "site" / "jishi_wasm.wasm").is_file() or not STUB.is_file():
         pytest.skip("需要先构建 wasm 素材与 jishi-pack-stub")
     import winreg

@@ -531,8 +531,12 @@ jobs:
           set -e
           BIN=$PWD/rust/target/headless/release/jishi-rs
           "$BIN" --version
+          set -o pipefail
           JISHI_NO_GUI=1 JISHI_HEADLESS_BIN="$BIN" \
-            python -m pytest tests/test_m377_headless_installer.py -q --tb=short
+            python -m pytest tests/test_m377_headless_installer.py -q --tb=short \
+              -k "not 真装真启" 2>&1 | tee /tmp/headless_pytest.log
+          # 防「全被跳过也算过」：必须有真跑过的通过项（Linux 上安装器项由 -k 排除）
+          grep -Eq "[1-9][0-9]* passed" /tmp/headless_pytest.log
 
       - name: headless 发行包冒烟（解压即 --version，无 wasm/桌面项，无桌面库）
         run: |
