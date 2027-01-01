@@ -163,6 +163,17 @@ def 收集(program: A.Program) -> list[块违规]:
                 if st.op != "=":
                     查名字(st.target)
                 已退出.discard(st.target.id)
+            elif isinstance(st.target, A.TargetList):
+                # M376：解包 / 多变量遍历目标里的**名字是「写」不是「读」**
+                # （`遍历 名, 数 在 库存.项目()` 会被脱糖成 TargetList 赋值）。
+                # 以前把它们当表达式查，上一段循环用过的名字会误报「块里令的」。
+                for t in st.target.names:
+                    if isinstance(t, A.Name):
+                        if st.op != "=":
+                            查名字(t)
+                        已退出.discard(t.id)
+                    else:
+                        查表达式(t)
             else:
                 查表达式(st.target)
             return

@@ -1,5 +1,63 @@
 ## [未发布]
 
+### 标准库 / 元数据 / 文档自检 · M376 标准库补缺 / wasm 元数据 / 文档示例自检（E 段第六站，无语法变更）（D233，2027-01-01，进 0.4.2）
+
+- **标准库 / API 小补**：
+  - **`字典.项目()`（新官网 G3/N19）**：两宿主返回键值对列表 `[[键, 值], …]`，顺序与 `键()` 一致（插入顺序）；
+    每项是新列表（改它不动原字典）；0 参，错参 E2002 两宿主同句；`--lang-spec` methods / `--dump-methods` /
+    静态类型检查 / 卡面 `_方法说明["字典"]` / 语言规格 §9.5 / 教程 §5 同步。
+  - **`文本.切片(s, 起, 止)`（中文字形）**：两宿主按**字符**切（汉字 / emoji 各算一个位置），与 `s[起:止]`
+    同口径（负数下标、越界夹边界、不写止点或写 `空` 切到末尾）；起/止非整数（`真/假` 不算）报 E2002 两宿主同一句；
+    函数总数 778→**779**；卡面任务惯用、语言规格文本行同步。
+  - **`打包` 的 `排除` 两宿主对齐（磐石 P-7）**：Rust 侧以前静默无效；现支持文本/文本列表（归一 `\`→`/`、去空白与
+    两端 `/`），在 `清单` 与 `生成` 共用处按**路径段**过滤（`["b"]` 不误伤 `bin/`）；全被排空报错 + hint；
+    参数类型错 E2005 两宿主同句（Python 同步用中文类型名）；卡 / 规格写明与 `压缩` 分工（`打包.解压` 不存在）。
+  - **`网络.获取` 二进制两宿主同句（磐石 O-18）**：Rust 补齐 Python `_拒二进制` 口径 —— 正文含 NUL 或 Content-Type
+    明确二进制（image/audio/video/font/zip/gzip/tar/pdf/exe/wasm；`image/svg+xml` 放行，`application/octet-stream`
+    不据此判）→ E2002「拿到的是**二进制**，不是文本（理由，共 N 字节）」+ 硬解码后果 + 指路 `网络.下载` /
+    `网络.获取详情(...)["字节们"]`；卡面「网络」任务惯用同步。
+  - **顺带修：树遍历块作用域预检把多变量遍历目标名当「读」**：`遍历 k 在 d.键()` 后再
+    `遍历 k, v 在 d.项目()` 误报 E0301（Rust VM 正常）；`interpreter._检查块作用域` 与 `blockscope.py`
+    对 `Assign(TargetList)` 的 Name 目标按「写」处理（下标/属性目标仍查表达式）；不改 AST/字节码/种子。
+- **wasm 元数据（新官网 G10）**：`tools/gen_wasm_manifest.py` 从 `wasm/src/lib.rs`（`ABI_VERSION` + 全部
+  `pub extern "C" fn jishi_*`，参数取类型归一）与 `oracle/jishi/version.py` 单一来源生成签入的
+  `wasm/jishi-wasm.json`（`格式=jishi-wasm-manifest`、`格式版本=1`、`abi版本=4`、`语言版本`、16 个 `导出接口`、
+  `导出接口哈希` `sha256:94b81623…`）；`--check` 三方（清单/源码/胶水 `ABI_VERSION`）；`jishi --wasm-info`
+  两宿主逐字节同（Rust `include_str!` 同一份文件，Python 读同一文件）；`build_wasm.py` 构建前 `--check` 并把清单
+  拷到 `site/jishi-wasm.json`，`build_release.py` 随 wasm/js 放进发行包 `bin/jishi-wasm.json`；JS 胶水
+  `JishiWasm.load(src, opts)` 支持 `opts.manifest` / `opts.manifestUrl`（`opts.fetch`），校验清单字段、实际
+  ABI 与清单一致、实际 `jishi_*` 导出与清单一致（多/少都报），成功后实例带 `languageVersion`/`abiVersion`/`manifest`；
+  缺字段 / 坏 JSON / 404 / 不匹配明确中文报错；不传清单维持旧行为。wasm 素材重编 **4.51 MB**（4,729,364 字节）。
+- **发布元数据 JSON（新官网 G9）**：`tools/release_meta.py` 从 `CHANGELOG.md`（版本 / 日期 / 主菜→一句话 / `###`→
+  变更摘要）与 `docs_examples.py` 生成 `docs/发布元数据/<版本>.json`（`格式=jishi-release-meta`、`格式版本=1`、
+  `示例清单` 来源/名称/类型/哈希、`示例数`、`契约哈希` = `sha256:` + 紧凑有序 JSON `{"语言规格": 规格去
+  content_hash, "示例清单": [{来源,名称,哈希}]}` 的 SHA-256）；首份 `docs/发布元数据/0.4.1.json`（2026-12-26，
+  65 个示例，契约 `sha256:e31a04e3…`）；`--check` 校验目录所有文件与现源码 / CHANGELOG / 示例一致且最新正式版必须有；
+  `docs/发布元数据/README.md` 写字段与复算口径；0.4.2 元数据由 M379 生成。
+- **文档示例自检（新官网 G7）**：`tools/docs_examples.py` + `tools/check_docs_examples.py` —— 抽 `--ai-card` 语言卡
+  （```jsh/```jishi 块，严格退 0）、`examples/ai/few-shot.md`（独立跑，放行环境缺失）、`docs/tutorial/*.md`
+  （按章累积跑可运行段，严格退 0；跳过 33 段登记 `TUTORIAL_SKIP` 逐条原因，`--详` 列出）、`--附加 <文件/目录>`
+  （站点页）；旧写法扫描 `${...}` 插值 / `路径.列出目录` → 即红；`--json` 汇总。真跑发现并修：语言卡「站点」示例缺
+  `导入 文件`、教程 §5 补 `字典.项目()` 方法表与遍历示例、教程 §11 `ORDER BY MIN(rowid)` 改 `ORDER BY 类别`、
+  教程 §15 补 `导入 站点`、few-shot 示例 27 改完整 `库存` + `项目()` 示例。当前仓 **65 单元：通过 52 / 环境缺失
+  放行 13 / 跳过 33 段 / 0 失败 / 旧写法 0**。CI `.github/workflows/ci.yml` 与 `release.yml` 在构建 wasm 之后、
+  pytest 之前接入 `gen_wasm_manifest.py --check` → `release_meta.py --check` → `check_docs_examples.py --引擎 rust`。
+- **文档 / 卡面同步**：`docs/语言规格.md`（§7.19 `--wasm-info` 行；§9.5 字典 `项目()`；文本/网络/打包行；规模 779）；
+  `docs/工具链.md` 新增 B15；`ai.py`（字典项目说明、文本/网络任务惯用、站点示例补导入）→ `gen_stdlib_sigs` /
+  `gen_signature_cache` / `gen_langdata_rs` 重生成（64 模块 / 779 函数）；wasm 重编与站点清单。
+- **判据 / 全量 / 边界**：新增 `tests/test_m376_meta_docs.py` **11 项**（全并行）——字典.项目、文本.切片、打包排除
+  （两宿主同 + zip 条目同）、网络.获取二进制（本地服务三放行两报错同句）、多变量遍历复用变量名（两宿主 + 静态检查）、
+  `--wasm-info` 两宿主/清单/源码/校验器、JS 胶水清单加载 Node 验证、构建脚本携带清单、发布元数据字段/独立复算/
+  确定/`--check`、文档示例自检 0 失效 + 附加页旧写法红 + 扫描器单测、卡面/规格/工具链同步。旧判据同步：
+  m90/m212/m224/m227/m306/m344/m348/m373/m375 函数总数 778→**779**；`docs/语言规格.md` 规模数字、README 测试现状、
+  基线计数（6099 项）。三审计过（`audit_ai_card` 0 / `audit_language` 7/0/0 / `audit_tests` 无候选）；`check_engines`
+  228/224/0、`check_walk` 186/0；conformance 226 / 种子 / AOT 缓存零变化。**未做 / 边界**：教程跳过 33 段是片段/
+  示意/交互/外部依赖/故意报错演示（逐条有原因）；清单只含源派生稳定事实（wasm 文件哈希仍在 `jishi-release.json`）；
+  `--wasm-info` 不带 `--校验 <文件>`（加载校验由 JS 胶水与 Python `校验清单` 负责）；Python 宿主 `--wasm-info`
+  读仓库内清单（仅开发用）；站点页由新官网 `--附加` 接入；0.4.2 发布元数据待 M379；`application/octet-stream`
+  不按类型拒绝（防误伤，交 NUL 判，与 Python 既有口径一致）。全量三节 **6099 项：6012 通过 / 87 跳过 / 0 失败**
+  （单轮三节全绿：并行 582.9s（5996 = 5911 过 + 85 跳）、串行·墙钟 315.5s（77 = 76 过 + 1 跳）、重活 122.9s（26 = 25 过 + 1 跳）；合计 1021.3s；≤660s 闸门本轮未达如实记录）。
+
 ### 数据库/日志 · M375 内置 `数据库` 只读并发 / 锁探测 + 结构化日志（E 段第五站，无语法变更）（D232，2027-01-01，进 0.4.2）
 
 - **数据库同步 0.7.8**：规范源 `基石数据库` 从 0.7.7 升 0.7.8（M375 只读/探测/锁文案；随包带入 0.7.1–0.7.7

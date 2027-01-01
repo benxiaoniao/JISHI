@@ -409,7 +409,7 @@ def test_系统退出与端口实现三处守卫():
     系 = next(m for m in 卡["stdlib"] if m["module"] == "系统")
     assert "退出" in [f["name"] for f in 系["functions"]]
     # M374：767→769；M375：769→778（数据库.能打开 + 日志结构化日志 8 个）；规格规模数字仍要同步
-    assert "778" in _源(ROOT / "docs" / "语言规格.md")
+    assert "779" in _源(ROOT / "docs" / "语言规格.md")
     rs_sig = _源(ROOT / "rust" / "src" / "stdlib_sigs.rs")
     assert '"退出"' in rs_sig
     ld = _源(ROOT / "rust" / "src" / "langdata.rs")

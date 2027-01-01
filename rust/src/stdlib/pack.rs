@@ -48,6 +48,8 @@ struct 选项 {
     组件: Vec<组件项>,
     /// M288：开始菜单里建的文件夹名（空 = 直接放在「所有程序」下）。
     开始菜单组: String,
+    /// M376（P-7 两宿主对齐）：`排除` —— 路径段前缀列表，命中的文件不进清单也不进包。
+    排除: Vec<String>,
 }
 
 /// M288：一个可选组件。
@@ -61,6 +63,47 @@ struct 组件项 {
     说明: String,
     默认: bool,
     前缀: String,
+}
+
+/// M376：`排除` → 归一后的路径段前缀列表。口径与 Python `_取排除` 逐字一致：
+/// 文本或文本列表；每项去空白、`\`→`/`、去两端 `/`；空项丢弃。
+/// 匹配是**按路径段**（`a == p || a.startswith(p + "/")`），`["b"]` 不误伤 `bin/`。
+fn 取排除(源: &Option<Val>) -> Result<Vec<String>, crate::JishiError> {
+    let Some(d) = 源 else { return Ok(Vec::new()) };
+    let Some(v) = 取(d, "排除")? else { return Ok(Vec::new()) };
+    let 项们: Vec<Val> = match &v {
+        Val::None_ => return Ok(Vec::new()),
+        Val::Str(_) => vec![v],
+        Val::List(l) => l.borrow().clone(),
+        other => {
+            return Err(err(
+                "值错误",
+                format!(
+                    "「排除」要给文本列表（例如 {{\"排除\": [\"设置.json\"]}}），给的是{}",
+                    crate::type_label(other)
+                ),
+            ))
+        }
+    };
+    let mut 出 = Vec::new();
+    for x in 项们 {
+        match x {
+            Val::Str(s) => {
+                let t = s.trim().replace('\\', "/");
+                let t = t.trim_matches('/');
+                if !t.is_empty() {
+                    出.push(t.to_string());
+                }
+            }
+            other => {
+                return Err(err(
+                    "值错误",
+                    format!("「排除」的每一项要是文本，但有一项是{}", crate::type_label(&other)),
+                ))
+            }
+        }
+    }
+    Ok(出)
 }
 
 fn 取组件(源: &Option<Val>) -> Result<Vec<组件项>, crate::JishiError> {
@@ -231,6 +274,7 @@ fn 读选项(v: Option<&Val>) -> Result<选项, crate::JishiError> {
         许可: 取文(&源, "许可")?.replace('\\', "/"),
         组件: 取组件(&源)?,
         开始菜单组: 取文(&源, "开始菜单组")?,
+        排除: 取排除(&源)?,
     })
 }
 
@@ -765,6 +809,25 @@ fn 准备(
     选: 选项,
 ) -> Result<(Vec<(String, String)>, 选项, Option<String>), crate::JishiError> {
     let mut 项们 = 摊开(来源, &选.基础)?;
+    // M376（P-7 两宿主对齐）：`排除` —— 在 `清单` 与 `建包` 共用的这一处过滤，
+    // 所以「预览的清单」与「真打的包」排除的是同一批。
+    if !选.排除.is_empty() {
+        let 前缀们 = &选.排除;
+        项们.retain(|(arc, _)| {
+            let a = arc.replace('\\', "/");
+            !前缀们.iter().any(|p| a == *p || a.starts_with(&format!("{p}/")))
+        });
+        if 项们.is_empty() {
+            return Err(err_with_hint(
+                "值错误",
+                format!(
+                    "「{}」里的文件**全被 `排除` 排掉了**，打出来的包会是空的",
+                    super::as_text(来源)
+                ),
+                "看看 `排除` 是不是写宽了（它是**路径前缀**，不是文件名子串）".into(),
+            ));
+        }
+    }
     if 项们.is_empty() {
         return Err(err(
             "值错误",

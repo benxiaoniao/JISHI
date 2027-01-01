@@ -1,0 +1,26 @@
+{
+  "格式": "jishi-wasm-manifest",
+  "格式版本": 1,
+  "abi版本": 4,
+  "语言版本": "0.4.1",
+  "导出接口": [
+    "jishi_alloc",
+    "jishi_call",
+    "jishi_dump_stdlib",
+    "jishi_eval",
+    "jishi_frame",
+    "jishi_free",
+    "jishi_get_budget",
+    "jishi_host_respond",
+    "jishi_now",
+    "jishi_out_copy",
+    "jishi_out_len",
+    "jishi_run",
+    "jishi_seed",
+    "jishi_set_budget",
+    "jishi_tz",
+    "jishi_version"
+  ],
+  "导出接口哈希": "sha256:94b81623eec03f8779904293b9ec0b6d587d07aa9710e928a6e051893d2cb515",
+  "说明": "wasm 运行时清单（tools/gen_wasm_manifest.py 生成，别手改）；字段：abi版本 / 语言版本 / 导出接口 / 导出接口哈希"
+}

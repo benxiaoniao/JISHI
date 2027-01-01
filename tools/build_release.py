@@ -278,7 +278,8 @@ def _build_wasm_into(bin_dir: Path) -> None:
         raise SystemExit("构建 wasm 失败（上面有原因；多半是 `rustup target add wasm32-unknown-unknown`）")
 
     n = 0
-    for 名 in ("jishi-wasm.js", "jishi_wasm.wasm"):
+    # M376：`jishi-wasm.json`（ABI/语言版本/导出接口哈希）随 wasm 素材一起进 `bin/`
+    for 名 in ("jishi-wasm.js", "jishi_wasm.wasm", "jishi-wasm.json"):
         源 = ROOT / "site" / 名
         if not 源.is_file():
             raise SystemExit(f"wasm 构建完了却没有 {源} —— build_wasm.py 的行为变了？")
@@ -298,7 +299,7 @@ def _build_wasm_into(bin_dir: Path) -> None:
     if r.returncode != 0:
         sys.stderr.write(r.stderr)
         raise SystemExit("wasm 的标准库与 Rust 宿主不一致 —— **不能发版**（上面有差异清单）")
-    print(f"  已放入 bin/jishi-wasm.js + bin/jishi_wasm.wasm（{n:,} 字节）")
+    print(f"  已放入 bin/jishi-wasm.js + bin/jishi_wasm.wasm + bin/jishi-wasm.json（{n:,} 字节）")
 
 
 def _build_python_into(bin_dir: Path, work: Path) -> None:

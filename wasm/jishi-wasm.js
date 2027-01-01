@@ -3380,8 +3380,92 @@
     }
   };
 
+  // ---- M376（新官网 G10）：wasm 运行时清单（ABI 版本 / 语言版本 / 导出接口哈希） ----
+  var MANIFEST_FORMAT = "jishi-wasm-manifest";
+  var MANIFEST_VERSION = 1;
+
+  /** 校验清单字段并返回对象（缺 / 写错都抛明确中文错误）。 */
+  function 解析清单(raw) {
+    var m = raw;
+    if (typeof raw === "string") {
+      try {
+        m = JSON.parse(raw);
+      } catch (e) {
+        throw new Error("wasm 清单不是有效的 JSON：" + ((e && e.message) || e));
+      }
+    }
+    if (!m || typeof m !== "object" || Array.isArray(m)) {
+      throw new Error("wasm 清单格式不对：要一个 JSON 对象");
+    }
+    if (m["格式"] !== MANIFEST_FORMAT) {
+      throw new Error("wasm 清单格式不对：格式应为「" + MANIFEST_FORMAT + "」，拿到「" + m["格式"] + "」");
+    }
+    if (m["格式版本"] !== MANIFEST_VERSION) {
+      throw new Error("wasm 清单版本不支持：要 " + MANIFEST_VERSION + "，拿到 " + m["格式版本"]);
+    }
+    var abi = m["abi版本"];
+    if (typeof abi !== "number" || !isFinite(abi) || Math.floor(abi) !== abi || abi <= 0) {
+      throw new Error("wasm 清单缺少或写错了「abi版本」");
+    }
+    if (typeof m["语言版本"] !== "string" || !m["语言版本"].trim()) {
+      throw new Error("wasm 清单缺少「语言版本」");
+    }
+    var 导出 = m["导出接口"];
+    if (!Array.isArray(导出) || !导出.length || 导出.some(function (x) { return typeof x !== "string"; })) {
+      throw new Error("wasm 清单缺少或写错了「导出接口」（要非空文本列表）");
+    }
+    var 哈希 = m["导出接口哈希"];
+    if (typeof 哈希 !== "string" || !/^sha256:[0-9a-f]{64}$/.test(哈希)) {
+      throw new Error("wasm 清单缺少或写错了「导出接口哈希」");
+    }
+    return m;
+  }
+
+  /** 核对 wasm 实例实际导出的 `jishi_*` 与清单一致（多一个少一个都报）。 */
+  function 核对导出(实际导出, 清单) {
+    var 要们 = 清单["导出接口"].slice().sort();
+    var 有们 = [];
+    for (var k in 实际导出) {
+      if (Object.prototype.hasOwnProperty.call(实际导出, k) && k.indexOf("jishi_") === 0) {
+        有们.push(k);
+      }
+    }
+    有们.sort();
+    var 缺 = 要们.filter(function (n) { return 有们.indexOf(n) < 0; });
+    var 多 = 有们.filter(function (n) { return 要们.indexOf(n) < 0; });
+    if (缺.length || 多.length) {
+      var 细节 = [];
+      if (缺.length) 细节.push("缺少「" + 缺.join("、") + "」");
+      if (多.length) 细节.push("多出「" + 多.join("、") + "」");
+      throw new Error(
+        "wasm 导出接口与清单对不上：" + 细节.join("；") +
+        "。请确认 jishi_wasm.wasm 与 jishi-wasm.json 是同一版（重跑 `python tools/build_wasm.py`）。");
+    }
+  }
+
+  /** `opts.manifestUrl`：按 opts.fetch / 全局 fetch 取清单文本 → 解析校验。 */
+  function 读清单(url, opts) {
+    var 取 = opts.fetch || (root.fetch ? root.fetch.bind(root) : null);
+    if (!取) {
+      return Promise.reject(new Error(
+        "读不到 wasm 清单「" + url + "」：这个环境没有 fetch（也没给 opts.fetch）"));
+    }
+    return Promise.resolve(取(url)).then(function (r) {
+      if (r && r.ok === false) {
+        throw new Error("读不到 wasm 清单「" + url + "」：HTTP " + r.status);
+      }
+      if (r && typeof r.text === "function") return r.text();
+      if (typeof r === "string") return r;
+      throw new Error("读不到 wasm 清单「" + url + "」：返回内容没法当文本读");
+    }).then(function (文本) {
+      return 解析清单(文本);
+    });
+  }
+
   var JishiWasm = {
     ABI_VERSION: ABI_VERSION,
+    MANIFEST_FORMAT: MANIFEST_FORMAT,
+    parseManifest: 解析清单,
 
     /**
      * 加载一份 `jishi_wasm.wasm`。
@@ -3391,6 +3475,14 @@
      */
     load: function (src, opts) {
       opts = opts || {};
+      // M376：清单可选（opts.manifest 对象/JSON 文本，或 opts.manifestUrl 异步取）。
+      // 给了就在加载时核对 ABI + 导出接口；不给维持旧行为（只校验 jishi_version）。
+      var 清单待 = null;
+      if (opts.manifest !== undefined && opts.manifest !== null) {
+        清单待 = Promise.resolve().then(function () { return 解析清单(opts.manifest); });
+      } else if (opts.manifestUrl) {
+        清单待 = 读清单(String(opts.manifestUrl), opts);
+      }
       // M167：给 `浏览器` 模块接上宿主侧。用 holder 是因为 import 必须在
       // instantiate **之前**给出，而它要用到 instantiate **之后**才有的实例 ——
       // 所以它得在**外层**，不能写在某个 `.then` 里（那是另一个作用域）。
@@ -3446,6 +3538,7 @@
           return res.instance;
         });
       }
+      return Promise.resolve(清单待).then(function (清单) {
       return get.then(function (instance) {
         var inst = new Jishi(instance, opts);
         holder.inst = inst;
@@ -3454,6 +3547,17 @@
           throw new Error(
             "wasm 与 shim 对不上：shim 要 ABI " + ABI_VERSION + "，拿到 " + v +
             "。跑 `python tools/build_wasm.py` 重新构建。");
+        }
+        if (清单) {
+          if (v !== 清单["abi版本"]) {
+            throw new Error(
+              "wasm 实际 ABI 是 " + v + "，与清单「" + 清单["abi版本"] +
+              "」对不上：请确认 jishi_wasm.wasm 与 jishi-wasm.json 是同一版。");
+          }
+          核对导出(inst._ex, 清单);
+          inst.manifest = 清单;
+          inst.abiVersion = 清单["abi版本"];
+          inst.languageVersion = 清单["语言版本"];
         }
         // M188：给「随机」模块一个种子。
         // 🔴 wasm 里**没有时钟** —— `SystemTime::now()` 在 wasm32-unknown-unknown 上
@@ -3470,6 +3574,7 @@
         //    这里塞一次，`frame()` 里每帧再塞一次，时间才会走。
         inst._喂时间(inst);
         return inst;
+      });
       });
     },
   };

@@ -2376,6 +2376,58 @@ fn 发(
     要成功(r, 动作, raw)
 }
 
+// M376（磐石 O-18 两宿主对齐）：`网络.获取` 只取文本 —— 拿到二进制要明确报错，
+// 不能把字节按 UTF-8 `from_utf8_lossy` 悄悄换掉（用户写文件后才发现坏了）。
+// 口径与 Python `_拒二进制` 逐条一致：正文含 NUL，或 Content-Type 明确是二进制
+// （image/ audio/ video/ font/ application/zip…）；`image/svg+xml` 是文本放行，
+// `application/octet-stream` 是兜底类型不据此判断（交给 NUL 检测）。
+const 文本类型前缀: &[&str] = &[
+    "text/",
+    "application/json",
+    "application/xml",
+    "application/javascript",
+    "application/x-javascript",
+    "application/x-www-form-urlencoded",
+    "application/ld+json",
+    "image/svg+xml",
+];
+const 二进制类型前缀: &[&str] = &[
+    "image/",
+    "audio/",
+    "video/",
+    "font/",
+    "application/zip",
+    "application/gzip",
+    "application/x-gzip",
+    "application/x-tar",
+    "application/pdf",
+    "application/x-msdownload",
+    "application/wasm",
+];
+
+fn 拒二进制(r: &Resp, 动作: &str) -> Result<(), JishiError> {
+    let mut 理由: Option<String> = None;
+    if r.body.contains(&0) {
+        理由 = Some("正文里有 NUL 字节（`\\0`）".to_string());
+    } else if let Some((_, ct)) = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
+        let 类型 = ct.trim().to_lowercase();
+        let 主 = 类型.split(';').next().unwrap_or("").trim();
+        let 是文 = 文本类型前缀.iter().any(|p| 主.starts_with(p));
+        let 是二 = 二进制类型前缀.iter().any(|p| 主.starts_with(p));
+        if 是二 && !是文 {
+            理由 = Some(format!("Content-Type 是「{主}」"));
+        }
+    }
+    let Some(理由) = 理由 else { return Ok(()) };
+    Err(err(
+        "类型错误",
+        format!(
+            "「{动作}」拿到的是**二进制**，不是文本（{理由}，共 {} 字节）。\n  它只取文本，硬解码会把字节改掉（**而且不报错**）—— 你拿到的东西不是原样。\n  要原始字节：`网络.下载(网址, 路径)`（直接落盘），或者 `网络.获取详情(网址)[\"字节们\"]`。",
+            r.body.len()
+        ),
+    ))
+}
+
 pub(crate) fn module() -> HashMap<String, Val> {
     table! { "网络";
         // `选项` 是最后一个参数（`获取`/`获取JSON`/`获取详情`/`下载` 是第 4 个，
@@ -2386,6 +2438,7 @@ pub(crate) fn module() -> HashMap<String, Val> {
             let t = timeout_of(args, 1)?;
             let h = 请求头(args.get(2))?;
             let r = 发(&raw, "GET", None, t, h, args.get(3), "访问")?;
+            拒二进制(&r, "获取")?;
             Ok(Val::Str(String::from_utf8_lossy(&r.body).to_string().into()))
         },
         "提交" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {

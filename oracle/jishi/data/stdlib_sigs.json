@@ -31,12 +31,12 @@
   "stdlib/平台.py": "30ab386e22191719",
   "stdlib/并发.py": "cb66b001a0ffd783",
   "stdlib/张量.py": "6cb84b34450b3e18",
-  "stdlib/打包.py": "8cde927e774f727a",
+  "stdlib/打包.py": "97fc0ef0ca9af058",
   "stdlib/托盘.py": "f0dbdc251eddd132",
   "stdlib/操控.py": "1a63807d15f074d5",
   "stdlib/数学.py": "1c8b1297f5eaa509",
   "stdlib/文件.py": "c11c3b1e41cd807f",
-  "stdlib/文本.py": "132775f768b844d8",
+  "stdlib/文本.py": "f02665bd786cb2a3",
   "stdlib/日志.py": "04861c98a632f9e4",
   "stdlib/日期.py": "1e6c35e5d4031ac6",
   "stdlib/时间.py": "6a6652a7fa12d602",
@@ -54,7 +54,7 @@
   "stdlib/系统.py": "51ff1da9720a7f1b",
   "stdlib/统计.py": "a60fc61e5fd79c5e",
   "stdlib/编码.py": "721568c6cbdbd4e7",
-  "stdlib/网络.py": "0160e7ad52a85a41",
+  "stdlib/网络.py": "f1b3c51b21a345d9",
   "stdlib/表格.py": "3a895ed45a005fa4",
   "stdlib/资源.py": "688948682c6ed1dd",
   "stdlib/路径.py": "f83ccdd6d04158bf",
@@ -2274,6 +2274,11 @@
      "name": "去空白",
      "sig": "去空白(文本)",
      "doc": "去掉文本首尾空白，中间不动（M344：把字符串方法 `s.去空白()` 补成同名模块函数）。"
+    },
+    {
+     "name": "切片",
+     "sig": "切片(文本, 起=空, 止=空)",
+     "doc": "取文本的一段（M376 / 中文字形）：按**字符**切，一个汉字算一个位置。"
     },
     {
      "name": "去前缀",
@@ -7029,6 +7034,26 @@
      ]
     ],
     "returns": "列表"
+   },
+   "切片": {
+    "params": [
+     [
+      "文本",
+      null,
+      false
+     ],
+     [
+      "起",
+      null,
+      true
+     ],
+     [
+      "止",
+      null,
+      true
+     ]
+    ],
+    "returns": "文本"
    },
    "千分位": {
     "params": [

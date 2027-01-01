@@ -2637,6 +2637,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         from .ai import lang_spec_json
         print(lang_spec_json())
         return 0
+    # M376：`--wasm-info` 原样打印 wasm 运行时清单（与 Rust 侧 include_str! 同一份文件）
+    if argv in (["--wasm-info"], ["--wasm_info"]):
+        from .wasm_info import wasm_info_text
+        try:
+            sys.stdout.write(wasm_info_text())
+        except ValueError as e:
+            print(f"错误：{e}", file=sys.stderr)
+            return 2
+        return 0
     if _说了退役执行器(argv):
         print(f"错误：{_退役执行器说明}", file=sys.stderr)
         return 2
@@ -2699,6 +2708,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="配 --ai-card 用：只打印各种卡片的大小对比，不打印卡片")
     parser.add_argument("--lang-spec", action="store_true",
                         help="输出机器可读语言规格（配合 --format json）")
+    parser.add_argument("--wasm-info", dest="wasm_info", action="store_true",
+                        help="输出 wasm 运行时清单（ABI 版本/语言版本/导出接口哈希，M376）")
     parser.add_argument("--format", choices=("json",), default="json",
                         help="--lang-spec 的输出格式")
     parser.add_argument("--sandbox", action="store_true",
@@ -2769,6 +2780,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(render_ai_card(模块=模块, 任务=args.任务))
         except ValueError as e:
             print(str(e), file=sys.stderr)
+            return 2
+        return 0
+    if getattr(args, "wasm_info", False):
+        from .wasm_info import wasm_info_text
+        try:
+            sys.stdout.write(wasm_info_text())
+        except ValueError as e:
+            print(f"错误：{e}", file=sys.stderr)
             return 2
         return 0
     if args.lang_spec:

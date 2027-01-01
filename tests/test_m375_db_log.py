@@ -716,7 +716,7 @@ def test_日志参数校验与卡面规格守卫(tmp_path: Path):
     规格 = (ROOT / "docs" / "语言规格.md").read_text(encoding="utf-8")
     for 片段 in ("7.18.1 结构化日志与 systemd / journald（M375）", "StandardError=journal",
                  "journalctl -u jishi-app", "能打开(路径, 只读=假)", "只读并发", '"只读": 真',
-                 "#基石数据库 快照 格式=1 v2", "日志.记信息", "0.7.8", "64 模块 / 778 函数"):
+                 "#基石数据库 快照 格式=1 v2", "日志.记信息", "0.7.8", "64 模块 / 779 函数"):
         assert 片段 in 规格, f"语言规格缺「{片段}」"
 
     码 = subprocess.run([PY, "-m", "oracle.jishi.cli", "--lang-spec"], cwd=str(ROOT),

@@ -909,6 +909,24 @@ pub(crate) fn module() -> HashMap<String, Val> {
             for _ in 0..(total - left) { out.push(fchars[0]); }
             Ok(Val::Str(out.into()))
         },
+        // M376（中文字形）：`文本.切片(s, 起, 止)` —— 与 `s[起:止]` 同口径（按字符切）
+        "切片" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
+            need_range("切片", args, 1, 3)?;
+            let s = super::as_text(&args[0]);
+            let 数 = |v: &Val, 名: &str| -> Result<Option<i128>, JishiError> {
+                match v {
+                    Val::None_ => Ok(None),
+                    Val::Int(i) => Ok(Some(i.get())),
+                    other => Err(err("类型错误", format!(
+                        "「文本.切片」的{名}要整数（不写到末尾就写 `空`），但收到「{}」",
+                        display(other)))),
+                }
+            };
+            let start = match args.get(1) { Some(v) => 数(v, "起点")?, None => None };
+            let stop = match args.get(2) { Some(v) => 数(v, "止点")?, None => None };
+            let sl = Val::Slice(std::rc::Rc::new(crate::SliceVal { start, stop, step: None }));
+            crate::get_item(Val::Str(s.into()), sl)
+        },
         "截断" => |args: &[Val], _vm: &mut dyn BuiltinHost| -> R {
             need_range("截断", args, 2, 3)?;
             let s = super::as_text(&args[0]);

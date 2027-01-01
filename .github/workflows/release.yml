@@ -126,6 +126,15 @@ jobs:
       - name: 构建 wasm 引擎（窗口要用）
         run: python tools/build_wasm.py
 
+      # M376（新官网 G7+G9+G10）：wasm 清单 / 发布元数据 / 文档示例自检 —— 发版前硬闸门。
+      # 三项都在干净检出上可跑：清单与源码/胶水一致、发布元数据与 CHANGELOG/示例同步、
+      # 语言卡 / few-shot / 教程 / 附加页的代码块真跑 0 失效（旧写法即红）。
+      - name: wasm 清单 / 发布元数据 / 文档示例自检（M376）
+        run: |
+          python tools/gen_wasm_manifest.py --check
+          python tools/release_meta.py --check
+          python tools/check_docs_examples.py --引擎 rust
+
       # ⚠️ 用 bash 包一层：cargo 失败时只在 job 日志里留痕（而日志要登录网页才看得到），
       #    这里顺手把它写成 Actions 注解 —— 2026-10-09 macos 上这一步退出码 101、
       #    注解却是空的，查了半天。诊断信息必须是**公开 API 拿得到**的。

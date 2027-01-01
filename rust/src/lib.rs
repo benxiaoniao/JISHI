@@ -93,6 +93,7 @@ pub(crate) fn 有同名本地包(name: &str, 脚本目录: Option<&str>) -> bool
 pub mod packcmd;    // M172：`jishi 打包`（四类产物）
 pub mod brotli;     // M312：自带的 Brotli 编码器（`构建wasm` 直接产 `.wasm.br`）
 pub mod wasmcmd;    // M312：`jishi 构建wasm`（按导入闭包裁剪 wasm 标准库 + 模块清单）
+pub mod wasm_manifest; // M376：wasm 运行时清单（`--wasm-info`；单一来源 wasm/jishi-wasm.json）
 pub mod installer;  // M200：装 / 卸 / 升的判定与回滚（静默安装与向导共用一份）
 pub mod scope;      // R7.3：AST 作用域分析（scope.py 的移植，checker 与 LSP 共用）
 pub mod lsp;        // R7.3：语言服务器（lsp.py 的移植，`jishi-rs lsp`）
@@ -11115,7 +11116,7 @@ const LIST_METHOD_NAMES: &[&str] = &[
     "映射", "过滤", "排序按", "排序按比较", "归约", "切片", "安全取",
 ];
 const DICT_METHOD_NAMES: &[&str] = &[
-    "获取", "键", "值", "包含", "更新", "合并", "弹出", "清空",
+    "获取", "键", "值", "项目", "包含", "更新", "合并", "弹出", "清空",
 ];
 const STR_METHOD_NAMES: &[&str] = &[
     "拆分", "替换", "查找", "大写", "小写", "去空白", "开头是", "结尾是", "包含",
@@ -11834,6 +11835,14 @@ pub(crate) fn call_builtin_method(host: &mut dyn BuiltinHost, name: &str,
             }
             (Val::Dict(d), "键") => { need_args(name, args, 0, 0)?; Ok(list_new(d.borrow().iter().map(|(k, _)| k.clone()).collect())) }
             (Val::Dict(d), "值") => { need_args(name, args, 0, 0)?; Ok(list_new(d.borrow().iter().map(|(_, v)| v.clone()).collect())) }
+            // M376（新官网 G3）：`项目()` 给键值对列表 `[[键, 值], …]`，顺序与 `键()` 一致
+            (Val::Dict(d), "项目") => {
+                need_args(name, args, 0, 0)?;
+                let pairs: Vec<Val> = d.borrow().iter()
+                    .map(|(k, v)| list_new(vec![k.clone(), v.clone()]))
+                    .collect();
+                Ok(list_new(pairs))
+            }
             (Val::Dict(d), "包含") => { need_args(name, args, 1, 1)?; Ok(Val::Bool(dict_contains(&d.borrow(), &args[0]))) }
             // M36 补：`更新` / `弹出` 此前在 Rust 宿主上**根本没实现**
             // （报「方法调用未实现」——是明确报错，但确实是漏的）

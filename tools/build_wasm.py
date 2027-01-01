@@ -33,6 +33,10 @@ DEST = SITE / "jishi_wasm.wasm"
 #: 否则 `git archive` 打出来的快照里根本没有它。
 SHIM_SRC = WASM_CRATE / "jishi-wasm.js"
 SHIM_DEST = SITE / "jishi-wasm.js"
+#: M376（新官网 G10）：wasm 运行时清单（ABI 版本 / 语言版本 / 导出接口哈希）。
+#: 源码在 `wasm/jishi-wasm.json`（`tools/gen_wasm_manifest.py` 生成），站点与发行包各拷一份。
+MANIFEST_SRC = WASM_CRATE / "jishi-wasm.json"
+MANIFEST_DEST = SITE / "jishi-wasm.json"
 
 
 def build() -> int:
@@ -53,12 +57,20 @@ def build() -> int:
     if not ARTIFACT.is_file():
         print(f"构建成功但找不到产物：{ARTIFACT}", file=sys.stderr)
         return 1
+    # M376：清单与源码保持一致（`gen_wasm_manifest.py --check` 同时核对胶水 ABI）
+    rc = subprocess.run([sys.executable, str(ROOT / "tools" / "gen_wasm_manifest.py"), "--check"],
+                        cwd=str(ROOT))
+    if rc.returncode != 0:
+        print("wasm 清单与源码/胶水不一致 —— 先跑 python tools/gen_wasm_manifest.py", file=sys.stderr)
+        return 1
     DEST.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ARTIFACT, DEST)
     shutil.copyfile(SHIM_SRC, SHIM_DEST)
+    shutil.copyfile(MANIFEST_SRC, MANIFEST_DEST)
     n = DEST.stat().st_size
     print(f"✓ {DEST.relative_to(ROOT)}（{n:,} 字节 = {n / 1024 / 1024:.2f} MB）")
     print(f"✓ {SHIM_DEST.relative_to(ROOT)}（从 {SHIM_SRC.relative_to(ROOT)} 拷过去）")
+    print(f"✓ {MANIFEST_DEST.relative_to(ROOT)}（从 {MANIFEST_SRC.relative_to(ROOT)} 拷过去）")
     return 0
 
 
@@ -74,6 +86,11 @@ def check() -> int:
         + [0])
     if DEST.stat().st_mtime < newest:
         print("站点里的 wasm 比源码旧；跑 `python tools/build_wasm.py` 重构建",
+              file=sys.stderr)
+        return 1
+    # M376：站点那份清单要么不在（还没构建）,要么必须与源码那份逐字节一致
+    if MANIFEST_DEST.is_file() and MANIFEST_DEST.read_bytes() != MANIFEST_SRC.read_bytes():
+        print("站点里的 jishi-wasm.json 与源码那份不一致；跑 `python tools/build_wasm.py` 重构建",
               file=sys.stderr)
         return 1
     n = DEST.stat().st_size

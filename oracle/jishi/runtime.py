@@ -3987,6 +3987,17 @@ def _m_dict_values(obj, args, node):
     return list(obj.values())
 
 
+def _m_dict_items(obj, args, node):
+    """`字典.项目()`（M376 / 新官网 G3）：键值对列表 `[[键, 值], …]`。
+
+    顺序与 `键()` 一致（插入顺序）；每一项是**新列表**，改它不动字典。
+    遍历写成 `遍历 名, 数 在 库存.项目():`（多变量解包）或
+    `遍历 对 在 库存.项目():` 再取 `对[0]` / `对[1]`。
+    """
+    _need_args("项目", args, node, 0, 0)
+    return [[k, v] for k, v in obj.items()]
+
+
 def _m_dict_contains(obj, args, node):
     _need_args("包含", args, node, 1, 1)
     return args[0] in obj
@@ -4403,6 +4414,7 @@ DICT_METHODS = {
     "获取": _m_dict_get,
     "键": _m_dict_keys,
     "值": _m_dict_values,
+    "项目": _m_dict_items,
     "包含": _m_dict_contains,
     "更新": _m_dict_update,
     "合并": _m_dict_merge,

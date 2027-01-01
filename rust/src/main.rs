@@ -807,6 +807,13 @@ fn main() -> ExitCode {
         println!("{}", jishi_ffi::langspec::lang_spec_json());
         return ExitCode::SUCCESS;
     }
+    // M376（新官网 G10）：`jishi --wasm-info` —— 原样打印 wasm 运行时清单
+    // （ABI 版本 / 语言版本 / 导出接口 / 导出接口哈希）。与发行包 `bin/jishi-wasm.json`、
+    // Python 侧 `--wasm-info` 逐字节同源（`include_str!` 的是同一份生成文件）。
+    if args[1] == "--wasm-info" || args[1] == "--wasm_info" {
+        print!("{}", jishi_ffi::wasm_manifest::MANIFEST_JSON);
+        return ExitCode::SUCCESS;
+    }
     // R7.3：语言服务器（stdio + JSON-RPC）—— 编辑器那条路。
     if args[1] == "lsp" || args[1] == "--lsp" {
         return ExitCode::from(jishi_ffi::lsp::run_lsp() as u8);

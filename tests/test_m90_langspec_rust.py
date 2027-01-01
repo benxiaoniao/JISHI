@@ -302,8 +302,9 @@ def test_独立判据_lang_spec结构与关键事实():
     # M339：`窗口` +3（强制关闭 / 还原 / 评估JS）⇒ 762。
     # M344：`文本.去空白` + `时间.时间戳毫秒` + `路径.修改时间戳` + `进程.可执行文件` ⇒ 766。
     # M373：`系统.退出` +1 ⇒ 767；M374：`文件响应` / `流响应` +2 ⇒ 769；
-    # M375：`数据库.能打开` +1、`日志` 结构化日志 +8 ⇒ **778**。
-    assert sum(len(m["functions"]) for m in d["stdlib"]) == 778
+    # M375：`数据库.能打开` +1、`日志` 结构化日志 +8 ⇒ **778**；
+    # M376：`文本.切片` +1 ⇒ **779**。
+    assert sum(len(m["functions"]) for m in d["stdlib"]) == 779
     assert d["exceptions"] == _EXCEPTIONS
     assert [c["code"] for c in d["check_codes"]] == _CHECK_CODES
     # M131：包管理加了 E4000–E4009 共 10 个码 ⇒ 35 → 45。
