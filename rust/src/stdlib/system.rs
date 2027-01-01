@@ -164,9 +164,30 @@ fn processor() -> String {
 }
 
 fn hostname() -> String {
-    if let Ok(v) = std::env::var("COMPUTERNAME") {
-        if !v.is_empty() {
-            return v;
+    // M375：Unix（尤其 macOS）不能先读 HOSTNAME 环境变量 —— 那是 shell 变量，可能不是
+    // 真实主机名（GitHub macOS runner 上会与 `gethostname(2)` 不一致），导致锁文件里
+    // 的「主机名」对不上、陈旧锁不能回收。Windows 继续用 COMPUTERNAME；Unix 走系统调用。
+    #[cfg(windows)]
+    {
+        if let Ok(v) = std::env::var("COMPUTERNAME") {
+            if !v.is_empty() {
+                return v;
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn gethostname(buf: *mut u8, len: usize) -> i32;
+        }
+        let mut 缓 = [0u8; 256];
+        let r = unsafe { gethostname(缓.as_mut_ptr(), 缓.len()) };
+        if r == 0 {
+            let n = 缓.iter().position(|&b| b == 0).unwrap_or(缓.len());
+            let s = String::from_utf8_lossy(&缓[..n]).trim().to_string();
+            if !s.is_empty() {
+                return s;
+            }
         }
     }
     if let Ok(v) = std::env::var("HOSTNAME") {
