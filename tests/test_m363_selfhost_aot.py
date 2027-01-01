@@ -344,7 +344,7 @@ def test_文档同步():
     for 词 in ("M363 已落地", "自举", "编译.jaot", "JISHI_SELFHOST_AOT", "回退"):
         assert 词 in a, f"执行架构缺：{词}"
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    未发布 = c.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M363" in 未发布 and "自举" in 未发布 and "test_m363_selfhost_aot.py" in 未发布
     r = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "D220" in r and "M363" in r

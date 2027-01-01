@@ -445,7 +445,7 @@ def test_语言卡与文档写明调试器不跑优化码():
     for 词 in ("关键字实参", "test_m361_diag_parity.py", "diag-selftest", "调试器", "栈映射", "130"):
         assert 词 in d218, f"D218 缺：{词}"
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    未发布 = c.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M361" in 未发布 and "test_m361_diag_parity.py" in 未发布
     r = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "D218" in r and "M361" in r

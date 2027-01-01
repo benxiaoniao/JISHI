@@ -392,8 +392,10 @@ def test_发布元数据_字段与独立复算():
     assert d["格式"] == "jishi-release-meta" and d["格式版本"] == 1
     assert d["版本"] == 最新 and d["日期"] == 表[最新]["日期"]
     assert d["一句话"] and "**" not in d["一句话"]
-    assert len(d["变更摘要"]) >= 20 and d["变更摘要"][0] == "0.4.1 总览"
-    assert any("M348" in x for x in d["变更摘要"])
+    # M379：最新正式版是 0.4.2（总览在首条；历史 0.4.1 元数据仍保留在同目录）
+    assert len(d["变更摘要"]) >= 20 and d["变更摘要"][0] == f"{最新} 总览"
+    assert any("M379" in x for x in d["变更摘要"])
+    assert (ROOT / "docs" / "发布元数据" / "0.4.1.json").is_file()
     assert d["示例数"] == len(d["示例清单"]) >= 60
     for x in d["示例清单"]:
         assert set(x) == {"来源", "名称", "类型", "哈希"}

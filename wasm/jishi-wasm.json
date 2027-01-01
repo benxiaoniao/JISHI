@@ -2,7 +2,7 @@
   "格式": "jishi-wasm-manifest",
   "格式版本": 1,
   "abi版本": 4,
-  "语言版本": "0.4.1",
+  "语言版本": "0.4.2",
   "导出接口": [
     "jishi_alloc",
     "jishi_call",

@@ -22,6 +22,12 @@
 			"include": "#recordpattern"
 		},
 		{
+			"include": "#enumdef"
+		},
+		{
+			"include": "#typeannotation"
+		},
+		{
 			"include": "#classdef"
 		},
 		{
@@ -140,6 +146,35 @@
 			"comment": "记录模式前缀「拆」（M367 软关键字——只在「情形 拆 记录(…)」里算模式，不碰普通变量名 拆）",
 			"name": "keyword.control.pattern.jishi",
 			"match": "(?<=情形\\s)拆(?=\\s+[\\u4e00-\\u9fffA-Za-z_])"
+		},
+		"enumdef": {
+			"comment": "枚举 名字: 定义行（M368 带载荷枚举声明——只在语句开头「枚举 名字:」时算声明，不碰普通变量名 枚举）",
+			"name": "meta.enum.jishi",
+			"begin": "^\\s*(?=枚举\\s+[\\u4e00-\\u9fffA-Za-z_][\\u4e00-\\u9fffA-Za-z0-9_]*\\s*[：:])",
+			"end": "$",
+			"patterns": [
+				{
+					"name": "keyword.control.jishi",
+					"match": "枚举"
+				},
+				{
+					"name": "entity.name.class.jishi",
+					"match": "(?<=枚举\\s)[\\u4e00-\\u9fffA-Za-z0-9_]+(?=\\s*[：:])"
+				}
+			]
+		},
+		"typeannotation": {
+			"comment": "类型标注（M369 可选 --类型检查 的写法）：参数「x: 整数」与返回「-> 文本」里的类型名（不改运行时语义）",
+			"patterns": [
+				{
+					"name": "entity.name.type.jishi",
+					"match": "(?<=->\\s)[\\u4e00-\\u9fffA-Za-z_][\\u4e00-\\u9fffA-Za-z0-9_]*"
+				},
+				{
+					"name": "entity.name.type.jishi",
+					"match": "(?<=[:：]\\s)[\\u4e00-\\u9fffA-Za-z_][\\u4e00-\\u9fffA-Za-z0-9_]*"
+				}
+			]
 		},
 		"classdef": {
 			"comment": "类 名字[ 继承 基类]: 定义行（begin 到行尾）",

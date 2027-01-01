@@ -432,7 +432,7 @@ def test_文档与D209路径图同步():
                "jishi-profile", "bytecode_sha256", "--feedback-selftest", "按需开启", "开销"):
         assert 词 in d209, f"D209 缺：{词}"
     ch = _读("CHANGELOG.md")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M352" in 未发布 and "test_m352_feedback.py" in 未发布
     plan = _读("docs/路径图-0.4.x.md")
     assert "M352 ✅ 已交付" in plan

@@ -264,7 +264,7 @@ def test_文档与报告同步():
         assert 词 in plan, f"路径图 v54 缺：{词}"
 
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    未发布 = c.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     for 词 in ("M365", "默认保持 `rust`", "12.01", "74.2", "212/219",
                "test_m365_default_gate.py", "default_frontend_gate.json"):
         assert 词 in 未发布, f"CHANGELOG 未发布缺：{词}"

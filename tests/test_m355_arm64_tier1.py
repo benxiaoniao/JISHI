@@ -233,7 +233,7 @@ def test_文档与D212路径图同步():
                "macos-15", "1.3", "test_m355_arm64_tier1.py"):
         assert 词 in d212, f"D212 缺：{词}"
     ch = _读("CHANGELOG.md")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M355" in 未发布 and "test_m355_arm64_tier1.py" in 未发布
     plan = _读("docs/路径图-0.4.x.md")
     assert "M355 ✅ 已交付" in plan or "**M355 ✅" in plan

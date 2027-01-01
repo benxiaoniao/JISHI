@@ -473,7 +473,7 @@ def test_文档与D211路径图同步():
     for 词 in ("rust/src/aot/", "jishi 编译", "--aot", "JISHI_NO_AOT", "损坏矩阵", "1.3"):
         assert 词 in d211, f"D211 缺：{词}"
     ch = _读("CHANGELOG.md")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M354" in 未发布 and "test_m354_aot.py" in 未发布
     plan = _读("docs/路径图-0.4.x.md")
     assert "M354 ✅ 已交付" in plan or "**M354 ✅" in plan

@@ -735,7 +735,7 @@ def test_文档与D214路径图同步():
     for 词 in ("test_m357_refspec.py", "文本节点", "字典整数键", "实例", "4096", "64"):
         assert 词 in d214, f"D214 缺：{词}"
     ch = _读("CHANGELOG.md")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M357" in 未发布 and "test_m357_refspec.py" in 未发布
     plan = _读("docs/路径图-0.4.x.md")
     assert "M357 ✅ 已交付" in plan or "**M357 ✅" in plan

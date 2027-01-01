@@ -655,7 +655,7 @@ def test_文档与D213路径图同步():
                "test_m356_spec.py", "320"):
         assert 词 in d213, f"D213 缺：{词}"
     ch = _读("CHANGELOG.md")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M356" in 未发布 and "test_m356_spec.py" in 未发布
     plan = _读("docs/路径图-0.4.x.md")
     assert "M356 ✅ 已交付" in plan or "**M356 ✅" in plan

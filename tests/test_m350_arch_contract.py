@@ -279,7 +279,7 @@ def test_D207与路径图及更新日志对齐():
     m = re.search(r"\| \*\*M350\*\* \|([^|]*)\|", plan)
     assert m and "已交付" in m.group(1), "总表 M350 行未标已交付"
     ch = _读("CHANGELOG.md")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M350" in 未发布 and "docs/执行架构.md" in 未发布
     assert "JSA1" in 未发布 and "D207" in 未发布
 

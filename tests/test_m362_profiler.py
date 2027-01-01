@@ -392,7 +392,7 @@ def test_文档同步():
     a = (ROOT / "docs" / "执行架构.md").read_text(encoding="utf-8")
     assert "M362 已落地" in a and "jishi 剖析" in a and "profiler" in a
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    未发布 = c.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M362" in 未发布 and "jishi 剖析" in 未发布 and "test_m362_profiler.py" in 未发布
     r = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "D219" in r and "M362" in r

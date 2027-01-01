@@ -228,7 +228,7 @@ def test_文档与D208路径图同步():
     for 词 in ("rust/src/ir/", "JISHI_IR", "JISHI_IR_DUMP", "--ir-selftest", "221", "219"):
         assert 词 in d208, f"D208 缺：{词}"
     ch = _读("CHANGELOG.md")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M351" in 未发布 and "test_m351_ir.py" in 未发布
     plan = _读("docs/路径图-0.4.x.md")
     assert "M351 ✅ 已交付" in plan or "**M351 ✅" in plan

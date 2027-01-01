@@ -450,7 +450,7 @@ def test_文档与D217路径图同步():
     a = 读("docs/执行架构.md")
     assert "M360 已落地" in a and "段 7" in a and "PGO" in a
     c = 读("CHANGELOG.md")
-    未发布 = c.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M360" in 未发布 and "test_m360_aot_pgo.py" in 未发布
     r = 读("README.md")
     assert "D217" in r and "M360" in r

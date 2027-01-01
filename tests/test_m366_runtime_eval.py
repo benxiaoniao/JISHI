@@ -214,7 +214,7 @@ def test_报告与D记录路径图同步():
         assert 词 in plan, f"路径图 v55 缺：{词}"
 
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    未发布 = c.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     for 词 in ("M366", "1,658.5", "17.7", "10.70", "不改任何代码", "test_m366_runtime_eval.py",
                "docs/评估-运行时自举.md", "bench/runtime_eval.json"):
         assert 词 in 未发布, f"CHANGELOG 未发布缺：{词}"

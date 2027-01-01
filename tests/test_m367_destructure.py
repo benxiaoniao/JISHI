@@ -491,7 +491,7 @@ def test_格式化高亮语言卡与文档同步():
     errs = [r for r in rels if r.startswith("tests/error_cases/")]
     assert len(errs) == 106, f"错误语料应为 106，实得 {len(errs)}"
     ch = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    未发布 = ch.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     for 词 in ("M367", "test_m367_destructure.py", "情形 拆", "32df539a", "1,493,363"):
         assert 词 in 未发布, f"CHANGELOG 未发布缺：{词}"
     rd = (ROOT / "README.md").read_text(encoding="utf-8")

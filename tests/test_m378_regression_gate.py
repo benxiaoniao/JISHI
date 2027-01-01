@@ -249,7 +249,7 @@ def test_闸门复验报告与六项目记录同步():
     p = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
     assert "M378 ✅ 已交付" in p and "下一站 **M379**" in p
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    未发布 = c.split("## [未发布]", 1)[1].split("\n## [", 1)[0]
+    未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M378" in 未发布 and "D235" in 未发布 and "test_m378_regression_gate.py" in 未发布
     r = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "D235" in r and "M378" in r
