@@ -1,5 +1,62 @@
 ## [未发布]
 
+### 发行形态 · M377 Linux headless / server 构建 + 安装器 / 打包复核（E 段第七站，无语法变更）（D234，2027-01-01，进 0.4.2）
+
+- **headless / server 构建（新官网阶段 5 · 路径图 §30.7）**：
+  - 编译形态 `cargo build --release --locked --no-default-features --features jit` —— **不编
+    `native-window`**（wry/tao/muda/tray-icon/rfd/gtk 均不进），**不链接 WebKit / GTK**；CLI / 脚本 /
+    标准库 / `HTTP服务端` / `HTTP路由` / `数据库` / `并发` / `进程` 齐全；
+  - 修无窗口构建编不过：`rust/src/bin/packstub.rs` 在关闭特性时少了被 cfg 掉的 `向导::人类大小` /
+    `向导::概况`（3 个 E0433）→ 人类大小挪成 packstub 自带同口径函数、`概况` 加
+    `#[cfg(feature="native-window")]`；
+  - **窗口 / 图形能力明确中文报错**：`window.rs::打开` 最前面加
+    `#[cfg(all(not(target_arch="wasm32"), not(feature="native-window")))]` → 无论 `原生` 真/假都立刻
+    `E2000 这个构建没有窗口能力（headless / 编译时没开 native-window 特性），「窗口.打开」用不了` +
+    hint「CLI / 脚本 / HTTP 服务 / 数据库 / 并发照常可用；要开窗请用桌面发行版」（以前 `原生:假`
+    会去试应用模式）；其余 `窗口.*` 报「这个构建没有原生窗口能力」；`图形.准备` 报「这个平台没有画布」；
+  - **发行包**：`tools/build_release.py --headless`（别名 `--无桌面`）→
+    `jishi-<版本>-<平台>-headless.<zip|tar.gz>`（Linux `jishi-<版本>-linux-x64-headless.tar.gz`）：
+    独立 `CARGO_TARGET_DIR=rust/target/headless`；不带 wasm 素材（`jishi-wasm.js`/`jishi_wasm.wasm`/
+    `jishi-wasm.json`）、不带 `share/基石.desktop`、`WebView2Loader.dll`/`jishi-pack-stub.exe`/安装器；
+    包内 README 写明能力边界；本机 Windows x64 实测：`bin/jishi.exe` 8,904,704 B（8.49 MiB）vs 桌面
+    9,701,888 B（9.25 MiB，-0.76 MiB / -7.8%）；headless 解压 10.29 MB / 12 文件、zip 5,371,082 B
+    （省 wasm 4.89 MB + dll 165,336 B + stub 1,652,224 B + 桌面项）；
+  - `jishi-release.json` 的平台正则不匹配 `-headless` ⇒ headless 包**不进自更新清单**（`jishi 升级`
+    不会把服务器换成桌面包）；`release.yml` 的 `SHA256SUMS` 会列入 headless 包；文档写明手动解压替换。
+- **CI / Release**：`.github/workflows/ci.yml` 新任务 `headless`（ubuntu-latest，**故意不装**
+  libwebkit2gtk/libgtk）：编 headless → `ldd` 断言无 webkit/gtk/gdk/glib/appindicator/pango/cairo →
+  `--version` → `JISHI_HEADLESS_BIN=… pytest tests/test_m377_headless_installer.py` →
+  `build_release.py --headless` 解压 tar.gz 冒烟（`--version`、包内无 `*wasm*`/`*.desktop`/WebView2Loader、
+  `ldd` 无桌面库）。`.github/workflows/release.yml` 新任务 `headless`（linux-x64-headless）构建并上传
+  `dist/release/*headless.tar.gz`；`release` 任务 `needs: [build, headless]`。
+- **安装器 / 打包复核（桌面营造 D19/D23/D24/D25）**：M337（D192）已落地，本轮不语义改动，用当前 0.4.2 引擎
+  真装真启复核（Windows 真 HKCU 注册表）：`--自带运行时` + 单文件应用打安装包 → 装自定义目录 → 两条启动路
+  （`bin\jishi.exe app\应用.exe` 与直接跑 `app\应用.exe`）都打参数 → 发 v2 包**不给 `--目标`** 静默升级
+  （`清单.json` 2.0.0、默认目录不存在 = 不装第二份；升级前 `--查看`/向导预填原处）→ `uninstall.exe --卸载`
+  后目录、`运行时.json`、卸载项全清。`docs/打包指南.md` §4.3 单列 **PATH 策略**（默认不加；每用户档 `--加PATH`
+  写 HKCU；所有用户档 + `--加PATH` 写 HKLM 系统 PATH 需管理员；卸载按档清；保持 M315 通用打包
+  文档边界）；Linux `install.sh` 写 shell rc / `JISHI_NO_PATH=1` 跳过在 `docs/安装与升级.md`
+  §1.5/§6。
+- **文档 / 体积账**：`docs/安装与升级.md` 新增 §1.4「headless / server 包（Linux x64，M377）」（桌面包 vs
+  headless 能力对照表、不进自更新清单、Windows x64 实测体积账、手动验；原 §1.4 环境变量→§1.5）；
+  `README.md` 安装段补 headless 包说明；`docs/打包手工清单.md` 自动化对照补 M377 复核（保持 M315 边界）、
+  `docs/安装与升级.md` §6 放 headless/安装器手工验收表；`docs/语言规格`/
+  语言卡/标准库/字节码/种子不变。
+- **判据 / 全量 / 边界**：新增 `tests/test_m377_headless_installer.py` **5 项**（全并行）—— headless
+  CLI/脚本/数据库/并发/加密/切片；headless HTTP 服务 `/ping` 200 / `/nope` 404；headless 6 个窗口/图形样例
+  明确 E2000 中文报错无 panic/卡死；`build_release --headless`/CI/Release/文档/PATH 策略/体积账一致性；Windows
+  安装器真装真启 + 自定义目录升级单实例 + 卸载无残留（真注册表，finally 清理）。headless 前 4 项默认找
+  `rust/target/headless/release/jishi-rs(.exe)` 或 `JISHI_HEADLESS_BIN`；常规 CI 测试 job 不编 headless 时这 4 项
+  按环境跳过（本机与 CI `headless` job 真跑），跳过说明登记。旧判据仅总数/基线：6099→**6104**（并行 6001 =
+  5916 过 + 85 跳、通过 6017、跳过 87；串行 77/76/1、重活 26/25/1 不变）。conformance 226 / 种子 / AOT 缓存
+  零变化；`check_engines` 228/224/0、`check_walk` 186/0；三审计过。**未做 / 边界**：macOS / Windows 的 headless
+  发行包暂不出（`--headless` 本地可编，本机 Windows 已实测打包；发布只出 ubuntu linux-x64-headless）；headless
+  不进 `jishi 升级`（手动解压替换，桌面↔headless 不互转）；真窗口的 `--自带运行时` 两条启动路与管理员写
+  HKLM 系统 PATH 仍待人工（手工清单第十节/第三节第 10 项）；`图形` 在命令行两类包都无画布。全量三节
+  **6104 项：6017 通过 / 87 跳过 / 0 失败**（单轮三节全绿：并行 438.7s（6001 = 5916 过 + 85 跳）、串行·墙钟 317.2s（77 = 76 过 + 1 跳）、
+  重活 21.1s（26 = 25 过 + 1 跳）；合计 777.0s；≤660s 闸门本轮未达如实记录；首轮并行节 2 处并行负载 flake（m344 并行执行超时 /
+  m109 备份归档 stdout），单跑均过，复跑单轮全绿如实记录）。
+
 ### 标准库 / 元数据 / 文档自检 · M376 标准库补缺 / wasm 元数据 / 文档示例自检（E 段第六站，无语法变更）（D233，2027-01-01，进 0.4.2）
 
 - **标准库 / API 小补**：

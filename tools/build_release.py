@@ -190,7 +190,7 @@ def _rust_exe_name() -> str:
     return "jishi-rs.exe" if sys.platform == "win32" else "jishi-rs"
 
 
-def _build_rust_into(bin_dir: Path) -> None:
+def _build_rust_into(bin_dir: Path, headless: bool = False) -> None:
     """`cargo build --release` → **`bin/jishi(.exe)` 单文件**（R8.3）。
 
     ⚠️ 产物在仓库里叫 `jishi-rs`（`jishi` 这个名字还被 Python 版占着，**R8.4 才交换**）；
@@ -198,12 +198,27 @@ def _build_rust_into(bin_dir: Path) -> None:
     等 R8.4 做完，仓库里的名字也会跟着换。
     """
     crate = ROOT / "rust"
-    print("  运行 cargo build --release --locked ...")
-    # 🔴 `--locked`（M176）：**发行包里的依赖版本必须钉死**。`Cargo.lock` 已经
-    #    进仓库了，加上这个参数，锁与 `Cargo.toml` 对不上会当场报错 —— 而不是
-    #    在用户机器上装到一个没人测过的补丁版。
-    subprocess.run(["cargo", "build", "--release", "--locked"], cwd=str(crate), check=True)
-    src = crate / "target" / "release" / _rust_exe_name()
+    if headless:
+        # M377：headless / server 构建 —— 不编 `native-window`（wry/tao/gtk 全不进来），
+        # 不链接 WebKit / GTK；CLI / 脚本 / HTTP 服务 / 数据库 / 并发照常。
+        # 默认独立 target 目录，避免和桌面版（默认特性）的增量产物互相覆盖。
+        _env_t = os.environ.get("CARGO_TARGET_DIR")
+        # 绝对路径：子进程 cwd 是 rust/，相对路径在那边解释会变成 rust/rust/target
+        target = Path(_env_t).resolve() if _env_t else (crate / "target" / "headless")
+        env = dict(os.environ)
+        env["CARGO_TARGET_DIR"] = str(target)
+        print("  运行 cargo build --release --locked --no-default-features --features jit ...")
+        subprocess.run(
+            ["cargo", "build", "--release", "--locked", "--no-default-features", "--features", "jit"],
+            cwd=str(crate), check=True, env=env)
+        src = target / "release" / _rust_exe_name()
+    else:
+        print("  运行 cargo build --release --locked ...")
+        # 🔴 `--locked`（M176）：**发行包里的依赖版本必须钉死**。`Cargo.lock` 已经
+        #    进仓库了，加上这个参数，锁与 `Cargo.toml` 对不上会当场报错 —— 而不是
+        #    在用户机器上装到一个没人测过的补丁版。
+        subprocess.run(["cargo", "build", "--release", "--locked"], cwd=str(crate), check=True)
+        src = crate / "target" / "release" / _rust_exe_name()
     if not src.exists():
         raise SystemExit(f"cargo 产物不存在：{src}")
     dst_name = _build_exe_name()
@@ -221,7 +236,7 @@ def _build_rust_into(bin_dir: Path) -> None:
     # 少了它，用户装完双击就是「没反应、也没有报错」（进程一启动就 0xC0000135）。
     #
     # DLL 由 `rust/build.rs` 在构建后拷到 `target/release/`，这里跟着一起进包。
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not headless:
         带 = crate / "target" / "release" / "WebView2Loader.dll"
         if 带.is_file():
             shutil.copy2(带, bin_dir / "WebView2Loader.dll")
@@ -356,6 +371,9 @@ def _make_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-installer", action="store_true",
                    help="不生成 Windows 安装程序（默认在 Windows 上自动尝试）")
     p.add_argument("--clean", action="store_true", help="清理构建缓存")
+    p.add_argument("--headless", "--无桌面", dest="headless", action="store_true",
+                   help="构建 headless / server 包：不编 native-window（不链接 WebKit/GTK），"
+                        "不带 wasm 页面素材与桌面项；产物名带 -headless 后缀")
     return p
 
 
@@ -394,7 +412,10 @@ def build(argv: list[str]) -> int:
 
     # 组装发行目录
     tag = _platform_tag()
-    pkg_name = f"jishi-{VERSION}-{tag}"
+    headless = bool(getattr(args, "headless", False))
+    if headless and engine != "rust":
+        raise SystemExit("--headless 只支持 --engine rust（PyInstaller 路径已退役中）")
+    pkg_name = f"jishi-{VERSION}-{tag}" + ("-headless" if headless else "")
     out = dist / pkg_name
     if out.exists():
         shutil.rmtree(out)
@@ -402,14 +423,15 @@ def build(argv: list[str]) -> int:
     bin_dir.mkdir(parents=True)
 
     if engine == "rust":
-        _build_rust_into(bin_dir)
+        _build_rust_into(bin_dir, headless=headless)
     else:
         _build_python_into(bin_dir, work)
-    # 🔴 **引擎素材跟着发行包走**（M174）：`窗口` 打开页面时要把
-    # `jishi-wasm.js` + `jishi_wasm.wasm` 喂给浏览器/WebView。少了它，
-    # 窗口照样能开，但页面里的 `import "/__jishi/…"` 全部 404 ⇒ **白窗口、没报错**。
-    # 位置放在 `bin/`（也就是 jishi 可执行文件旁边）—— `窗口` 找素材的第一站。
-    _build_wasm_into(bin_dir)
+    if not headless:
+        # 🔴 **引擎素材跟着发行包走**（M174）：`窗口` 打开页面时要把
+        # `jishi-wasm.js` + `jishi_wasm.wasm` 喂给浏览器/WebView。少了它，
+        # 窗口照样能开，但页面里的 `import "/__jishi/…"` 全部 404 ⇒ **白窗口、没报错**。
+        # 位置放在 `bin/`（也就是 jishi 可执行文件旁边）—— `窗口` 找素材的第一站。
+        _build_wasm_into(bin_dir)
 
     # share/ 资源
     share = out / "share"
@@ -422,7 +444,8 @@ def build(argv: list[str]) -> int:
     for ic, name in ((ICON_WIN, "基石.ico"), (ICON_MAC, "基石.icns")):
         if ic.exists():
             shutil.copy2(ic, share / name)
-    _write_desktop_entry(out)
+    if not headless:
+        _write_desktop_entry(out)
     # 语言卡与系统提示词
     try:
         sys.path.insert(0, str(ROOT))
@@ -438,12 +461,23 @@ def build(argv: list[str]) -> int:
     _write_install_scripts(out)
 
     # README 与 LICENSE
-    (out / "README.md").write_text(
-        f"# 基石 jishi {VERSION}\n\n"
-        f"一门像 Python 一样简单易用的中文编程语言。\n\n"
-        f"安装：运行 install.{'ps1' if sys.platform == 'win32' else 'sh'}\n"
-        f"详见项目 README.md 与 docs/。\n",
-        encoding="utf-8")
+    if headless:
+        (out / "README.md").write_text(
+            f"# 基石 jishi {VERSION} · headless / server 构建\n\n"
+            f"一门像 Python 一样简单易用的中文编程语言（服务端 / 命令行精简包）。\n\n"
+            f"- **有**：CLI / 脚本 / HTTP 服务端 / 数据库 / 并发 / 文件 / 网络 / 标准库（除图形界面类）\n"
+            f"- **没有**：原生窗口与页面引擎（编译时未开 native-window，不链接 WebKit / GTK）——\n"
+            f"  `窗口.打开` 明确报错，`图形` 不能在命令行用，`托盘` / `通知` 等窗口类能力报「这个构建没有原生窗口能力」\n"
+            f"- 安装：运行 install.{'ps1' if sys.platform == 'win32' else 'sh'}；\n"
+            f"  完整桌面版请下载不带 `-headless` 后缀的发行包。\n",
+            encoding="utf-8")
+    else:
+        (out / "README.md").write_text(
+            f"# 基石 jishi {VERSION}\n\n"
+            f"一门像 Python 一样简单易用的中文编程语言。\n\n"
+            f"安装：运行 install.{'ps1' if sys.platform == 'win32' else 'sh'}\n"
+            f"详见项目 README.md 与 docs/。\n",
+            encoding="utf-8")
     # 许可证正文随发行包一起走（以前这行注释写着「README 与 LICENSE」，
     # 但实际只写了 README —— 发行包里根本没带 LICENSE）。
     _license = ROOT / "LICENSE"
@@ -456,12 +490,13 @@ def build(argv: list[str]) -> int:
         _make_archive(out, pkg_name)
         # Windows 安装程序（M19.1）：把压缩包升级为双击可装的 setup.exe
         installer = None
-        if not args.no_installer:
+        if not args.no_installer and not headless:
             installer = _build_installer(out, dist)
         # SHA256SUMS（发行包 + 安装程序）
         _write_checksums(dist, pkg_name, tag, installer)
 
-    print(f"\n✅ 发行包生成完成：{out}")
+    kind = "headless / server" if headless else "桌面"
+    print(f"\n✅ 发行包生成完成（{kind}）：{out}")
     return 0
 
 

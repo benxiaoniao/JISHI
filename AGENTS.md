@@ -125,7 +125,7 @@
    （Node 退役前 / C VM 退役前）—— 那是历史记录，不改写。
    📌 「Rust `Walker`」是判据基准里的树遍历实现，用户不跑，
    它的能力缺口（如 `包.加载`）如实登记、不冒充一致。
-3. **测试命令**：`python -m pytest tests/`（当前 **6099 项**：并行节 5996 + 串行墙钟节 77 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
+3. **测试命令**：`python -m pytest tests/`（当前 **6104 项**：并行节 6001 + 串行墙钟节 77 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
    其中 137 条语料用例已搬到 `tools/自测.jsh`，CI 上跑 —— 见 M138）。
    ✅ **并行**（2026-10-04 实测）：配方两条都要跑：
    ```bash
@@ -915,7 +915,13 @@
 
 ### 3.1 现在在哪
 
-> 📌 **最新一行（2027-01-01）**：**M376 ✅ 已交付（D233）**：标准库补缺 / wasm 元数据 / 文档示例自检（E 段第六站，无语法变更）：
+> 📌 **最新一行（2027-01-01）**：**M377 ✅ 已交付（D234）**：Linux headless / server 构建 + 安装器 / 打包复核（E 段第七站，无语法变更）：
+> ① **headless 构建**：`cargo build --release --locked --no-default-features --features jit` 不编 native-window（wry/tao/gtk 不进；不链 WebKit/GTK），修 `packstub` 无窗口编不过（`人类大小`/`概况`）；CLI/脚本/HTTP服务端/数据库/并发齐全；`窗口.打开`（含 原生:假）入口即 E2000「这个构建没有窗口能力（headless…）」+ hint，`窗口.*`「这个构建没有原生窗口能力」，`图形.准备`「这个平台没有画布」；`build_release.py --headless` → `jishi-<版本>-<平台>-headless`（不带 wasm 素材/桌面项/WebView2Loader/stub/安装器；Windows 实测可执行 8.49 vs 9.25 MiB，解压 10.29 MB/zip 5.37 MB）。
+> ② **CI/Release**：ci.yml 新 `headless` 任务（ubuntu 不装桌面库编 + ldd 无 webkit/gtk + 冒烟 + 包解压冒烟）；release.yml 新 `headless` 任务出 `linux-x64-headless`（`release` needs `[build, headless]`）；`jishi-release.json` 不匹配 `-headless`（不进自更新，手动解压替换）。
+> ③ **安装器复核（D19/D23/D24/D25）**：M337 已修，本站用 0.4.2 引擎真装真启复核 —— `--自带运行时`+单文件两条启动路、自定义目录升级不给 `--目标` 装回原处（不装第二份）、卸载后目录/`运行时.json`/卸载项全清；`docs/打包指南.md` 单列 PATH 策略（默认不加；每用户 HKCU / 所有用户 HKLM / Linux shell rc + `JISHI_NO_PATH`）；`docs/安装与升级.md` §1.4 headless 能力对照+体积账（1.4 环境变量→1.5）；README 安装段；`docs/打包手工清单.md` 第十节。
+> ④ **判据/全量**：`tests/test_m377_headless_installer.py` **5 项**（全并行；前 4 项在无 headless 的常规 CI job 跳过、headless job 真跑）；旧判据仅总数/基线 6099→**6104**（并行 6001 = 5916+85、通过 6017、跳过 87）；conformance 226/种子/AOT 零变化；`check_engines` 228/224/0、`check_walk` 186/0；三审计过；全量三节 **6104 项：6017 通过 / 87 跳过 / 0 失败**（单轮三节全绿 777.0s = 438.7 + 317.2 + 21.1；≤660s 未达如实）；文档 D234 / 路径图 v66 / §30.7 ✅ / 总表 / 测试跳过说明。**下一站** **M378**（六项目联动回归 + 性能 / 测试闸门复核，见 §30.8）。
+>
+> 📌 **前一行（2027-01-01）**：**M376 ✅ 已交付（D233）**：标准库补缺 / wasm 元数据 / 文档示例自检（E 段第六站，无语法变更）：
 > ① **标准库补缺（两宿主同）**：`字典.项目()`（`[[键, 值], …]`，顺序同 `键()`，每项新列表；卡/规格/类型检查/台账）；
 > `文本.切片(s, 起, 止)`（按字符、同 `s[起:止]`，起止错同句；函数 778→**779**）；Rust `打包` 补 `排除`（路径段不误伤
 > `bin/`、排空/参数错同句）；Rust `网络.获取` 补二进制拒收（NUL/二进制 Content-Type → E2002 指路 `网络.下载`，同 Python）；

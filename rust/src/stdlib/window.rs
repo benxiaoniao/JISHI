@@ -505,6 +505,17 @@ fn 打开(选项: &Val) -> Result<i128, crate::JishiError> {
             "开窗要在脚本里 窗口.打开；页面里可以用 窗口.设标题 / 窗口.关闭()".into(),
         ));
     }
+    // M377：headless / 无 `native-window` 构建 —— 窗口能力整个没有。
+    // 在**最前面**就明确报错（不先查页面/起服务/试浏览器）：能力边界要一眼看清，
+    // 不能「原生:假」时去拉起一个不存在的浏览器或卡在半路。
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "native-window")))]
+    {
+        return Err(err_with_hint(
+            "运行期错误",
+            "这个构建没有窗口能力（headless / 编译时没开 `native-window` 特性），「窗口.打开」用不了",
+            "CLI / 脚本 / HTTP 服务 / 数据库 / 并发照常可用；要开窗请用桌面发行版".into(),
+        ));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if !matches!(选项, Val::Dict(_)) {
         return Err(err_with_hint(

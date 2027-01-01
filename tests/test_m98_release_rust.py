@@ -215,6 +215,8 @@ def test_产物_包内_bin_是平铺的():
 
     checked, skipped = 0, 0
     for z in ZIPS:
+        if "-headless" in z.name:
+            continue   # M377：headless 包不带 wasm 素材（另由 test_m377_headless_installer 验）
         names = _zip_names(z)
         if _is_legacy(names):
             skipped += 1
@@ -234,6 +236,8 @@ def test_产物_包内_bin_是平铺的():
             assert "bin/jishi_wasm.wasm" in tops, f"{z.name} 没带 jishi_wasm.wasm：{tops[:6]}"
         checked += 1
     for t in TARS:
+        if "-headless" in t.name:
+            continue   # M377：headless 包单文件、无 wasm 素材
         names = _tar_names(t)
         if _is_legacy(names):
             skipped += 1

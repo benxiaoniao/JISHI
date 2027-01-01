@@ -477,3 +477,78 @@ jobs:
           SUMMARY=$(printf '%s' "$SUMMARY" | sed 's/%/%25/g')
           echo "::error file=tools/ci.py,line=1::【一键全检失败】${SUMMARY}"
           exit 0
+
+  headless:
+    name: headless 构建与冒烟（ubuntu-latest，无桌面库）
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 安装项目与测试依赖（构建/冒烟用）
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest pytest-timeout
+
+      - name: 准备 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> target
+          cache-on-failure: true
+
+      # 🔴 M377：**故意不装** libwebkit2gtk / libgtk —— headless 构建必须在不含这些
+      #    桌面库的干净 Ubuntu 上直接编出来（`--no-default-features --features jit`）。
+      - name: 构建 headless 宿主（不链接 WebKit / GTK）
+        run: |
+          export CARGO_TARGET_DIR=rust/target/headless
+          cargo build --release --locked --no-default-features --features jit --manifest-path rust/Cargo.toml
+
+      - name: 核对没有桌面库依赖
+        run: |
+          set -e
+          BIN=rust/target/headless/release/jishi-rs
+          test -x "$BIN"
+          echo "== ldd $BIN =="
+          ldd "$BIN"
+          if ldd "$BIN" | grep -iE 'webkit|gtk|gdk|glib|appindicator|pango|cairo|gdk-pixbuf'; then
+            echo "::error::headless 构建链接了桌面库（不该出现 webkit/gtk/glib 等）"
+            exit 1
+          fi
+
+      - name: headless 冒烟（--version / HTTP 服务 / 窗口能力中文报错 / 能力边界测试）
+        run: |
+          set -e
+          BIN=$PWD/rust/target/headless/release/jishi-rs
+          "$BIN" --version
+          JISHI_NO_GUI=1 JISHI_HEADLESS_BIN="$BIN" \
+            python -m pytest tests/test_m377_headless_installer.py -q --tb=short
+
+      - name: headless 发行包冒烟（解压即 --version，无 wasm/桌面项，无桌面库）
+        run: |
+          set -e
+          export CARGO_TARGET_DIR=rust/target/headless
+          python tools/build_release.py --engine rust --headless
+          ls -l dist/release/*headless*
+          mkdir -p /tmp/headless_pkg && tar -xzf dist/release/jishi-*-linux-x64-headless.tar.gz -C /tmp/headless_pkg
+          PKG=$(find /tmp/headless_pkg -maxdepth 1 -type d -name 'jishi-*' | head -1)
+          echo "PKG=$PKG"
+          "$PKG/bin/jishi" --version
+          if find "$PKG" \( -name '*wasm*' -o -name '*.desktop' -o -name 'WebView2Loader.dll' \) | grep -q .; then
+            echo "::error::headless 包里混进了桌面素材"
+            exit 1
+          fi
+          if ldd "$PKG/bin/jishi" | grep -iE 'webkit|gtk|gdk|glib'; then
+            echo "::error::headless 发行包链接了桌面库"
+            exit 1
+          fi
