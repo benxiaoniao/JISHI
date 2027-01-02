@@ -125,7 +125,7 @@
    （Node 退役前 / C VM 退役前）—— 那是历史记录，不改写。
    📌 「Rust `Walker`」是判据基准里的树遍历实现，用户不跑，
    它的能力缺口（如 `包.加载`）如实登记、不冒充一致。
-3. **测试命令**：`python -m pytest tests/`（当前 **6129 项**：并行节 6026 + 串行墙钟节 77 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
+3. **测试命令**：`python -m pytest tests/`（当前 **6138 项**：并行节 6035 + 串行墙钟节 77 + 重活节 26；外部项目判据默认 skip，`JISHI_EXTERNAL_TESTS=1` 才跑；
    其中 137 条语料用例已搬到 `tools/自测.jsh`，CI 上跑 —— 见 M138）。
    ✅ **并行**（2026-10-04 实测）：配方两条都要跑：
    ```bash
@@ -915,6 +915,19 @@
 
 ### 3.1 现在在哪
 
+> 📌 **最新一行（2027-01-02）**：**M381 ❌ 已取消（D239）+ M382 ✅ 已交付（D240）**：Python 执行器退出一致性主判据。
+> ① **M381 取消**（用户确认）：共享运行时（多软件共用引擎）再次确认不做；原「编译器共享桥（Python 工具链走
+> `_core`）」是为即将退役的 Python 前端搭桥，无价值；`JISHI_FRONTEND` 与 Python 前端实现随 M383 删；站数 20→**19**。
+> ② **M382**：Rust 新增 `--ast-json` / `--walk-src`（+ `json::stringify`）· `tools/check_engines.py` 重写为
+> **Rust VM vs Rust 树遍历 walk.rs**（228 语料 / 225 对拍 / 3 豁免 / **0 不一致**；`WALK_GAPS` 0 条（`--walk-src` 与 VM 同序做编译期检查后 82 号对齐）；
+> `--含自举` 0 不一致、`SELFHOST_GAPS` 6 条=自举前端不展开基石库层）· `tools/conformance.py` 只走 Rust 前端
+> （`--frontend python` 删；226/226 绿）· `tools/对拍.jsh`+`对拍_子进程.py`+`对拍名单.json` 只起 `jishi-rs`（与
+> check_engines 输出 diff 为空）· `tools/引擎快照.py` 改 Rust 宿主 · `oracle/jishi/engines.py` 三形态=树遍历/自举前端/
+> Rust VM · CI 删 Python 自测/包测步骤（`"$BIN" tools/自测.jsh`）· 测试：新增 `tests/test_m382_criteria.py` 10 项，
+> 删 m57 跨 Python 版本 1 条，受影响判据同步（m326/m102/m246/m246_chinese/m57/m335/m319），check_engines 保留旧助手
+> 作测试兼容垫片 · 去向盘点入 `docs/评估-Python退役.md`「M382 附录」（355 测试文件：执行器 108/仅前端 57/合计 165/
+> 提 CLI 235/无关 78；9 个 bench/probe 工具随 M383 改删）· 测试面文件级改写随 M383 删实现同站。**下一站** 按 §9：M383。
+>
 > 📌 **最新一行（2027-01-02）**：**M380 ✅ 已交付（D238）**：0.4.3 开工底账（基准重置 + Val 布局评估 + Python 退役盘点，**无语言语义改动**）：
 > ① **基线 `bench/arch_m380.json`**：三把尺子重测（19 场景 **3.155×** CPython、vs 原生 Rust **5.24×**、自举整编 9654.8 ms、
 > 启动 27.8/27.8 ms；与 M378 同代码零改动，差异属单轮噪声如实记）+ 剖面 + 「真实负载脚本」+「性能覆盖」；

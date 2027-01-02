@@ -14,7 +14,7 @@ Rust 版每写一步，就拿基线与它比 —— 一致才叫「这一步做�
 
 | 阶段 | 产物 | 谁产生 | 将来谁验收 |
 |---|---|---|---|
-| `tokens` | 词法单元序列（类型 / 值 / 行列 / 结束列 / 所在行） | `tokenizer.tokenize` | R2 分词器 |
+| `tokens` | 词法单元序列（类型 / 值 / 行列 / 结束列 / 所在行） | `tokenizer.tokenize`（M382 起走 Rust 前端 `_core`） | R2 分词器 |
 | `ast` | 语法树（节点类型 + 全部字段，递归） | `parser.parse` | R3 语法 |
 | `bytecode` | 字节码（常量池 / 名字表 / 指令 / 行号表） | `compiler.compile_source` | R5 编译器 |
 | `diagnostics` | 第一个错误（**码 / 行列 / 消息 / 提示**） | 三个阶段都可能 | R4 报错 |
@@ -364,7 +364,23 @@ def _load_manifest() -> dict[str, Any]:
     return json.loads(MANIFEST.read_text(encoding="utf-8"))
 
 
+def _开rust前端(T) -> bool:
+    """M382：一致性夹具只认 **Rust 前端**（`_core`，`JISHI_FRONTEND=rust`）。
+
+    Python 前端随 M383 退役；`check`/`freeze` 不再默认走 python。缺 `_core` 时
+    明确报错并退 1（不静默回落）。"""
+    if not T.rust_available():
+        print("❌ 一致性夹具要走 Rust 前端，但扩展模块不在 —— 先跑 `python core/build.py`",
+              file=sys.stderr)
+        return False
+    os.environ[T.FRONTEND_ENV] = "rust"
+    return True
+
+
 def cmd_freeze(_args) -> int:
+    from oracle.jishi import tokenizer as _T
+    if not _开rust前端(_T):
+        return 1
     corpus = collect_corpus()
     if not corpus:
         print("❌ 一个语料都没扫到 —— 检查 CORPUS_SOURCES 的 glob", file=sys.stderr)
@@ -519,6 +535,9 @@ def compare_all() -> tuple[list[str], list[str], list[str]]:
 
 
 def cmd_check(args) -> int:
+    from oracle.jishi import tokenizer as _T
+    if not _开rust前端(_T):
+        return 1
     total = len(collect_corpus())
     mismatches, others, details = compare_all()
     problems = mismatches + others
@@ -729,6 +748,10 @@ def cmd_emit(args) -> int:
         print("❌ 要 Rust 前端，但扩展模块不在 —— 先跑 `python core/build.py`",
               file=sys.stderr)
         return 1
+    if args.frontend != "rust":
+        print(f"❌ M382 起一致性夹具只支持 Rust 前端（收到：{args.frontend}）",
+              file=sys.stderr)
+        return 1
 
     # ⚠️ 开关只在这段里生效，**退出前还原**。不还原的话，在 pytest 里跑过一次
     #    `emit --frontend rust` 之后，**同一进程里后面所有测试**都会悄悄改走
@@ -747,8 +770,8 @@ def cmd_emit(args) -> int:
 #: 各前端**已经做到**的阶段。R 线每推进一步，这里加一格 ——
 #: 产物里不写没做到的阶段，于是 `compare` 会如实报「未提供」而不是假通过。
 FRONTEND_STAGES: dict[str, tuple[str, ...]] = {
-    "python": ALL_STAGES,
-    # R2 分词 + R3 语法；编译器（bytecode）是 R5 的事
+    # M382：Python 前端列已删；只留 Rust 前端（`_core`）。自举前端的运行期
+    # 对拍由 `check_engines.py --含自举` 与 m364/m365 的逐字节用例覆盖。
     "rust": ("tokens", "ast", "bytecode", "diagnostics"),
 }
 
@@ -826,8 +849,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser(
         "emit",
         help="按契约产出一份「外地产物目录」（R2 起：让 Rust 前端自己交产物）")
-    p.add_argument("--frontend", choices=["python", "rust"], default="rust",
-                   help="用哪个前端产出（默认 rust）")
+    p.add_argument("--frontend", choices=["rust"], default="rust",
+                   help="用哪个前端产出（M382 起只有 rust）")
     p.add_argument("--out", required=True, metavar="目录",
                    help="产物写到哪里（**不要**写进 tests/conformance/）")
     p.set_defaults(func=cmd_emit)

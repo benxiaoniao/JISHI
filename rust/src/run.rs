@@ -42,6 +42,10 @@ struct Opts {
     file: Option<String>,
     repl: bool,
     ast: bool,
+    /// M382：`--ast-json` —— 打印 AST JSON（给 `--walk` / 工具 / 测试用）。
+    ast_json: bool,
+    /// M382：`--walk-src` —— 直接从源码走树遍历参考执行器（= `--ast-json` + `--walk` 一步）。
+    walk_src: bool,
     /// M241：`--check` 只编译不跑（与 Python 侧 `--check` 同一口径）。
     check: bool,
     json_errors: bool,
@@ -115,6 +119,8 @@ pub fn main_cli(args: &[String]) -> ExitCode {
             "--json" if 是剖析 || o.剖析 => o.报告json = true,
             "-i" | "--repl" => o.repl = true,
             "--ast" => o.ast = true,
+            "--ast-json" => o.ast_json = true,
+            "--walk-src" => o.walk_src = true,
             "--check" => o.check = true,
             "--类型检查" => o.类型检查 = true,
             "--json-errors" => o.json_errors = true,
@@ -472,6 +478,51 @@ fn run_file(o: &Opts) -> ExitCode {
     if o.ast {
         println!("{}", dump_ast(&J::Node(Box::new(prog)), 0));
         return ExitCode::SUCCESS;
+    }
+
+    // M382：`--ast-json`（AST JSON，给 `--walk`/工具/测试）与 `--walk-src`（源码直接走
+    // Rust 树遍历参考执行器——不必先落盘 AST JSON，也给 `check_engines` 省一次进程）。
+    if o.ast_json {
+        println!("{}", crate::json::stringify(&crate::ast_node_to_json(&prog)));
+        return ExitCode::SUCCESS;
+    }
+    if o.walk_src {
+        // M382：**与正常执行同序的编译期检查**也要做（walker 不过编译器，但「编译期就该
+        // 报的错」必须与 VM 一致）：漏写 `令`（E0306）→ 本地包展开 → 编译器作用域错（E0301）。
+        crate::set_args(o.rest.clone());
+        if let Some(e) = crate::run::漏写令(&prog) {
+            return report(&e, &filename, &lines, o.json_errors);
+        }
+        let prog = match crate::localpkg::expand(&prog, &filename) {
+            Ok(p) => p,
+            Err(e) => return report(&e, &filename, &lines, o.json_errors),
+        };
+        let module = jishi_frontend::compiler::compile_program_embedded(
+            &prog, &filename, crate::内嵌库模块());
+        if let Some((名, 行, 列)) = module.errors.first() {
+            let 名们 = 顶层名字们(&prog);
+            let e = crate::JishiError {
+                type_name: "找不到这个名字".to_string(),
+                code: Some("E0301".to_string()),
+                message: format!("找不到名字「{名}」"),
+                hint: Some(format!(
+                    "「{名}」是在**块里**（循环体 / 如果分支 / 尝试体…）`令` 的 —— 它只在那个块里有效（M231 块级作用域）。要在块外用它，就在块**之前**先 `令 {名} = …` 声明一下{后续}",
+                    后续 = 名字清单hint(&名们))),
+                line: Some(*行),
+                col: Some(*列),
+                underline: None,
+                fix: None,
+                trace: Vec::new(),
+                file: None,
+                cause: None,
+            };
+            return report(&e, &filename, &lines, o.json_errors);
+        }
+        let ast_json = crate::json::stringify(&crate::ast_node_to_json(&prog));
+        return match crate::run_walk(&ast_json, Some(&filename)) {
+            Ok(out) => { print!("{out}"); ExitCode::SUCCESS }
+            Err((out, e)) => { print!("{out}"); eprint!("{e}"); ExitCode::from(1) }
+        };
     }
 
     // M369：可选静态类型检查（默认关；不改默认语义）。有错就按错误报并退 1；

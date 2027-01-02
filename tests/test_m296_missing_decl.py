@@ -322,7 +322,9 @@ def test_树遍历与VM一致():
         capture_output=True, cwd=str(ROOT), timeout=180,
         env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     文本 = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
-    assert "树遍历" in 文本 and "Python VM" in 文本
+    # M382：三形态改名（树遍历 / 自举前端 / Rust VM），不再有 Python VM 列
+    for 名 in ("树遍历", "自举前端", "Rust VM"):
+        assert 名 in 文本, 文本
     assert "逐字一致" in 文本, 文本
 
 

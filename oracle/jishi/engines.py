@@ -1,133 +1,134 @@
 # -*- coding: utf-8 -*-
-"""三执行器统一调用 + 对比（M246 / J1；M287 退掉 C VM 之后是三个）。
-
-🔴 **这一站的意义不是「又一个工具」，是让用户看得见**：基石最硬的那条优势是
-「一份代码四处跑、逐字一致」，但这能力以前只活在 `tools/check_engines.py`
-（内部判据）里 —— 用户完全不知道。这里把它搬到用户面前：
+"""多执行形态统一调用 + 对比（M246 / J1；M382 起改为 Rust 宿主的三种形态）。
 
     jishi 程序.jsh --全部执行器
 
-📌 **不另造语义**：三个入口与 `tools/check_engines.py` 用的**完全一样**
-（树遍历 / Python VM / Rust VM），只是包装成「跑一个程序、拿
-(stdout, 报错)」。谁要是改了执行器的调用方式，两边一起改（判据盯着）。
+📌 **M382 新口径**（Python 执行器退出一致性主判据）：「执行器」= 生产引擎的三种独立形态，
+全部经 Rust 宿主 `jishi-rs` 起子进程：
+- **树遍历**：`jishi-rs --walk-src 文件.jsh`（`walk.rs` 参考执行器，不经过字节码）；
+- **自举前端**：`jishi-rs --前端 自举 文件.jsh`（自举前端的字节码在 VM 上跑）；
+- **Rust VM**：`jishi-rs 文件.jsh`（默认 Rust 前端 + 字节码 VM，生产主引擎）。
 
-📌 **C VM 已退役（M287）**：它不随发行、慢 1~2 个数量级、每改一处还要补一份 C 侧
-（理由与实测见 `docs/路径图-0.4.x.md` §1）。`--全部执行器` 现在报三个。
-
-⚠️ **两个原则**：
-· **只报「能跑到什么」，不报「应该是什么」** —— 某个执行器不可用（比如没编出
-  `jishi-rs`、没有 C 动态库）就如实说「不可用」，**不算不一致**。
-· **比的是「用户看到的两条流」**（stdout + 报错渲染），不是内部对象。
+⚠️ **两个原则**：只报「能跑到什么」，不报「应该是什么」——某个形态不可用（没编
+`jishi-rs`）就如实说「不可用」，**不算不一致**；比的是「用户看到的两条流」
+（stdout + 报错渲染），不是内部对象。
 """
 
 from __future__ import annotations
 
-import io
 import os
 import subprocess
-import sys
 import tempfile
-from contextlib import redirect_stderr, redirect_stdout
 from typing import Callable, Optional
 
-from .errors import JishiError
 
-
-#: 执行器的固定顺序（输出里按这个顺序排，方便眼睛对）
-引擎顺序 = ["树遍历", "Python VM", "Rust VM"]
-
-
-def _跑一次(fn: Callable[[], None], 源码行: Optional[list[str]] = None) -> tuple[str, str]:
-    """跑一次 → `(stdout, 报错文本)`。
-
-    ⚠️ **stdout 和 stderr 都要捕**：用户看到的「输出」是两条流加起来。
-    ⚠️ 报错按**用户看到的样子**渲染（带源码行与 `^`），不是 `str(e)` ——
-    不然「两边报错文字不同」这种真分叉根本比不出来。
-    """
-    out, err = io.StringIO(), io.StringIO()
-    try:
-        with redirect_stdout(out), redirect_stderr(err):
-            fn()
-        return out.getvalue(), err.getvalue()
-    except BaseException as e:                                   # noqa: BLE001
-        if isinstance(e, JishiError):
-            if 源码行 is not None:
-                e.with_source(list(源码行))
-            return out.getvalue(), err.getvalue() + e.render()
-        return out.getvalue(), err.getvalue() + f"「{type(e).__name__}」{e}"
-
-
-def 跑树遍历(源码: str, 文件名: str) -> tuple[str, str]:
-    from .interpreter import run_source
-
-    行 = 源码.split("\n")
-    return _跑一次(lambda: run_source(源码, 文件名), 行)
-
-
-def 跑_python_vm(源码: str, 文件名: str) -> tuple[str, str]:
-    from .compiler import compile_source
-    from .vm import VM
-
-    行 = 源码.split("\n")
-    return _跑一次(lambda: VM(compile_source(源码, 文件名), 文件名).run(), 行)
+#: 执行形态的固定顺序（输出里按这个顺序排；第一个是基准）
+引擎顺序 = ["树遍历", "自举前端", "Rust VM"]
 
 
 def 找_rust_exe() -> Optional[str]:
     """`jishi-rs` 在哪儿？找不到就是 `None`（如实说「不可用」，不算不一致）。"""
+    根 = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     候选 = [
         os.environ.get("JISHI_RUST_EXE") or "",
-        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__)))), "rust", "target", "release", "jishi-rs.exe"),
-        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__)))), "rust", "target", "release", "jishi-rs"),
+        os.path.join(根, "rust", "target", "release", "jishi-rs.exe"),
+        os.path.join(根, "rust", "target", "release", "jishi-rs"),
     ]
     for c in 候选:
         if c and os.path.isfile(c):
             return c
-    # PATH 上有没有
     from shutil import which
-
     return which("jishi-rs")
 
 
-def 跑_rust_vm(源码: str, 文件名: str) -> tuple[str, str]:
-    from .compiler import compile_to_json
+def _安全名(文件名: str) -> str:
+    """语料文件名只留磁盘/子进程能接受的形态（`<t>` 这类占位名换掉）。"""
+    名 = os.path.basename(文件名.replace("\\", "/")) or "prog.jsh"
+    if any(ch in 名 for ch in '<>:"|?*') or 名 in (".", ".."):
+        return "prog.jsh"
+    return 名 if 名.endswith(".jsh") else 名 + ".jsh"
 
+
+def _跑一次(额外参数: list[str], 源码: str, 文件名: str) -> tuple[str, str]:
     exe = 找_rust_exe()
     if not exe:
-        raise RuntimeError("找不到 jishi-rs")
+        raise RuntimeError("找不到 jishi-rs（先 cd rust && cargo build --release）")
+    环境 = dict(os.environ, JISHI_NO_GUI="1", PYTHONIOENCODING="utf-8")
+    # 文件名若已存在（调用方给了真实脚本路径）：**就地跑**——脚本目录向上的本地包
+    # 查找（`.jishi/packages`）靠的就是真实路径；写成临时文件会让「从 本地包」找不到包。
+    if os.path.isfile(文件名):
+        try:
+            r = subprocess.run([exe] + 额外参数 + [文件名], env=环境,
+                               input=b"", capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            return "", "（超时）"
+        return (r.stdout.decode("utf-8", "replace"),
+                r.stderr.decode("utf-8", "replace"))
+    名 = _安全名(文件名)
     with tempfile.TemporaryDirectory() as d:
-        bc = os.path.join(d, "程序.json")
-        with open(bc, "w", encoding="utf-8", newline="\n") as f:
-            f.write(compile_to_json(源码, 文件名))
-        r = subprocess.run([exe, "--load-bytecode", bc], capture_output=True,
-                           text=True, encoding="utf-8", timeout=120, cwd=d)
-        return r.stdout or "", r.stderr or ""
+        目标 = os.path.join(d, 名)
+        with open(目标, "w", encoding="utf-8", newline="\n") as f:
+            f.write(源码)
+        try:
+            r = subprocess.run([exe] + 额外参数 + [名], cwd=d, env=环境,
+                               input=b"", capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            return "", "（超时）"
+        return (r.stdout.decode("utf-8", "replace"),
+                r.stderr.decode("utf-8", "replace"))
+
+
+def 跑树遍历(源码: str, 文件名: str) -> tuple[str, str]:
+    return _跑一次(["--walk-src"], 源码, 文件名)
+
+
+def 跑_自举前端(源码: str, 文件名: str) -> tuple[str, str]:
+    return _跑一次(["--前端", "自举"], 源码, 文件名)
+
+
+def 跑_rust_vm(源码: str, 文件名: str) -> tuple[str, str]:
+    return _跑一次([], 源码, 文件名)
 
 
 跑法表: dict[str, Callable[[str, str], tuple[str, str]]] = {
     "树遍历": 跑树遍历,
-    "Python VM": 跑_python_vm,
+    "自举前端": 跑_自举前端,
     "Rust VM": 跑_rust_vm,
 }
 
 
+#: 形态「不支持」的特征串（不是算错，是这条形态的已知边界 —— 如实标「不可用」，不算不一致）：
+#: - 树遍历 `walk.rs`：读现成 AST、不经编译器 —— 本地包展开 / `包.加载` 等明确报「暂不支持」；
+#: - 自举前端：不展开基石库层里的 `数据库` / `中文` / `训练`（m364 已知口径差异）。
+_树遍历_不支持 = ("树遍历通道暂不支持", "还没实现「", "暂不支持「从 本地包」")
+_自举_缺库 = ("没有找到标准库模块「数据库」", "没有找到标准库模块「中文」",
+              "没有找到标准库模块「训练」")
+
+
 def 全跑(源码: str, 文件名: str) -> dict[str, dict]:
-    """三个执行器各跑一遍 → `{引擎名: {out, err, ok, 备注}}`。"""
+    """三种执行形态各跑一遍 → `{形态名: {out, err, ok, 备注}}`。"""
     结果: dict[str, dict] = {}
     for 名 in 引擎顺序:
         try:
             出, 错 = 跑法表[名](源码, 文件名)
-            结果[名] = {"out": 出, "err": 错, "ok": True, "备注": ""}
+            不支持 = False
+            if 名 == "树遍历" and any(k in 错 for k in _树遍历_不支持):
+                不支持 = True
+            if 名 == "自举前端" and any(k in 错 for k in _自举_缺库):
+                不支持 = True
+            if 不支持:
+                结果[名] = {"out": 出, "err": 错, "ok": False,
+                            "备注": "该形态不支持此程序（已知边界）：" + 错.splitlines()[0][:80]}
+            else:
+                结果[名] = {"out": 出, "err": 错, "ok": True, "备注": ""}
         except Exception as e:                                   # noqa: BLE001
-            # 不可用 ≠ 不一致：如实标出来，不让它影响「一致性」结论
             结果[名] = {"out": "", "err": "", "ok": False,
                         "备注": f"{type(e).__name__}: {e}"[:120]}
     return 结果
 
 
 def 对比(结果: dict[str, dict]) -> tuple[bool, list[str]]:
-    """`(是否全一致, 有差异的引擎名列表)`。不可用的引擎**不参与**比较。"""
+    """`(是否全一致, 有差异的形态名列表)`。不可用的形态**不参与**比较。"""
     可用 = [名 for 名 in 引擎顺序 if 结果[名]["ok"]]
     if len(可用) < 2:
         return True, []

@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""M246 / J1 · `jishi 程序.jsh --全部执行器` —— 让「一份代码四处跑」看得见。
+"""M246 / J1 · `jishi 程序.jsh --全部执行器` —— 让「一份代码多处跑」看得见。
 
-🔴 这一站的意义不是「又一个工具」：基石最硬的优势是四个执行器逐字一致，
+🔴 这一站的意义不是「又一个工具」：基石最硬的优势是多种执行形态逐字一致，
 但以前它只活在 `tools/check_engines.py`（内部判据）里，**用户完全看不见**。
 别的语言给不了这个 —— 它们只有一个官方实现。
+
+📌 M382：Python 执行器退出主判据后，三种形态改为 Rust 宿主的三条路
+（树遍历 `--walk-src` / 自举前端 `--前端 自举` / Rust VM），不再有 Python VM 列。
 """
 
 import subprocess
@@ -33,8 +36,8 @@ def test_全部执行器_一致时给结论():
              "--全部执行器")
     assert 出.returncode == 0, 出.stdout + 出.stderr
     assert "逐字一致" in 出.stdout, 出.stdout
-    # 三个执行器都要列出来（哪怕某个不可用，也要说明）
-    for 名 in ("树遍历", "Python VM", "Rust VM"):
+    # 三种形态都要列出来（哪怕某个不可用，也要说明）
+    for 名 in ("树遍历", "自举前端", "Rust VM"):
         assert 名 in 出.stdout, f"没列出 {名}：{出.stdout}"
 
 
@@ -61,9 +64,13 @@ def test_全部执行器_语法错也一致(tmp_path):
     出 = subprocess.run([sys.executable, "-m", "oracle.jishi.cli", str(目),
                          "--全部执行器"], capture_output=True, text=True,
                         encoding="utf-8", timeout=300, cwd=str(ROOT))
-    全 = 出.stdout + 出.stderr
-    assert "E0203" in 全, f"没报出语法错：{全[:400]}"
     assert "逐字一致" in 出.stdout, 出.stdout
+    # 错误文本本身也要比（三条路都报同一个 E0203；直接调引擎层取 err 看）
+    from oracle.jishi.engines import 全跑
+    结果 = 全跑("如果 甲 > 1\n    打印(1)\n", "坏.jsh")
+    for 名, 条 in 结果.items():
+        assert 条["ok"], (名, 条)
+        assert "E0203" in 条["err"], f"{名} 没报出语法错：{条['err'][:200]}"
 
 
 def test_engine_模块与_check_engines_同源():

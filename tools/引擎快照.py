@@ -6,9 +6,10 @@
 1. **拆除前拍一张**（M287 退 C VM）：`--出 build/cvm退役前`；
 2. **拆除后再拍一张**，`--对拍 旧 新` —— **逐语料比 stdout / stderr / 退出码**。
 
-为什么不直接看 `check_engines`：那个工具比的是「四个执行器互相一致」，
-**它绿不说明行为没变**（四个一起变也能绿）。这里的基准是**用户真正跑出来的那份**：
-`python -m oracle.jishi.cli <脚本>` 的 stdout + stderr + 退出码。
+为什么不直接看 `check_engines`：那个工具比的是「各执行器互相一致」，
+**它绿不说明行为没变**（一起变也能绿）。这里的基准是**用户真正跑出来的那份**：
+Rust 宿主 `jishi-rs <脚本>`（正式 CLI）的 stdout + stderr + 退出码。
+（M382 起从 `python -m oracle.jishi.cli` 改为 Rust 宿主——Python 执行器退场。）
 
 ## 三条口径（照 `check_engines` 抄，别自己另立一套）
 
@@ -62,15 +63,22 @@ def _corpora() -> list[str]:
     return CE._corpora()
 
 
+def _宿主() -> Path:
+    """Rust 宿主（正式 CLI）：`rust/target/release/jishi-rs[.exe]`。"""
+    name = "jishi-rs.exe" if os.name == "nt" else "jishi-rs"
+    return ROOT / "rust" / "target" / "release" / name
+
+
 def _跑一个(path: str, rel: str, 根: Path) -> dict:
     d = 根 / rel.replace("/", "__")
     (d / Path(rel).parent).mkdir(parents=True, exist_ok=True)
     shutil.copy2(path, d / rel)
     环境 = dict(os.environ, JISHI_NO_GUI="1", PYTHONIOENCODING="utf-8")
     环境.pop("JISHI_FRONTEND", None)    # 别让外部环境把前端换了
+    宿主 = _宿主()
     try:
         r = subprocess.run(
-            [sys.executable, "-m", "oracle.jishi.cli", rel],
+            [str(宿主), rel],
             cwd=str(d), env=环境, input=b"", capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         # 有的语料本来就是**服务器 / 死循环**（`examples/projects/小网站`）：

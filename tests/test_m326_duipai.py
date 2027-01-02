@@ -16,8 +16,9 @@
 
 ## 判据
 
-1. **同结论**：全量跑 `check_engines.py` 与 `对拍.jsh`，归一换行后 stdout 逐字相同、
-   退出码 0；语料 228 / 对拍 224 / 豁免 4 / 不一致 0 / 命中登记 3 条；
+1. **同结论**：全量跑 `check_engines.py` 与 `对拍.jsh`（M382 新口径：Rust VM vs Rust 树遍历），
+   归一换行后 stdout 逐字相同、退出码 0；语料 228 / 对拍 225 / 豁免 3 / 不一致 0 /
+   命中树遍历已知缺口 0 条；`--含自举` 再加自举列（命中自举缺口 6 条）；
 2. **墙钟不慢于 Python 版**（同机、同并发条件、3 轮取最小；`计时` 串行节，只在
    Rust 发行宿主上判 —— 与 `test_m293` 同规矩）；
 3. **两宿主同结论**（Rust 发行宿主 + Python 树遍历宿主，含已知缺口与豁免样本）；
@@ -116,15 +117,17 @@ def _全量一次() -> dict:
 # ① 名单 / 语料清单 / 全量结论逐字一致
 # ---------------------------------------------------------------------------
 
-def test_名单文件与基准两个字典同源():
+def test_名单文件与基准字典同源():
     名单 = json.loads(名单JSON.read_text(encoding="utf-8"))
-    assert 名单 == {"豁免": CE.EXEMPT, "宿主已知缺口": CE.HOST_KNOWN_GAPS}
-    assert len(名单["豁免"]) == 4 and len(名单["宿主已知缺口"]) == 3
-    # 豁免的 4 条必须都能在语料清单里找到（否则「豁免名单一致」是句空话）
+    assert 名单 == {"豁免": CE.EXEMPT, "树遍历已知缺口": CE.WALK_GAPS,
+                   "自举前端已知缺口": CE.SELFHOST_GAPS}
+    assert (len(名单["豁免"]) == 3 and len(名单["树遍历已知缺口"]) == 0
+            and len(名单["自举前端已知缺口"]) == 6)
+    # 名单里的每一条都必须能在语料清单里找到（否则「名单一致」是句空话）
     rels = {str(Path(p).resolve().relative_to(CE.ROOT)).replace("\\", "/")
             for p in CE._corpora()}
-    assert set(名单["豁免"]) <= rels
-    assert set(名单["宿主已知缺口"]) <= rels
+    for 键 in 名单:
+        assert set(名单[键]) <= rels, 键
 
 
 def test_列出语料与基准收集顺序逐字一致():
@@ -169,24 +172,26 @@ def test_全量对拍结论与check_engines逐字一致(tmp_path):
         f"\n--- 对拍.jsh ---\n{_归一(js['out'])[-1200:]}")
     assert py["err"] == "" and js["err"] == ""
     文 = _归一(js["out"])
-    assert "语料 228 个 · 对拍 224 个 · 豁免 4 个 · **不一致 0 个**" in 文
-    assert "Rust VM 不一致（stdout 或报错渲染）：**0** 个" in 文
-    assert "命中「宿主已知缺口」登记：**3** 个（共登记 3 条）" in 文
+    assert ("语料 228 个 · 对拍 225 个 · 豁免 3 个 · **不一致 0 个**"
+            "（Rust VM vs Rust 树遍历）") in 文
+    assert "命中「树遍历已知缺口」登记：**0** 个（共登记 0 条）" in 文
     assert "登记过期" not in 文
 
 
-def test_树遍历宿主与发行宿主结论一致():
+def test_含自举列小样本结论一致():
+    """小样本（含普通 / 从 python 导入 / 自举缺口 / 豁免各一）跑 `--含自举`。
+
+    自举前端不展开基石库层 `数据库`（`32_标准库_M113.jsh` 在自举缺口登记里）——
+    这条同时验证「自举缺口登记命中 → 不算不一致」与「豁免不进对拍」。
+    """
     if not RUST.is_file():
-        pytest.skip("没有 Rust 发行宿主，两路一样，没得比")
-    参 = ["--只这些", *样本]
-    发 = _对拍(参)
-    树 = _跑([sys.executable, "-m", "oracle.jishi.cli", str(对拍JSH),
-             "--python", sys.executable, *参])
-    assert 发["rc"] == 0 and 树["rc"] == 0, (发["err"][-500:], 树["err"][-500:])
-    assert _归一(发["out"]) == _归一(树["out"])
-    文 = _归一(发["out"])
-    assert "语料 4 个 · 对拍 3 个 · 豁免 1 个 · **不一致 0 个**" in 文
-    assert "命中「宿主已知缺口」登记：**1** 个（共登记 3 条）" in 文
+        pytest.skip("没有 Rust 发行宿主")
+    r = _对拍(["--含自举", "--只这些", *样本])
+    assert r["rc"] == 0, (r["out"][-800:], r["err"][-500:])
+    文 = _归一(r["out"])
+    assert "语料 4 个 · 对拍 3 个 · 豁免 1 个 · **不一致 0 个**（Rust VM vs Rust 树遍历 + 自举前端）" in 文
+    assert "命中「树遍历已知缺口」登记：**0** 个（共登记 0 条）" in 文
+    assert "自举前端不一致：**0** 个（命中「自举前端已知缺口」登记：**1** 个 / 共登记 6 条）" in 文
     assert "（豁免）" not in 文          # 没 -v 不列豁免明细
 
 
@@ -202,18 +207,20 @@ def test_verbose逐语料与豁免明细():
     文 = _归一(r["out"])
     assert "✅ tests/cases/01_算术.jsh" in 文
     assert "（豁免）\n   · examples/tutorial/13_HTTP服务.jsh —— **服务端示例**" in 文
-    assert "语料 2 个 · 对拍 1 个 · 豁免 1 个 · **不一致 0 个**" in 文
+    assert "语料 2 个 · 对拍 1 个 · 豁免 1 个 · **不一致 0 个**（Rust VM vs Rust 树遍历）" in 文
 
 
-def test_no_rust_vm与显式前端():
-    r = _对拍(["--no-rust-vm", "--只这些", "tests/cases/01_算术.jsh"])
+def test_含自举开关与旧开关退役():
+    r = _对拍(["--含自举", "--只这些", "tests/cases/01_算术.jsh"])
     assert r["rc"] == 0, r["err"][-800:]
     文 = _归一(r["out"])
-    assert "（前端：python）" in 文
-    assert "Rust VM" not in 文 and "含 Rust VM" not in 文
-    r2 = _对拍(["--frontend", "python", "--只这些", "tests/cases/01_算术.jsh"])
-    assert r2["rc"] == 0
-    assert "（前端：python，含 Rust VM）" in _归一(r2["out"])
+    assert "（Rust VM vs Rust 树遍历 + 自举前端）" in 文
+    assert "自举前端不一致：**0** 个" in 文
+    # 旧开关（Python 执行器列）已退役：不认识的参数明确报错，不静默吞
+    for 旧 in ("--no-rust-vm", "--frontend"):
+        b = _对拍([旧, "python"])
+        assert b["rc"] != 0
+        assert "不认识的参数" in b["err"]
 
 
 def test_路数不影响结论():

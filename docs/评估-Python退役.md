@@ -233,3 +233,41 @@
   逐字节）钉住行为；
 - M382 按 §4 表逐类迁移/删除测试与工具，更新基线并写清去向；
 - M383 再删实现与换元数据源。**任何一步都不碰「语言该有的行为」——只拿掉 Python 那份参考实现。
+
+---
+
+## M382 附录：测试与工具去向盘点（2027-01-02 实测，`tests/` 355 个 `test_*.py`）
+
+**分类口径**（AST 看 import + 源码文本看 `oracle.jishi.cli` 调用）：
+
+| 依赖形态 | 文件数 | 去向（M383 删实现同站执行） |
+|---|---|---|
+| 直接 `import` **Python 执行器实现**（`interpreter` / `vm` / `runtime` / `stdlib` / `blockscope`） | **108** | ① 语言语义/功能类 → 改跑 Rust 宿主（`jishi-rs` VM / `--walk-src` / `--自举`），断言逐条保留；② 只测 Python 实现细节（Python AST 类对象、Python 解释器类、Python 字节码序列化器内部、Python 调试器/格式化器、Python 标准库实现内部）→ **删除**，每条去向列下（由 conformance 基线 226 / check_walk / Rust 宿主用例 / golden 替代） |
+| 仅 `import` **Python 前端实现**（`parser` / `compiler` / `tokenizer` / `serialize` / `jishilib` / `declcheck` / `incremental` / `formatter` / `localpkg` / `ast_nodes` / `opcodes`，不含执行器） | **57** | 同上；前端产物类断言迁到 `_core` 输出 / `jishi-rs --ast-json` / `--dump-bytecode` 或删（以 226 基线为准） |
+| 上述两类合计（有 import 前端或执行器） | **165** | —— |
+| 文本提到 `oracle.jishi.cli`（含 `python -m oracle.jishi.cli` 子进程用法） | **235** | 用户面 CLI 行为用例改 `jishi-rs`（正式 CLI）；纯工具子命令保留为开发工具测试 |
+| 与 Python 实现/CLI 完全无关 | **78** | 不动 |
+
+**本版（M382）已随判据/工具切换改掉的判据**：
+- `tests/test_m326_duipai.py`：名单三表（豁免 3 / 树遍历缺口 1 / 自举缺口 6）、`--含自举` 与旧开关退役、全量摘要新口径；
+- `tests/test_m102_check_engines_cwd.py`：去掉 `--no-rust-vm`（新口径不用）；
+- `tests/test_m246_all_engines.py` / `test_m246_chinese.py`：三形态改为树遍历 / 自举前端 / Rust VM；
+  自举前端缺基石库层（`中文`）如实标「不可用（已知边界）」不算不一致；
+- `tests/test_m57_conformance.py`：monkeypatch 目标改 `compile_to_json`（Rust 前端路径）；
+  **删 `test_前端行为不随_python_版本变`**（Python 前端退役后失去对象；替代判据 = `conformance check` 226 基线 + `test_m57` 其余 12 条 + `test_m380`）；
+- `tests/test_m335_localpkg_state.py`：两宿主一致 → Rust 宿主一致；`--全部执行器` 三形态判据撤（walk 不支持「从 本地包」）；
+- `tests/test_m319_lambda_block.py`：类型标注运行时校验改比两种字节码形态（walk.rs 不做标注校验——已知边界）；
+- `check_engines.py` 末尾保留旧内部助手（`_node_exe` / `_in_dir` / `_run` / `_剥掉_run?` / `_run_rust_vm` / `_剥掉提示`）作**测试兼容垫片**：供 m107/m108/m109、m192/m194/m195、m351/m353 等在 M383 清扫前继续可用；M383 删。
+
+**开发工具去向（11 个 import Python 前端的工具里）**：
+- 已切 Rust 主链：`check_engines.py`（VM vs walk / `--含自举`）、`conformance.py`（只走 Rust 前端 `_core`）、
+  `引擎快照.py`（Rust 宿主）、`对拍.jsh` + `对拍_子进程.py`（只起 `jishi-rs`）、`oracle/jishi/engines.py`（三形态全 Rust）；
+- 随 M383 删实现同站处理（仍在 import 待删模块）：`benchmark.py`、`bench_frontend.py`、`bench_jishilib.py`、
+  `probe_builtins.py`、`probe_runtime_errors.py`、`probe_stdlib.py`、`audit_language.py`、`gen_stdlib_sigs.py`（与「元数据单一来源」同站改）、`survey_m296.py`。
+
+**已知边界登记（M382 复核，`walk.rs` / 自举前端）**：
+- `walk.rs`（`--walk-src`）：① 不做可选类型标注的运行时校验（m319）；② `全局` 语句未实现（报「还没实现「Global」」）。
+  已对齐：`--walk-src` 先做与正常执行同序的编译期检查（漏写 `令` E0306 / 本地包展开 / 编译期作用域 E0301），
+  块作用域提示与本地包都与 VM 一致，`WALK_GAPS` 0 条。补注：`--walk`（吃现成 AST JSON）不经编译器，仍不支持
+  「从 本地包」——对拍工具用 `--walk-src`；
+- 自举前端（`--前端 自举`）：不展开基石库层 `数据库` / `中文` / `训练`（登记 `check_engines.SELFHOST_GAPS` 6 条语料）。

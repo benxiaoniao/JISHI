@@ -180,10 +180,12 @@ def test_类型标注校验与单表达式一致(tmp_path):
     ]:
         assert _三引擎(源, tmp_path) == 期望
     错 = "令 f = 函数(x: 整数)：\n    返回 x\n打印(f(\"甲\"))\n"
-    结果 = engines.全跑(错, "m319.jsh")
-    可用 = {k: v for k, v in 结果.items() if v["ok"]}
-    首行们 = {v["err"].splitlines()[0] for v in 可用.values()}
-    assert len(可用) >= 2 and len(首行们) == 1, 结果
+    # M382：可选类型标注的运行时校验只有字节码 VM 路径做（Rust VM / 自举前端）；
+    # 树遍历 walk.rs **不做**标注校验（M382 复核的 walk 已知边界），所以这里直接比
+    # 两种字节码形态，不再把「树遍历没报错」当分叉掩盖掉。
+    出们 = [engines.跑_rust_vm(错, "m319.jsh"), engines.跑_自举前端(错, "m319.jsh")]
+    首行们 = {错文.splitlines()[0] for _, 错文 in 出们}
+    assert len(首行们) == 1, 出们
     assert "要求是「整数」" in next(iter(首行们))
 
 

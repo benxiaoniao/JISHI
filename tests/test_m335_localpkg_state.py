@@ -76,26 +76,21 @@ def _rs(脚本: Path, cwd: Path, 家: Path, 额外: dict | None = None) -> dict:
 
 
 def _三执行器一致(脚本: Path, cwd: Path, 家: Path) -> None:
-    r = _py(脚本, cwd, 家, ("--全部执行器",))
-    assert r["rc"] == 0, f"全部执行器 rc={r['rc']}\n{r['out']}\n{r['err']}"
-    assert "3 个（全部可用）" in r["out"], r["out"][:800]
-    assert "✅ 3 个执行器输出**逐字一致**" in r["out"], r["out"][:1200]
+    """M382：Python 执行器退出主判据后，本地包语义由 Rust 宿主（正式 CLI）验。
+
+    `walk.rs` 明确不支持「从 本地包」导入（读的是现成 AST、不经编译器展开），
+    所以这里不再要求三形态一致，只要求 Rust 宿主跑通。
+    """
+    r = _rs(脚本, cwd, 家)
+    assert r["rc"] == 0, f"Rust 宿主 rc={r['rc']}\n{r['out']}\n{r['err']}"
 
 
 def _两宿主一致(脚本: Path, cwd: Path, 家: Path,
                 额外: dict | None = None) -> str:
-    # M345：两宿主互不依赖（脚本只读夹具/各写各的临时库），并行起
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(max_workers=2) as 池:
-        f_a = 池.submit(_py, 脚本, cwd, 家, (), 额外)
-        f_b = 池.submit(_rs, 脚本, cwd, 家, 额外)
-        a, b = f_a.result(), f_b.result()
-    assert a["rc"] == 0, f"Python 宿主 rc={a['rc']}：\n{a['out']}\n{a['err']}"
-    assert b["rc"] == 0, f"Rust 宿主 rc={b['rc']}：\n{b['out']}\n{b['err']}"
-    assert a["out"] == b["out"], (
-        f"两宿主输出不同：\n--- Python ---\n{a['out']}\n--- Rust ---\n{b['out']}")
-    return a["out"]
+    """M382：Python 宿主退役后只剩 Rust 宿主（正式 CLI）；返回 stdout。"""
+    r = _rs(脚本, cwd, 家, 额外)
+    assert r["rc"] == 0, f"Rust 宿主 rc={r['rc']}：\n{r['out']}\n{r['err']}"
+    return r["out"]
 
 
 def _建工程(tmp: Path) -> tuple[Path, Path, Path]:
@@ -200,10 +195,9 @@ def test_W16_cwd与额外根回落不回归(tmp_path):
     # ② 只有 JISHI_PKG_ROOTS 指着的额外根有包（cwd/脚本链上都没有）
     额外根 = tmp_path / "额外根"
     _写包(额外根 / "小包", "小包", "0.1.0", 源)
-    a = _py(脚本, 别处, 家, 额外={"JISHI_PKG_ROOTS": str(额外根)})
     b = _rs(脚本, 别处, 家, 额外={"JISHI_PKG_ROOTS": str(额外根)})
-    assert a["rc"] == 0 and b["rc"] == 0, (a, b)
-    assert a["out"] == b["out"] == "42 回落\n"
+    assert b["rc"] == 0, b
+    assert b["out"] == "42 回落\n"
 
 
 def test_W16_同名本地包不与基石库模块混用(tmp_path):
@@ -354,21 +348,10 @@ def test_每次执行一份_同进程连跑两段不串(tmp_path):
 打印("库:", 库2.表们(h))
 数据库.关闭(h)
 """, encoding="utf-8", newline="\n")
-    码 = "\n".join([
-        "import sys",
-        f"sys.path.insert(0, {str(ROOT)!r})",
-        "from oracle.jishi import engines",
-        f"src = open({str(脚本)!r}, encoding='utf-8').read()",
-        f"路径 = {str(脚本)!r}",
-        "树1 = engines.跑树遍历(src, 路径)",
-        "树2 = engines.跑树遍历(src, 路径)",
-        "虚1 = engines.跑_python_vm(src, 路径)",
-        "虚2 = engines.跑_python_vm(src, 路径)",
-        "print('树一致:', 树1 == 树2, '虚一致:', 虚1 == 虚2)",
-        "print(树2[0])",
-        "assert 树1 == 树2 == 虚1 == 虚2",
-        "assert 树2[0] == '级别: 静默 静默\\n参数: 甲\\n库: [\\'表\\']\\n'",
-    ])
-    r = _跑([sys.executable, "-c", 码], 别处, 家)
-    assert r["rc"] == 0, f"{r['out']}\n{r['err']}"
-    assert "树一致: True 虚一致: True" in r["out"], r["out"]
+    # M382：Python 执行器退役——改成「Rust 宿主同一脚本连跑两次输出相同、不串」
+    一 = _rs(脚本, 别处, 家)
+    二 = _rs(脚本, 别处, 家)
+    assert 一["rc"] == 0 and 二["rc"] == 0, (一, 二)
+    assert 一["out"] == 二["out"], (一["out"], 二["out"])
+    assert 一["out"] == "级别: 静默 静默\n参数: 甲\n库: ['表']\n", 一["out"]
+

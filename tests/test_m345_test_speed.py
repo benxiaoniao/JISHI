@@ -143,10 +143,12 @@ def test_提速点结构守卫():
     m233 = 读("tests/test_m233_watch.py")
     assert "子: Path | None = None" in m233 and "子=子" in m233
     assert "--路数" in 读("tests/test_m326_duipai.py")
+    # M382：m335 的「两宿主并发」是因 Python 宿主退役而**有意**去掉的（只剩 Rust 宿主一条路），
+    # 不再要求 ThreadPoolExecutor；其余提速守卫照旧。
     for f in ("tests/test_m153_numbers.py", "tests/test_m155_render.py",
               "tests/test_m165_num_semantics.py", "tests/test_m301_tensor.py",
               "tests/test_m303_train.py", "tests/test_m304_train.py",
-              "tests/test_m335_localpkg_state.py", "tests/test_m293_batch_parity.py"):
+              "tests/test_m293_batch_parity.py"):
         assert "ThreadPoolExecutor" in 读(f), f"{f} 的并发优化被改回去了"
 
 

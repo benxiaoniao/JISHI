@@ -173,7 +173,8 @@ def test_前端抛非基石错误时拒绝冻结(mini, monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("假装编译器崩了")
 
-    monkeypatch.setattr(Comp, "compile_source", boom)
+    # M382：一致性夹具只走 Rust 前端（`_core`），编译阶段走 `compile_to_json`
+    monkeypatch.setattr(Comp, "compile_to_json", boom)
     assert C.main(["freeze"]) == 1, "前端抛非基石错误，居然冻结成功了"
     assert not C.MANIFEST.exists(), "拒绝冻结时不该留下清单"
 
@@ -187,7 +188,7 @@ def test_check_遇到实现_bug_也报红(mini, monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("假装编译器崩了")
 
-    monkeypatch.setattr(Comp, "compile_source", boom)
+    monkeypatch.setattr(Comp, "compile_to_json", boom)
     assert C.main(["check"]) == 1, "实现崩了却报「一致」"
 
 
@@ -304,84 +305,6 @@ def test_指令集与_MANIFEST_同步():
 
 # ---------------------------------------------------------------------------
 # 六、跨 Python 版本（用户实测关心的那条）
-# ---------------------------------------------------------------------------
-
-def _find_other_python() -> str | None:
-    """找一个「另一个 Python 大版本」的解释器（不写死个人路径）。
-
-    优先环境变量 `JISHI_PY310`（CI 里可以指定），否则按常见位置与 PATH 探测。
-    """
-    cands = [os.environ.get("JISHI_PY310", "")]
-    la = os.environ.get("LOCALAPPDATA", "")
-    if la:
-        for v in ("310", "311", "312"):
-            cands.append(str(Path(la) / "Programs" / "Python"
-                             / f"Python{v}" / "python.exe"))
-    for name in ("python3.10", "python3.11", "python3.12"):
-        cands.append(shutil.which(name) or "")
-    for c in cands:
-        if c and Path(c).is_file():
-            return c
-    return None
-
-
-def test_前端行为不随_python_版本变():
-    """**前端语义必须与 Python 大版本无关。**
-
-    这条对 R 线有直接用处：它把「两个 Python 版本语义是否一致」变成一个
-    几秒就能回答的问题（不必跑 20 分钟全量测试）。
-
-    建设性背景（2026-09-30）：CI 里 Python 3.10 的任务一直失败，而本地
-    用 3.10.9 跑这条夹具是**全绿**的 —— 说明那不是前端语义差异，
-    排查方向应该转向测试基础设施/平台假设。
-
-    M347：输出只读缓存（钥匙 = conformance 脚本 + oracle 源码 + 语料 + 基线 +
-    另一个 Python 的路径/大小/修改时间；`JISHI_NO_TEST_ARTIFACT_CACHE=1` 强制真跑；
-    非 0 结果不缓存）—— 断言仍对返回码检查，一条不少。
-    """
-    exe = _find_other_python()
-    if not exe:
-        pytest.skip("本机没有第二个 Python 大版本（可用 JISHI_PY310 指定）")
-
-    from conftest import 只读结果缓存
-    键文件们 = [ROOT / "tools" / "conformance.py",
-                ROOT / "tests" / "conformance" / "MANIFEST.json",
-                *sorted((ROOT / "tests" / "conformance" / "baseline").glob("*.json")),
-                *sorted((ROOT / "oracle" / "jishi").rglob("*.py"))]
-    for _cat, 模式 in C.CORPUS_SOURCES:
-        键文件们 += sorted(ROOT.glob(模式))
-    键文本 = f"{exe}\n{Path(exe).stat().st_size}:{int(Path(exe).stat().st_mtime)}"
-
-    def 生成():
-        r = subprocess.run([exe, str(ROOT / "tools" / "conformance.py"), "check"],
-                           capture_output=True, text=True, encoding="utf-8",
-                           cwd=str(ROOT), timeout=300)
-        return {"rc": r.returncode, "out": r.stdout or "", "err": r.stderr or ""}
-
-    结果 = 只读结果缓存("m57_跨python版本前端", 键文本, 键文件们, 生成,
-                        可缓存=lambda r: r.get("rc") == 0)
-    assert 结果["rc"] == 0, (
-        f"{exe} 跑出的前端产物与基线不同 —— 前端行为依赖了 Python 版本：\n"
-        f"{结果['out'][-1200:]}\n{结果['err'][-400:]}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# 七、写法约束：f-string 里不许有反斜杠（跨 Python 版本的坑）
-# ---------------------------------------------------------------------------
-
-#: 扫哪些目录找 `.py`（根目录下的 `*.py` 也扫）。
-_SCAN_ROOTS = ("jishi", "tools", "tests", "bench")
-_SKIP_PARTS = {".venv", "node_modules", "build", ".tmp-probe", "target",
-               "dist", "site", "__pycache__", ".git"}
-
-
-
-
-
-
-
-
 # ---------------------------------------------------------------------------
 # 七、写法约束：f-string 里不许有反斜杠（跨 Python 版本的坑）
 # ---------------------------------------------------------------------------

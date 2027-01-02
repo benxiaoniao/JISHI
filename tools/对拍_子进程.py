@@ -1,29 +1,20 @@
 # -*- coding: utf-8 -*-
-"""tools/对拍.jsh 的子进程适配层（M326）。
+"""tools/对拍.jsh 的子进程适配层（M326；M382 改为只跑 Rust 宿主 CLI）。
 
-`tools/对拍.jsh`（基石写）负责**核心循环**：收集语料、按豁免名单分流、分块并行
-起子进程、逐字比 stdout / 报错文本、汇总口径、输出摘要与失败清单。
-本文件只干一件基石干不了的事 —— **在私有 cwd 里调用 Python 参考实现/引擎**：
-树遍历与 Python VM 本来就是 Python 模块，Rust VM 也要先用 Python 前端编字节码。
-为了与基准 `tools/check_engines.py` 的口径**逐字一致**，这里直接复用它的
-`_run` / `_run_rust_vm` / `_剥掉提示` / `run_tree` / `VM` / `compile_source`
-（不另写第二份捕获、渲染、去提示逻辑）。
+`tools/对拍.jsh`（基石写）负责核心循环（收集语料、豁免分流、分块并行、判定、汇总、
+输出）；本文件只干一件事——**在私有 cwd 里起 Rust 宿主进程**（`jishi-rs`），把每条语料
+的原始结果写 JSON 回给对拍.jsh。口径与 `tools/check_engines.py` 同一份（M382 起）：
 
-本文件**不做判定、不套豁免、不打印摘要**；结果原样写 JSON 给对拍.jsh。
-
-用法（由 `tools/对拍.jsh` 调用）：
-    python tools/对拍_子进程.py 对拍 <任务.json> <结果.json>
-    python tools/对拍_子进程.py 快照 <任务.json> <结果.json>
+    对拍：`jishi-rs 相对路径`（Rust VM） vs `jishi-rs --walk-src 相对路径`（树遍历）
+          + 可选 `--含自举`：`jishi-rs --前端 自举 相对路径`
+    快照：`jishi-rs 相对路径` 的 stdout / stderr / 退出码（与 `tools/引擎快照.py` 同）
 
 任务 JSON：
-    对拍: {"前端": "python"|"rust", "带rust": bool,
-           "语料": [{"相对": "tests/cases/01_算术.jsh", "根": "<该工作块的私有目录>"}, …]}
-    快照: {"语料": [{"相对": …, "根": …}, …]}
+    对拍: {"含自举": bool, "语料": [{"相对": rel, "根": workdir}]}
+    快照: {"语料": [{"相对": rel, "根": workdir}]}
 """
-
 from __future__ import annotations
 
-import io
 import json
 import os
 import shutil
@@ -32,86 +23,73 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-if str(ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(ROOT / "tools"))
+
+
+def _exe() -> str:
+    name = "jishi-rs.exe" if os.name == "nt" else "jishi-rs"
+    p = ROOT / "rust" / "target" / "release" / name
+    if not p.is_file():
+        raise SystemExit(f"找不到 Rust 宿主：{p}（先 cd rust && cargo build --release）")
+    return str(p)
+
+
+def _备(根: Path, rel: str) -> Path:
+    """准备该语料的私有 cwd：源文件按同名相对路径复制进去。"""
+    d = 根 / rel.replace("/", "__")
+    if d.exists():
+        shutil.rmtree(d)
+    dst = d / rel
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / rel, dst)
+    return d
+
+
+def _跑(exe: str, 额外: list[str], rel: str, cwd: Path, 超时: float) -> dict:
+    环境 = dict(os.environ, JISHI_NO_GUI="1", PYTHONIOENCODING="utf-8")
+    try:
+        r = subprocess.run([exe] + 额外 + [rel], cwd=str(cwd), env=环境,
+                           input=b"", capture_output=True, timeout=超时)
+    except subprocess.TimeoutExpired:
+        return {"输出": "", "错误": "", "码": -9}
+    return {"输出": r.stdout.decode("utf-8", "replace"),
+            "错误": r.stderr.decode("utf-8", "replace"),
+            "码": r.returncode}
 
 
 def _对拍(任务: dict) -> list:
-    """在私有 cwd 里把一个工作块里的语料各跑三执行器 → 每条一份原始结果。"""
-    os.environ.setdefault("JISHI_NO_GUI", "1")
-    os.environ["PYTHONIOENCODING"] = "utf-8"
-    import check_engines as CE          # 延迟导入：只在本模式付导入成本
-
-    os.environ[CE.T.FRONTEND_ENV] = 任务.get("前端", "python")
-    带rust = bool(任务.get("带rust", False))
-    # ⚠️ 与基准一致：stdin 钉成空（有示例会 `输入()`，不钉会挂住）
-    sys.stdin = io.StringIO("")
+    exe = _exe()
+    含自举 = bool(任务.get("含自举", False))
     出 = []
     for 项 in 任务["语料"]:
         rel = 项["相对"]
         根 = Path(项["根"])
-        src = (ROOT / rel).read_text(encoding="utf-8")
-        lines = src.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        run_dir = 根 / rel.replace("/", "__")
-
-        def _备(名: str) -> Path:
-            # 与 check_engines.py 的 `_备` 完全相同：每个执行器一个私有子目录，
-            # 源文件按同名相对路径放进去（报错渲染里的文件名 rel 不变）
-            d = run_dir / 名
-            dst = d / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / rel, dst)
-            return d
-
-        d树 = _备("树遍历")
-        dVM = _备("PythonVM")
-        dR = _备("RustVM")
-        with CE._in_dir(d树):
-            t_out, t_err = CE._run(lambda: CE.run_tree(src, rel), lines)
-        with CE._in_dir(dVM):
-            v_out, v_err = CE._run(
-                lambda: CE.VM(CE.compile_source(src, rel), rel).run(), lines)
-        锈 = None
-        if 带rust:
-            try:
-                with CE._in_dir(dR):
-                    r_out, r_err = CE._run_rust_vm(src, rel, dR)
-                锈 = {"输出": r_out, "错误": r_err}
-            except Exception:              # noqa: BLE001 —— 编译不过 ⇒ 宿主无从跑起
-                锈 = None
-        出.append({
-            "相对": rel,
-            "树遍历": {"输出": t_out, "错误": t_err},
-            "PythonVM": {"输出": v_out, "错误": v_err},
-            "RustVM": 锈,
-        })
+        d = _备(根, rel)
+        vm = _跑(exe, [], rel, d, 60.0)
+        walk = _跑(exe, ["--walk-src"], rel, d, 60.0)
+        selfhost = _跑(exe, ["--前端", "自举"], rel, d, 60.0) if 含自举 else None
+        if 含自举:
+            出.append({"相对": rel, "VM": vm, "树遍历": walk, "自举": selfhost})
+        else:
+            出.append({"相对": rel, "VM": vm, "树遍历": walk})
     return 出
 
 
 def _快照(任务: dict) -> list:
-    """在私有 cwd 里用真 CLI（`python -m oracle.jishi.cli`）跑语料 → 行为快照。"""
+    """快照：Rust 宿主（正式 CLI）的 stdout / stderr / 退出码（与 引擎快照.py 同口径）。"""
+    exe = _exe()
     出 = []
     for 项 in 任务["语料"]:
         rel = 项["相对"]
-        根 = Path(项["根"])
-        d = 根 / rel.replace("/", "__")
-        (d / Path(rel).parent).mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / rel, d / rel)
+        d = _备(Path(项["根"]), rel)
         环境 = dict(os.environ, JISHI_NO_GUI="1", PYTHONIOENCODING="utf-8")
-        环境.pop("JISHI_FRONTEND", None)    # 别让外部环境把前端换了
+        环境.pop("JISHI_FRONTEND", None)
         try:
-            r = subprocess.run(
-                [sys.executable, "-m", "oracle.jishi.cli", rel],
-                cwd=str(d), env=环境, input=b"", capture_output=True, timeout=120)
-            记 = {
-                "码": r.returncode,
-                "stdout": r.stdout.decode("utf-8", "replace"),
-                "stderr": r.stderr.decode("utf-8", "replace"),
-            }
+            r = subprocess.run([exe, rel], cwd=str(d), env=环境, input=b"",
+                               capture_output=True, timeout=120)
+            记 = {"码": r.returncode,
+                  "stdout": r.stdout.decode("utf-8", "replace"),
+                  "stderr": r.stderr.decode("utf-8", "replace")}
         except subprocess.TimeoutExpired:
-            # 服务器 / 死循环类语料：记成「超时」而不是让整张快照崩掉
             记 = {"码": None, "超时": True, "stdout": "", "stderr": ""}
         出.append({"相对": rel, "结果": 记})
     return 出
