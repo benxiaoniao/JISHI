@@ -208,19 +208,27 @@ def test_闸门复验报告与全量计数一致():
     三节 = sum(float(b["节"][k]["墙钟"]) for k in ("第 1 节（并行）", "第 2 节（串行·墙钟）", "第 3 节（重活）"))
     assert abs(三节 - 墙) <= 0.6, (三节, 墙)
     assert f"当前 **{总} 项**" in _读("AGENTS.md")
-    assert f"{总} 项" in _读("CHANGELOG.md") and f"{总} 项" in _读("docs/路径图-0.4.2.md")
+    # M380：0.4.3 起总数会随判据增加而变——当前总数记在最新卷（0.4.2 卷保留收口历史 6119）
+    assert f"{总} 项" in _读("CHANGELOG.md")
+    assert (f"{总} 项" in _读("docs/路径图-0.4.2.md")
+            or f"{总} 项" in _读("docs/路径图-0.4.3.md"))
     assert f"{墙:.1f}" in _读("README.md"), f"README 没写实测墙钟 {墙}"
     报告 = _读("docs/0.4.2闸门复验.md")
-    assert "M379" in 报告 and f"{墙:.1f}" in 报告
+    # 0.4.2 收口历史数字冻结在报告里（0.4.3 的当前墙钟不进历史报告）
+    assert "M379" in 报告 and "826.5" in 报告 and "未达" in 报告
     assert "| 1 |" in 报告 and "| 14 |" in 报告
-    # 未达闸门：必须在四份文档里如实写明（关键词 + 实际数字），不许只藏在测试里
+    # 未达闸门：当前墙钟必须在 README / CHANGELOG / 0.4.3 基线或 D238 里如实写明（关键词 + 实际数字）
     if 墙 > 660:
-        for 名, 文 in (("README", _读("README.md")),
-                       ("CHANGELOG", _读("CHANGELOG.md")),
-                       ("闸门复验", 报告),
-                       ("D236", _读("docs/设计决策.md").split("## D236", 1)[1])):
+        当前文们 = [("README", _读("README.md")),
+                    ("CHANGELOG", _读("CHANGELOG.md")),
+                    ("性能基线", _读("docs/0.4.3性能基线.md"))]
+        if "## D238" in _读("docs/设计决策.md"):
+            当前文们.append(("D238", _读("docs/设计决策.md").split("## D238", 1)[1]))
+        for 名, 文 in 当前文们:
             assert "未达" in 文, f"{名} 没如实写 ≤660s 未达"
             assert f"{墙:.1f}" in 文 or str(round(墙)) in 文, f"{名} 没写实际墙钟 {墙}"
+        assert "826.5" in 报告 and "未达" in 报告, "0.4.2 历史报告应保留收口时的 826.5/未达记录"
+        assert "826.5" in _读("docs/设计决策.md").split("## D236", 1)[1]
 
 
 def test_扩展0点4点25与高亮同步():

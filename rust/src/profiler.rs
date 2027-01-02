@@ -19,6 +19,9 @@
 //! * **内联缓存**：实例属性缓存命中/未命中 + 内建方法绑定缓存命中。
 //! * **分配**：列表/字典/集合/单元/闭包/实例/记录 七类构造点计数（不接管
 //!   全局分配器，避免默认路径付全堆计数成本）。
+//! * **M380 性能覆盖尺子**：默认报告只留 Top 20 函数；`JISHI_PROFILE_FULL=1` 时不截断
+//!   （全部被调用过的函数都进 `函数热点[]`，且每项带 `代码号` = 模块代码对象号）——
+//!   只为 `tools/性能覆盖.py` 统计「按指令权重算的可编占比」，不改默认输出与语义。
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -371,7 +374,10 @@ impl 剖析器 {
                 .then(y.ops.cmp(&x.ops))
                 .then(x.name.cmp(&y.name))
         });
-        函序.truncate(20);
+        // M380：默认只留 Top 20；`JISHI_PROFILE_FULL=1` 时全量输出（性能覆盖尺子用）。
+        if !crate::环境开关为真("JISHI_PROFILE_FULL") {
+            函序.truncate(20);
+        }
         // 热点行：聚合 (code_idx, line)
         let mut 行表: HashMap<(usize, i64), u64> = HashMap::new();
         for (ci, c) in self.codes.iter().enumerate() {
@@ -621,8 +627,9 @@ impl 剖析器 {
             let c = &self.codes[i];
             let _ = write!(
                 s,
-                "    {{\"函数\": \"{}\", \"调用次数\": {}, \"自身指令数\": {}, \"指令占比\": {:.4}, \"自耗时ms\": {:.3}, \"自耗时占比\": {:.4}, \"含子耗时ms\": {:.3}, \"含子耗时占比\": {:.4}, \"采样数\": {}}}",
+                "    {{\"函数\": \"{}\", \"代码号\": {}, \"调用次数\": {}, \"自身指令数\": {}, \"指令占比\": {:.4}, \"自耗时ms\": {:.3}, \"自耗时占比\": {:.4}, \"含子耗时ms\": {:.3}, \"含子耗时占比\": {:.4}, \"采样数\": {}}}",
                 转义(&c.name),
+                i,
                 c.calls,
                 c.ops,
                 if self.total_ops == 0 { 0.0 } else { c.ops as f64 / self.total_ops as f64 },

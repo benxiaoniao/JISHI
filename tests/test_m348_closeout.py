@@ -158,7 +158,8 @@ def test_测试总数口径与基线一致():
     assert 跳 == 88 and 总 == 过 + 跳 and 总 >= 5842, (总, 过, 跳)
     assert f"当前 **{总} 项**" in _读("AGENTS.md")
     assert f"{总} 项" in _读("CHANGELOG.md")
-    assert f"{总} 项" in _读("docs/路径图-0.4.2.md")  # 当前总数记在最新卷（2027-01-02 分卷）
+    assert (f"{总} 项" in _读("docs/路径图-0.4.2.md")
+            or f"{总} 项" in _读("docs/路径图-0.4.3.md")), "当前总数应记在最新卷（0.4.2 卷保留收口历史）"
     b = json.loads(_读("bench/test_all_baseline.json"))
     assert b["合计"]["用例"] == 总, b["合计"]
     assert b["合计"]["通过"] == 过 and b["合计"]["跳过"] == 跳 and b["合计"]["失败"] == 0, b["合计"]
