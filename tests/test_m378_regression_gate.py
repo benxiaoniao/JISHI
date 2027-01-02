@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M378 · 六项目联动回归 + 性能 / 测试闸门复核（E 段第八站，无语法变更）。
 
-判据照 `docs/路径图-0.4.x.md` §30.8 与 D235：
+判据照 `docs/路径图-0.4.2.md` §30.8 与 D235：
 
 1. **六项目清单与工具**（常驻并行）：
    - `docs/下游清单.toml` 六个真实项目（基石数据库 / 新官网 / 磐石 IDE / 营造框架 /
@@ -246,7 +246,7 @@ def test_闸门复验报告与六项目记录同步():
 
     d = (ROOT / "docs" / "设计决策.md").read_text(encoding="utf-8")
     assert "## D235 · M378" in d
-    p = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    p = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M378 ✅ 已交付" in p and "下一站 **M379**" in p
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     未发布 = c.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]

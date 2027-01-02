@@ -737,7 +737,7 @@ def test_文档与D214路径图同步():
     ch = _读("CHANGELOG.md")
     未发布 = ch.split("## [0.4.2]", 1)[1].split("\n## [", 1)[0]
     assert "M357" in 未发布 and "test_m357_refspec.py" in 未发布
-    plan = _读("docs/路径图-0.4.x.md")
+    plan = _读("docs/路径图-0.4.2.md")
     assert "M357 ✅ 已交付" in plan or "**M357 ✅" in plan
     assert "下一站 **M358**" in plan
     rd = _读("README.md")

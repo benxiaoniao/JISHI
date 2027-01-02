@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M377 · 发行形态：Linux headless / server 构建 + 安装器 / 打包小修（E 段第七站，无语法变更）。
 
-判据照 `docs/路径图-0.4.x.md` §30.7 与 D234：
+判据照 `docs/路径图-0.4.2.md` §30.7 与 D234：
 
 1. **headless / server 构建（--no-default-features --features jit）**：
    - 不编 `native-window`（不链接 WebKit / GTK；CI 在没装桌面库的干净 Ubuntu 上编 + ldd 核对）；

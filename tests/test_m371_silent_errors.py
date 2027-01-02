@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M371 · 语义缺陷与「静默错误」治理（E 段首站，无语法变更）。
 
-判据照 `docs/路径图-0.4.x.md` §30.1 与 D228：
+判据照 `docs/路径图-0.4.2.md` §30.1 与 D228：
 1. `文件.原子写` 收字节/文本；错类型（整数/列表/…）明确 E2002，绝不静默字符串化；
    `写文本` / `追加文本` / `写行` / `追加行们` 拒绝字节（同族复核）；两宿主逐字节一致。
 2. `尝试` 内 `中断 / 继续 / 返回`：根因是窥孔融合的跳转重映射漏了 `CHECK_SIGNAL`
@@ -502,7 +502,7 @@ def test_文档与种子同步():
     for 词 in ("M371", "原子写", "CHECK_SIGNAL", "LOOP_SETUP", "name.shadow",
                "读字典表格", "test_m371_silent_errors.py", "476c1fcf", "M372"):
         assert 词 in d228, f"D228 缺：{词}"
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M371 ✅" in plan and "**v60（" in plan and "476c1fcf" in plan
     spec = (ROOT / "docs" / "语言规格.md").read_text(encoding="utf-8")
     for 词 in ("原子写", "字节", "内建.类型", "读字典表格", "数学.四舍五入"):

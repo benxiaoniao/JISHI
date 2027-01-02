@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M363 · 自举前端上 AOT（旗舰验收）+ 本机缓存 / 校验 / 回退 / PGO。
 
-判据照 `docs/路径图-0.4.x.md` §28.1 与 D220：
+判据照 `docs/路径图-0.4.2.md` §28.1 与 D220：
 - `tools/自举固定点.py --原生` 生成三份本机 AOT 缓存（编译/词法/语法 `.jaot`），
   生成可重复（同输入同哈希）、记录字节/耗时/sha；`编译.jaot` 绑定固定种子；
 - `--前端 自举` 从固定种子同目录 `编译.jaot`（或 `JISHI_SELFHOST_AOT`）装载缓存：
@@ -337,7 +337,7 @@ def test_文档同步():
     for 词 in ("test_m363_selfhost_aot.py", "--原生", "编译.jaot", "JISHI_SELFHOST_AOT",
                "回退", "PGO", "2.5", "差距"):
         assert 词 in d220, f"D220 缺：{词}"
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M363 ✅ 已交付" in plan or "M363 已交付" in plan
     assert "下一站 **M364**" in plan
     a = (ROOT / "docs" / "执行架构.md").read_text(encoding="utf-8")

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M369 · 可选静态类型检查（`--类型检查`，无语法变更）。
 
-判据照 `docs/路径图-0.4.x.md` §29.3 与 D226：
+判据照 `docs/路径图-0.4.2.md` §29.3 与 D226：
 - 正例：全部检查点通过（记录/返回/标准库/操作数/可空/未知标注/未标注跳过）；
 - 注入错误样本库：每个检查点（E0401–E0405）正反例全部命中，消息/提示可操作；
 - 两宿主（Python CLI / Rust）文本与 `--json` 输出逐字节一致；`--check`/直接运行/
@@ -417,7 +417,7 @@ def test_文档与规格同步():
     for word in ("--类型检查", "E0401", "E0405", "0x0200", "test_m369_typecheck.py",
                  "M370"):
         assert word in d226, word
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M369 ✅ 已交付" in plan and "**v58（" in plan
     ea = (ROOT / "docs" / "执行架构.md").read_text(encoding="utf-8")
     assert "0x0200" in ea and "标注" in ea

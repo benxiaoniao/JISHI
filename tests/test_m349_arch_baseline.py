@@ -292,7 +292,7 @@ def test_启动两次量在噪声内(tmp_path):
 def test_文档记明M349与统一基线():
     改 = _读("CHANGELOG.md")
     assert "M349" in 改 and "arch_baseline.json" in 改
-    图 = _读("docs/路径图-0.4.x.md")
+    图 = _读("docs/路径图-0.4.2.md")
     assert "M349" in 图 and "arch_baseline.json" in 图
     assert "✅ **M349" in 图 or "M349 ✅" in 图 or "M349 已交付" in 图
     assert "## D206" in _读("docs/设计决策.md")

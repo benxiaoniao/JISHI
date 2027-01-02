@@ -336,7 +336,7 @@ def test_文档与D216路径图同步():
     d216 = d.split("## D216 · M359", 1)[1]
     for 词 in ("旧 JIT", "保留", "Tier 1.5", "JISHI_NO_OLD_JIT", "test_m359_unify.py", "3.0"):
         assert 词 in d216, f"D216 缺：{词}"
-    p = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    p = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M359 已交付" in p or "M359 ✅" in p, "路径图未标记 M359 交付"
     a = (ROOT / "docs" / "执行架构.md").read_text(encoding="utf-8")
     assert "M359 落地" in a and "JISHI_NO_OLD_JIT" in a and "哪条路径在跑" in a

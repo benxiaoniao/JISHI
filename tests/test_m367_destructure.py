@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M367 · 记录解构（`令 点(横 = 甲, 纵 = 乙) = 某点`）与记录模式（`情形 拆 …`）。
 
-判据照 `docs/路径图-0.4.x.md` §29.1 与 D224：
+判据照 `docs/路径图-0.4.2.md` §29.1 与 D224：
 - 正例 corpus `tests/cases/66_记录解构与模式.jsh`：树遍历 / Python VM / Rust VM 输出
   逐字节一致且等于 `.out`；
 - `令` 解构：按字段名绑定（部分字段、`_` 丢弃、嵌套、空模式），右值只求值一次；
@@ -478,7 +478,7 @@ def test_格式化高亮语言卡与文档同步():
     for 词 in ("test_m367_destructure.py", "令 点(横 = 甲, 纵 = 乙) = 某点", "情形 拆",
                "不新增 AST 节点", "32df539a", "1,493,363", "222", "103", "M368"):
         assert 词 in d224, f"D224 缺：{词}"
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M367 ✅ 已交付" in plan and "下一站 **M368**" in plan
     assert "**v56（2026-12-30，M367" in plan
     # conformance 新基线

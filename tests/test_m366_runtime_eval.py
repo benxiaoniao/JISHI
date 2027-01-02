@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M366 · 运行时自举可行性评估（只报告、不实现、不改代码）。
 
-判据照 `docs/路径图-0.4.x.md` §28.4 与 D223：
+判据照 `docs/路径图-0.4.2.md` §28.4 与 D223：
 - 报告 `docs/评估-运行时自举.md` + 数据 `bench/runtime_eval.json` 存在且自洽：
   * 迷你 VM 原型实测（2,400,007 guest 步 / 1,658.5 ms → 1.45M 指令/秒；与 Rust VM ≈25.7M 比慢 17.7×；
     结果和 19,999,900,000 与直接算一致；原型是乐观下界）；
@@ -207,7 +207,7 @@ def test_报告与D记录路径图同步():
                "17.7", "10.70", "不改代码"):
         assert 词 in a, f"执行架构缺：{词}"
 
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M366 ✅ 已交付" in plan and "下一站 **M367**" in plan
     assert "**v55（2026-12-30，M366" in plan
     for 词 in ("1.45M", "17.7", "10.70", "不改代码", "纯逻辑库", "离线工具"):

@@ -292,7 +292,7 @@ def test_文档写明M346三节与启动清理口径():
     assert "### 测试提速 · M346" in 改动, "CHANGELOG 缺 M346 条目"
     for 词 in ("重活", "第 3 节", "清升级残留", "check_engines", "计时"):
         assert 词 in 改动, f"CHANGELOG M346 缺「{词}」"
-    路径图 = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    路径图 = (ROOT / "docs" / "路径图-0.4.1.md").read_text(encoding="utf-8")
     assert "v33（2026-12-26，M346 交付）" in 路径图, "路径图缺 v33 摘要"
     assert "M346 ✅" in 路径图 or "M346 已交付" in 路径图, "路径图缺 M346 交付块"
     决策 = (ROOT / "docs" / "设计决策.md").read_text(encoding="utf-8")

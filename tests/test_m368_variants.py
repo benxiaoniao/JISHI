@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M368 · 带载荷枚举（变体类型）与匹配（语法 ②）。
 
-判据照 `docs/路径图-0.4.x.md` §29.2 与 D225：
+判据照 `docs/路径图-0.4.2.md` §29.2 与 D225：
 - 正例 corpus `tests/cases/67_带载荷枚举.jsh`：树遍历 / Python VM / Rust VM 输出逐字节
   一致且等于 `.out`；
 - 构造（位置/命名/混用、零字段变体）、字段读取、不可变 + `.改`、判等（值语义）、
@@ -530,7 +530,7 @@ def test_格式化高亮语言卡与文档同步():
     for 词 in ("test_m368_variants.py", "表达式.数字(3)", "匹配不到", "不新增 AST 节点",
                "b1eb4a87", "1,533,262", "226", "106", "自举", "12,579", "M369"):
         assert 词 in d225, f"D225 缺：{词}"
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M368 ✅ 已交付" in plan and "下一站 **M369**" in plan
     assert "**v57（2026-12-31，M368" in plan
     import tools.conformance as C

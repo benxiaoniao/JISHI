@@ -48,7 +48,7 @@ from conftest import rust_exe_path  # noqa: E402
     "docs/设计决策.md",
     "docs/路线图.md",
     "docs/路线图-0.3.x.md",
-    "docs/路径图-0.4.x.md",
+    "docs/路径图-0.4.0.md",
     "docs/内部运维.md",
 }
 #: 整个目录都是历史

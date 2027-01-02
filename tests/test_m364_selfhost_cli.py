@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M364 · 自举前端 CLI 面补齐：`--ast` / `--stdin` / `--sandbox` / `--json-result` 等。
 
-判据照 `docs/路径图-0.4.x.md` §28.2 与 D221：
+判据照 `docs/路径图-0.4.2.md` §28.2 与 D221：
 - `--前端 自举 --ast`：与默认 Rust 前端**逐字节一致**（含复杂节点顺序：ClassDef/FuncDef/
   `Raise` 裸抛/`超()` 的 `_super_ok`、语法错误普通与 `--json-errors`）；
 - `--前端 自举 --stdin`：run / `--check` / `--dump-bytecode`（JSON 与 JBC）/ `--ast` /
@@ -235,7 +235,7 @@ def test_文档与帮助同步():
     for 词 in ("test_m364_selfhost_cli.py", "--ast", "--stdin", "--sandbox", "--json-result",
                "重冻", "4b86cfba"):
         assert 词 in d221, f"D221 缺：{词}"
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M364 ✅ 已交付" in plan or "M364 已交付" in plan
     assert "下一站 **M365**" in plan
     assert 新种子SHA256 in plan

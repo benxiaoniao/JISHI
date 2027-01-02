@@ -362,7 +362,7 @@ def test_文档与D215路径图同步():
     assert "## D215 · M358" in d, "设计决策缺 D215"
     for 词 in ("内联", "OSR", "test_m358_inline_osr.py", "D215"):
         assert 词 in d.split("## D215 · M358", 1)[1], f"D215 缺：{词}"
-    p = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    p = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M358 已交付" in p or "M358 ✅" in p, "路径图未标记 M358 交付"
     c = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "M358" in c and "内联" in c and "OSR" in c

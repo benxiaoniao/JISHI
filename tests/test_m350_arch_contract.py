@@ -273,7 +273,7 @@ def test_D207与路径图及更新日志对齐():
     d207 = d207.split("\n## D208", 1)[0]
     for 词 in ("docs/执行架构.md", "D204", "默认自研", "不引入 Cranelift", "134.2", "38", "95.03"):
         assert 词 in d207, f"D207 缺：{词}"
-    plan = _读("docs/路径图-0.4.x.md")
+    plan = _读("docs/路径图-0.4.2.md")
     assert "M350 ✅ 已交付" in plan or "**M350 ✅" in plan
     assert "下一站 **M351**" in plan
     m = re.search(r"\| \*\*M350\*\* \|([^|]*)\|", plan)

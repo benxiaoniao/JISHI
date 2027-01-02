@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M362 · `jishi 剖析`：热点 / 去优化 / 内联缓存 / 分配 / 内联决策 的可观测工具。
 
-判据照 `docs/路径图-0.4.x.md` §27.7 与 D219：
+判据照 `docs/路径图-0.4.2.md` §27.7 与 D219：
 - `jishi 剖析 <入口.jsh>` / `jishi --剖析 …` 输出文本摘要，`--json` 输出可解析 JSON，
   `--输出 <文件>` 写文件（否则写 stderr）；`stdout` 与退出码保持程序原样；
 - 报告字段：函数热点（自身/含子耗时估计、调用、指令）、热点行 Top、指令 Top、
@@ -385,7 +385,7 @@ def test_文档同步():
     for 词 in ("profiler.rs", "test_m362_profiler.py", "--剖析", "采样", "去优化",
                "内联缓存", "分配", "反馈档案", "开销"):
         assert 词 in d219, f"D219 缺：{词}"
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M362 ✅ 已交付" in plan or "M362 已交付" in plan
     assert "下一站 **M363**" in plan
     assert "#### 27.7 M362" in plan

@@ -21,7 +21,7 @@
 
 ⚠️ 「所有用户安装」那一条（UAC + Program Files + HKLM）**不在这里**：
 它要管理员令牌与一次真实的 UAC 交互，CI 上与开发机上都不该自动跑 ——
-见 `docs/路径图-0.4.x.md` §2.3 的**手工清单**。
+见 `docs/路径图-0.4.0.md` §2.3 的**手工清单**。
 """
 
 from __future__ import annotations

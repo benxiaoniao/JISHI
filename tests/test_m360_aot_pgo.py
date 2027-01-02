@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M360 · AOT 特化 + PGO：档案驱动的离线产物。
 
-判据照 `docs/路径图-0.4.x.md` §27.5 与 `docs/执行架构.md` §6：
+判据照 `docs/路径图-0.4.2.md` §27.5 与 `docs/执行架构.md` §6：
 - 工作流：跑一遍采集 `.jip`（M352 格式不改）→ `jishi 编译 --档案` 产出带段 7 的
   `.jaot`（header flags = 0x0100）；无档案仍是基线产物（flags = 0、六段不变）；
 - 产物与解释器 / JIT 输出逐字节同（含错误 / `--json-errors` / 退出码）；
@@ -444,7 +444,7 @@ def test_文档与D217路径图同步():
     d217 = d.split("## D217 · M360", 1)[1]
     for 词 in ("旧", "PGO", "段 7", "0x0100", "test_m360_aot_pgo.py", "1.2", "单文件", "32 KiB"):
         assert 词 in d217, f"D217 缺：{词}"
-    plan = 读("docs/路径图-0.4.x.md")
+    plan = 读("docs/路径图-0.4.2.md")
     assert "M360 已交付" in plan or "M360 ✅" in plan, "路径图未标记 M360 交付"
     assert "下一站 **M361**" in plan
     a = 读("docs/执行架构.md")

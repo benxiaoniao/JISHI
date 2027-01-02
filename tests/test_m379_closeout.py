@@ -160,7 +160,7 @@ def test_语言规格规模与执行架构定稿():
 
 
 def test_路径图与D236与收口流程():
-    图 = _读("docs/路径图-0.4.x.md")
+    图 = _读("docs/路径图-0.4.2.md")
     assert f"M379 ✅ 已交付" in 图 and f"{版本} 已收口" in 图
     assert "v68（2027-01-01，M379 0.4.2 收口 / 发布交付）" in 图
     assert "**v67（2027-01-01" in 图  # 历史版本记录保留
@@ -208,7 +208,7 @@ def test_闸门复验报告与全量计数一致():
     三节 = sum(float(b["节"][k]["墙钟"]) for k in ("第 1 节（并行）", "第 2 节（串行·墙钟）", "第 3 节（重活）"))
     assert abs(三节 - 墙) <= 0.6, (三节, 墙)
     assert f"当前 **{总} 项**" in _读("AGENTS.md")
-    assert f"{总} 项" in _读("CHANGELOG.md") and f"{总} 项" in _读("docs/路径图-0.4.x.md")
+    assert f"{总} 项" in _读("CHANGELOG.md") and f"{总} 项" in _读("docs/路径图-0.4.2.md")
     assert f"{墙:.1f}" in _读("README.md"), f"README 没写实测墙钟 {墙}"
     报告 = _读("docs/0.4.2闸门复验.md")
     assert "M379" in 报告 and f"{墙:.1f}" in 报告

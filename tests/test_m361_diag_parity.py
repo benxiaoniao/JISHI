@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M361 · 优化码下的可诊断性（错误 / 调用链 / 崩溃 / 调试）。
 
-判据照 `docs/路径图-0.4.x.md` §27.6 与 `docs/执行架构.md` §5.5 / §11：
+判据照 `docs/路径图-0.4.2.md` §27.6 与 `docs/执行架构.md` §5.5 / §11：
 - `tests/error_cases` 全部：解释器 / 默认 JIT / 强开 Tier 1 / 强开 Tier 2 / AOT（可编时）
   的 stdout + stderr + 退出码逐字节相同（含 `--json-errors` 样例）；
 - 新增样例：嵌套调用里的 Tier 2/AOT-PGO 守卫失败、Tier 1 纯函数类型错/大整数、
@@ -436,7 +436,7 @@ def test_语言卡与文档写明调试器不跑优化码():
         assert 词 in d, f"docs/调试器.md 缺：{词}"
     a = (ROOT / "docs" / "执行架构.md").read_text(encoding="utf-8")
     assert "M361 已落地" in a and "--diag-selftest" in a and "栈映射" in a
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M361 已交付" in plan or "M361 ✅" in plan
     assert "下一站 **M362**" in plan
     dd = (ROOT / "docs" / "设计决策.md").read_text(encoding="utf-8")

@@ -126,7 +126,7 @@ def test_固定种子清单与源码快照一致():
     assert isinstance(m["生成宿主"].get("sha256"), str) and m["生成宿主"]["sha256"]
     # 「三哈希相等记进 CHANGELOG / 路径图」
     assert 固定种子SHA256 in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert 固定种子SHA256 in (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    assert 固定种子SHA256 in (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")  # 当前 sha 记在最新卷（2027-01-02 分卷）
 
 
 # ---------------------------------------------------------------------------

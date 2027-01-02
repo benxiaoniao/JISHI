@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M372 · 包 / 模块与作用域（E 段第二站，无语法变更）。
 
-判据照 `docs/路径图-0.4.x.md` §30.2 与 D229：
+判据照 `docs/路径图-0.4.2.md` §30.2 与 D229：
 - 新官网 N16 最小复现：本地包 `乙` 内 `导入 甲 从 本地包 为 甲包` 真正绑定别名，
   两宿主 + 三执行器 + `--前端 自举` 输出一致；扩展覆盖嵌套本地包、`包.json` 依赖 /
   `--check` 回归、junction （Windows，可建则测）；
@@ -336,7 +336,7 @@ def test_文档卡面与种子同步():
     assert card == card_rs
     dd = (ROOT / "docs" / "设计决策.md").read_text(encoding="utf-8")
     assert "## D229" in dd and "M372" in dd
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M372 ✅ 已交付" in plan and "**v61（" in plan
     new_sha = "f9f8ab81735ef3fa4003d7938041b183b406ceea3bce160cc98158bbd270d259"
     raw = (ROOT / "selfhost" / "固定种子" / "编译.jbc").read_bytes()

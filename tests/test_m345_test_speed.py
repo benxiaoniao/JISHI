@@ -154,7 +154,7 @@ def test_M345文档写清基线与去重流程():
     读 = lambda rel: (ROOT / rel).read_text(encoding="utf-8")   # noqa: E731
     for rel, 词们 in {
         "CHANGELOG.md": ["M345", "test_speed.py", "test_speed_baseline.json"],
-        "docs/路径图-0.4.x.md": ["v32", "M345", "test_speed"],
+        "docs/路径图-0.4.1.md": ["v32", "M345", "test_speed"],
         "docs/测试退役流程.md": ["重复覆盖候选", "退役台账", "--重复"],
         "docs/测试跳过说明.md": ["M345", "test_m345_test_speed.py"],
         "AGENTS.md": ["M345", "test_speed.py"],

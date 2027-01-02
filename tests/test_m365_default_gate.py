@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """M365 · 默认前端切换数据闸门（过线才切，不硬切）。
 
-判据照 `docs/路径图-0.4.x.md` §28.3 与 D222：
+判据照 `docs/路径图-0.4.2.md` §28.3 与 D222：
 - 四项门槛（整编 ≤2.5× Rust、小脚本启动额外 ≤10ms、CLI 模式全等、三平台 CI 全绿）逐项实测入
   `bench/default_frontend_gate.json`；**只过 CI 一项 ⇒ 不切换，默认前端保持 `rust`**；
 - 数据自洽：门槛判定可由实测数重算、决策为「不切换 / rust」、语料与 M349 基线一致（20,789 行）；
@@ -257,7 +257,7 @@ def test_文档与报告同步():
                "12.01", "74.2", "212/219", "default_frontend_gate.json"):
         assert 词 in a, f"执行架构缺：{词}"
 
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M365 ✅ 已交付" in plan and "下一站 **M366**" in plan
     assert "**v54（2026-12-30，M365" in plan
     for 词 in ("12.01", "74.2", "212/219", "默认保持 `rust`"):

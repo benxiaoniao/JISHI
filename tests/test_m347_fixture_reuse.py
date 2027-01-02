@@ -311,7 +311,7 @@ def test_文档写明M347增量构建与慢榜口径():
     assert "### 测试提速 · M347" in 改动
     for 词 in ("build.rs", "rerun-if-changed", "耗时台账", "慢榜", "baseline", "JISHI_NO_TEST_ARTIFACT_CACHE"):
         assert 词 in 改动, f"CHANGELOG M347 缺「{词}」"
-    路径图 = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    路径图 = (ROOT / "docs" / "路径图-0.4.1.md").read_text(encoding="utf-8")
     assert "v34（2026-12-26，M347 交付）" in 路径图
     assert "M347 ✅" in 路径图 or "M347 已交付" in 路径图
     决策 = (ROOT / "docs" / "设计决策.md").read_text(encoding="utf-8")

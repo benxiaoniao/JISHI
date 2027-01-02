@@ -367,7 +367,7 @@ def test_文档与规格同步():
     for word in ("M370", "check.read", "文件里定义过的名字", "正则.匹配",
                  "类构造", "test_m370_gaps.py", "M371"):
         assert word in d227, word
-    plan = (ROOT / "docs" / "路径图-0.4.x.md").read_text(encoding="utf-8")
+    plan = (ROOT / "docs" / "路径图-0.4.2.md").read_text(encoding="utf-8")
     assert "M370 ✅" in plan and "**v59（" in plan
     for name in ("CHANGELOG.md", "README.md", "AGENTS.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
